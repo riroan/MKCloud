@@ -66,9 +66,11 @@ export function Composer({
           aria-label="사진·파일 보내기"
           title="사진·파일 보내기"
           onClick={() => fileRef.current?.click()}
-          className="pressable flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-elevated text-text border border-line hover:border-line-2"
+          className="pressable flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-elevated text-text border border-line hover:border-line-2 sm:px-4"
         >
           <Plus className="w-5 h-5" aria-hidden />
+          {/* 넓은 화면에서는 무슨 버튼인지 글로도 보여준다 */}
+          <span className="hidden text-body-s font-medium sm:inline">파일 추가</span>
         </button>
         <div className="flex min-h-11 flex-1 items-end rounded-[1.375rem] border border-line bg-surface transition-colors focus-within:border-accent">
           <textarea
