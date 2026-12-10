@@ -198,7 +198,7 @@ export function Chat({
   const showJump = !atBottom && lastId > seenId;
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex min-w-0 flex-1 flex-col">
       {/* 필터 줄 */}
       <div
         className="sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
@@ -230,7 +230,7 @@ export function Chat({
             </div>
           ) : (
             <>
-              <nav aria-label="종류" className="scrollbar-hidden flex flex-1 items-center gap-1 overflow-x-auto">
+              <nav aria-label="종류" className="scrollbar-hidden flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
                 {FILTERS.map((f) => (
                   <Link
                     key={f.kind}
@@ -238,7 +238,7 @@ export function Chat({
                     replace
                     aria-current={kind === f.kind ? "true" : undefined}
                     className={cn(
-                      "pressable shrink-0 rounded-full px-3 py-1 text-caption font-medium",
+                      "pressable shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-caption font-medium",
                       kind === f.kind ? "bg-accent/15 text-accent" : "text-text-3 hover:bg-elevated hover:text-text",
                     )}
                   >

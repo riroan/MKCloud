@@ -259,7 +259,7 @@ export function Browser({
   const empty = subfolders.length === 0 && list.length === 0 && uploads.length === 0;
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex min-w-0 flex-1 flex-col">
       {/* 도구 줄 */}
       <div
         className="sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
@@ -314,14 +314,15 @@ export function Browser({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          {/* 자리가 모자라면 위치 줄과 보기 설정이 두 줄로 나뉜다 */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {/* 위치 */}
-            <nav aria-label="위치" className="scrollbar-hidden flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto text-body-s">
+            <nav aria-label="위치" className="scrollbar-hidden flex min-w-[9rem] flex-1 items-center gap-0.5 overflow-x-auto text-body-s">
               <Link
                 href={folderHref(null)}
                 {...dropProps(null)}
                 className={cn(
-                  "shrink-0 rounded-md px-1.5 py-1 font-medium",
+                  "shrink-0 whitespace-nowrap rounded-md px-1.5 py-1 font-medium",
                   trail.length === 0 && !everywhere ? "text-text" : "text-text-3 hover:text-text",
                   isDropTarget(null) && "bg-accent/20 text-accent",
                 )}
@@ -337,7 +338,7 @@ export function Browser({
                       {...dropProps(f.id)}
                       aria-current={i === trail.length - 1 ? "page" : undefined}
                       className={cn(
-                        "rounded-md px-1.5 py-1 font-medium",
+                        "whitespace-nowrap rounded-md px-1.5 py-1 font-medium",
                         i === trail.length - 1 ? "text-text" : "text-text-3 hover:text-text",
                         isDropTarget(f.id) && "bg-accent/20 text-accent",
                       )}
@@ -349,7 +350,7 @@ export function Browser({
               {everywhere && (
                 <span className="flex shrink-0 items-center gap-0.5 text-text">
                   <ChevronRight className="w-3.5 h-3.5 text-text-4" aria-hidden />
-                  <span className="px-1.5 font-medium">{query ? `"${query}" 검색` : "즐겨찾기"}</span>
+                  <span className="whitespace-nowrap px-1.5 font-medium">{query ? `"${query}" 검색` : "즐겨찾기"}</span>
                 </span>
               )}
             </nav>
@@ -360,14 +361,14 @@ export function Browser({
               aria-label="즐겨찾기만 보기"
               aria-pressed={starred}
               title="즐겨찾기만 보기"
-              className={cn(iconButtonClass, starred && "bg-kind-doc/15 text-kind-doc hover:text-kind-doc")}
+              className={cn(iconButtonClass, "shrink-0", starred && "bg-kind-doc/15 text-kind-doc hover:text-kind-doc")}
             >
               <Star className={cn("w-4 h-4", starred && "fill-current")} aria-hidden />
             </Link>
             <Menu.Root>
               <Menu.Trigger
                 aria-label={`정렬: ${SORT_LABELS[sort]}`}
-                className="pressable flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-caption font-medium text-text-2 hover:bg-elevated hover:text-text data-[state=open]:bg-elevated data-[state=open]:text-text"
+                className="pressable flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-caption font-medium text-text-2 hover:bg-elevated hover:text-text data-[state=open]:bg-elevated data-[state=open]:text-text"
               >
                 <ArrowDownUp className="w-3.5 h-3.5" aria-hidden />
                 {SORT_LABELS[sort]}
@@ -388,7 +389,7 @@ export function Browser({
                 </Menu.Content>
               </Menu.Portal>
             </Menu.Root>
-            <div role="group" aria-label="보기 방식" className="flex rounded-md bg-elevated p-0.5">
+            <div role="group" aria-label="보기 방식" className="flex shrink-0 rounded-md bg-elevated p-0.5">
               {(
                 [
                   ["list", "리스트", List],

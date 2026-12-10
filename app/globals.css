@@ -103,6 +103,17 @@
 html {
   background: var(--color-app);
   color-scheme: dark light;
+  /* 폰에서 글자 크기를 키워도 글자만 제멋대로 부풀지 않게 */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* 어떤 요소가 화면보다 넓어져도 페이지가 좌우로 밀리지 않게 한다.
+   clip 은 hidden 과 달리 스크롤 영역을 만들지 않아 sticky 헤더·작성 칸이 그대로 동작한다. */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 body {

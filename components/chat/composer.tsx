@@ -72,7 +72,7 @@ export function Composer({
           {/* 넓은 화면에서는 무슨 버튼인지 글로도 보여준다 */}
           <span className="hidden text-body-s font-medium sm:inline">파일 추가</span>
         </button>
-        <div className="flex min-h-11 flex-1 items-end rounded-[1.375rem] border border-line bg-surface transition-colors focus-within:border-accent">
+        <div className="flex min-h-11 min-w-0 flex-1 items-end rounded-[1.375rem] border border-line bg-surface transition-colors focus-within:border-accent">
           <textarea
             ref={inputRef}
             rows={1}
@@ -90,7 +90,7 @@ export function Composer({
                 void send();
               }
             }}
-            className="composer-input max-h-40 flex-1 resize-none bg-transparent px-4 py-2.5 text-body-s leading-snug text-text placeholder:text-text-4 outline-none"
+            className="composer-input max-h-40 min-w-0 flex-1 resize-none bg-transparent px-4 py-2.5 text-body-s leading-snug text-text placeholder:text-text-4 outline-none"
           />
         </div>
         <button

@@ -21,39 +21,40 @@ export function AppHeader({ title, view }: { title?: string; view?: "chat" | "fi
       className="sticky top-0 z-30 border-b border-line pb-2.5 backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
     >
       {/* 폴더 보기는 본문이 더 넓다 — 헤더도 같은 폭으로 맞춤 */}
-      <div className={cn("mx-auto flex h-9 w-full items-center gap-2", view === "files" ? "max-w-5xl" : "max-w-3xl")}>
+      <div className={cn("@container mx-auto flex h-9 w-full items-center gap-2", view === "files" ? "max-w-5xl" : "max-w-3xl")}>
         {title ? (
           <>
             <Link href="/" aria-label="뒤로" className={iconButtonClass}>
               <ArrowLeft className="w-5 h-5" aria-hidden />
             </Link>
-            <h1 className="text-title font-semibold">{title}</h1>
+            <h1 className="min-w-0 truncate text-title font-semibold">{title}</h1>
           </>
         ) : (
-          <Link href="/" aria-label="홈으로" className="tap-target">
-            <BrandMark className="text-title" />
+          <Link href="/" aria-label="MKCloud 홈으로" className="tap-target shrink-0">
+            <BrandMark className="text-title" compact={!!view} />
           </Link>
         )}
         {/* 보기 전환: 채팅(시간순) ↔ 파일(폴더) */}
         {view && (
-          <nav aria-label="보기" className="ml-3 flex rounded-full bg-elevated p-0.5">
+          <nav aria-label="보기" className="ml-1 flex shrink-0 rounded-full bg-elevated p-0.5 sm:ml-3">
             {VIEWS.map((v) => (
               <Link
                 key={v.key}
                 href={v.href}
                 aria-current={view === v.key ? "page" : undefined}
                 className={cn(
-                  "pressable flex items-center gap-1.5 rounded-full px-3 py-1 text-caption font-medium",
+                  "pressable flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-caption font-medium",
                   view === v.key ? "bg-surface text-text shadow-sm" : "text-text-3 hover:text-text",
                 )}
               >
-                <v.icon className="w-3.5 h-3.5" aria-hidden />
-                {v.label}
+                <v.icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                {/* 자리가 모자라면(아주 좁은 화면·큰 글자) 아이콘만 — 줄바꿈하거나 옆 버튼을 밀어내지 않게 */}
+                <span className="sr-only @[21rem]:not-sr-only">{v.label}</span>
               </Link>
             ))}
           </nav>
         )}
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           {!title && (
             <>
               <Link href="/trash" aria-label="휴지통" title="휴지통" className={iconButtonClass}>
