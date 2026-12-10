@@ -1,42 +1,80 @@
 # MKCloud
 
-[![Hits](https://hits.seeyoufarm.com/api/count/incr/badge.svg?url=https://github.com/riroan/MKCloud&count_bg=%2379C83D&title_bg=%23555555&icon=&icon_color=%23E7E7E7&title=hits&edge_flat=false)](https://github.com/riroan/MKCloud)
-![Lines of code](https://img.shields.io/tokei/lines/github/riroan/MKCloud)
+혼자 쓰는 개인 클라우드. **폰 ↔ 맥북 사이에서 파일과 글을 주고받는 "나에게 보내기" 채팅방** 하나로 되어 있다.
+Next.js + Prisma + MySQL + k3s.
 
-<img src="https://img.shields.io/badge/Spring-6DB33?style=flat&logo=Spring&logoColor=white"/> <img src="https://img.shields.io/badge/React-61DAFB?style=flat&logo=React&logoColor=white"/> <img src="https://img.shields.io/badge/MySQL-4479A1?style=flat&logo=MySQL&logoColor=white"/> <img src="https://img.shields.io/badge/Github%20Actions-2088FF?style=flat&logo=Github%20Actions&logoColor=white"/> <img src="https://img.shields.io/badge/Oracle%20Cloud-F80000?style=flat&logo=Oracle&logoColor=white"/> <img src="https://img.shields.io/badge/Docker-2496ED?style=flat&logo=Docker&logoColor=white"/>
+<img src="./images/desktop.png" width="640"> <img src="./images/mobile.png" width="180">
 
-## Introduction
-UX에 특화된 사용하기 편리한 클라우드 서비스
+## 쓰는 법
 
-회원가입하면 기본적으로 10GB의 저장 공간을 가진다.
+- **보내기** — 맥: 파일을 창에 끌어다 놓기 · `⌘V` 로 스크린샷/파일 붙여넣기 · 글은 Enter.
+  폰: `＋` 로 사진·파일 · 글 쓰고 보내기 버튼.
+- **받기** — 다른 기기에서 보낸 건 3초 안에 저절로 뜬다. 글은 복사 버튼, 파일은 내려받기 버튼 한 번.
+- 보낸 기기에 따라 말풍선이 좌우로 갈린다 (지금 기기에서 보낸 것 = 오른쪽).
+- 사진은 썸네일로 보이고 누르면 크게, 영상·음악은 바로 재생 (탐색 가능), PDF·텍스트는 새 탭.
+- 항목 메뉴(⋯): 이름 바꾸기 · 공유 링크(로그인 없이 받는 `/s/<token>`) · 휴지통.
+- 종류 필터(메모/사진/영상/문서)와 검색.
+- 아이폰: Safari 공유 버튼 → **홈 화면에 추가** 하면 앱처럼 열린다 (PWA).
+- 회원가입은 없다. 계정은 seed 로 만든 하나뿐.
 
-회원가입 남용을 방지하기 위해 관리자의 승인이 있어야 서비스를 이용할 수 있다.
+## 로컬 실행
 
-## Feature
+Node.js 22+, MySQL 8+ / MariaDB 필요.
 
-- 자동 로그인 기간이 길다.
+```bash
+cp .env.example .env          # DATABASE_URL, AUTH_SECRET, ADMIN_EMAIL/PASSWORD 채우기
+npm install
+npm run db:generate           # Prisma 클라이언트 생성
+npm run db:migrate            # 스키마 적용
+npm run db:seed               # ADMIN_EMAIL / ADMIN_PASSWORD 로 계정 생성
+npm run dev                   # http://localhost:3000
+```
 
-- 원클릭 다운로드, 삭제, 업로드
+| 명령 | 용도 |
+|---|---|
+| `npm run dev` / `build` / `start` | 개발 서버 / 프로덕션 빌드(standalone) / 실행 |
+| `npm run lint` · `typecheck` · `test` | ESLint · `tsc --noEmit` · 단위 테스트 (node:test + tsx) |
+| `npm run db:migrate` / `db:deploy` | 개발 migration / 운영 migration 적용 |
+| `npm run db:seed` | 계정 upsert (비밀번호 재설정에도 사용) |
 
-## Architecture
+## 배포
 
-<img src="./images/architecture.png" width="600">
+`vX.Y.Z` 태그를 push 하면 GitHub Actions 가 이미지를 빌드해 GitLab 레지스트리에 올리고 k3s 에 rollout 한다.
+최초 세팅과 필요한 Secret 은 [`k8s/README.md`](./k8s/README.md).
 
-## Contributer
+| Workflow | 언제 | 하는 일 |
+|---|---|---|
+| `build-image` | PR · main push | lint · typecheck · test → 이미지 빌드 (main 은 GHCR 푸시) |
+| `Release image` | `vX.Y.Z` 태그 | arm64+amd64 이미지 → `registry.gitlab.com/riroan/riroan/mkcloud` |
+| `Deploy` | Release 성공 뒤 · 수동(롤백) | `mkcloud-web` 이미지 교체 + rollout 대기 |
 
-- [wonjinYi](https://github.com/wonjinYi)
+## 구조
 
-## Demo
+```
+app/
+  (app)/                  # 로그인 뒤: 채팅방(/) · 휴지통 · 설정
+  login/                  # 로그인 (IP 당 실패 횟수 제한)
+  s/[token]/              # 공유 링크 페이지·내려받기 (로그인 없음)
+  api/
+    files/upload          # 본문을 디스크로 스트리밍 (GB 단위 가능, 저장 한도 확인)
+    files/[id]            # 이름 변경 · 휴지통/복원 · 공유 · 완전 삭제
+    files/[id]/download   # 내려받기 / inline 열기 (Range 지원)
+    files/[id]/thumb      # 사진 썸네일 (sharp, 디스크 캐시)
+    notes                 # 글·링크 보내기
+    items/state           # 목록 변경 감지 (다른 기기 동기화용)
+    trash · health
+components/chat/          # 타임라인 · 말풍선 · 작성 칸 · 업로드 대기열
+lib/
+  session.ts · auth*.ts   # jose JWT 세션 (30일, 쓰는 동안 자동 연장) + bcrypt
+  storage.ts · thumb.ts   # STORAGE_DIR/<userId>/<uuid> 에 본문 저장
+  files.ts · file-kind.ts · names.ts · range.ts · format.ts
+proxy.ts                  # 세션 쿠키 가드 (Next 16: middleware → proxy)
+prisma/                   # schema · migrations · seed
+k8s/                      # Deployment · PVC · Service · Ingress · 배포 계정
+```
 
-메인화면
+파일 본문은 디스크(`STORAGE_DIR`, 운영에선 PVC)에, 메타데이터와 글은 DB 에 있다. 백업은 둘 다.
 
-<img src="./images/main.png" width="600">
+## 이전 버전
 
-업로드화면
-
-<img src="./images/upload.png" width="600">
-
-로그인화면
-
-<img src="./images/login.png" width="600">
-
+Spring Boot + React(CRA) 로 프론트/백이 나뉘어 있던 예전 코드는 git 히스토리(`19a5e52` 이전)에 남아 있다.

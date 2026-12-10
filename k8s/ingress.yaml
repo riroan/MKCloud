@@ -1,0 +1,31 @@
+# cert-manager + traefik 사용 가정. 도메인·ClusterIssuer 이름은 환경에 맞게.
+#
+# 큰 파일 업로드 주의:
+# - Traefik v3 는 entrypoint 의 요청 읽기 제한(respondingTimeouts.readTimeout)이 기본 60초라
+#   1분 넘게 걸리는 업로드가 끊긴다. k3s 라면 HelmChartConfig 로 websecure 의
+#   transport.respondingTimeouts.readTimeout 을 0(무제한) 또는 충분히 크게 설정할 것 (k8s/README.md).
+# - nginx ingress 를 쓰면 annotation nginx.ingress.kubernetes.io/proxy-body-size: "0" 필요.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mkcloud
+  namespace: mkcloud
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - cloud.riroan.com
+      secretName: mkcloud-tls
+  rules:
+    - host: cloud.riroan.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: mkcloud-web
+                port:
+                  number: 80

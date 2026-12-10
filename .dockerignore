@@ -1,0 +1,14 @@
+.git
+.github
+node_modules
+.next
+.env
+.env.*
+!.env.example
+lib/generated
+storage
+images
+README.md
+k8s
+*.log
+.DS_Store

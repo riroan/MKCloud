@@ -1,0 +1,63 @@
+// 파일 본문 저장소 (로컬 디스크 / k8s PVC). Node 전용.
+// 경로: STORAGE_DIR/<userId>/<storeName>. storeName 은 서버가 만든 UUID 라 경로 조작 여지가 없다.
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdir, rm, stat } from "node:fs/promises";
+import path from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as NodeWebStream } from "node:stream/web";
+
+export function storageDir(): string {
+  return path.resolve(/*turbopackIgnore: true*/ process.env.STORAGE_DIR || "./storage");
+}
+
+export function storagePath(userId: number, storeName: string): string {
+  if (!/^[0-9a-f-]{36}$/.test(storeName)) throw new Error("bad storeName");
+  return path.join(storageDir(), String(userId), storeName);
+}
+
+export class TooLargeError extends Error {}
+
+/** 요청 본문을 디스크로 흘려보냄. maxBytes 를 넘으면 지우고 TooLargeError. 저장한 바이트 수를 돌려줌. */
+export async function saveStream(
+  body: ReadableStream<Uint8Array>,
+  userId: number,
+  storeName: string,
+  maxBytes: number,
+): Promise<number> {
+  const target = storagePath(userId, storeName);
+  await mkdir(/*turbopackIgnore: true*/ path.dirname(target), { recursive: true });
+  let written = 0;
+  const meter = new Transform({
+    transform(chunk: Buffer, _enc, cb) {
+      written += chunk.length;
+      if (written > maxBytes) cb(new TooLargeError());
+      else cb(null, chunk);
+    },
+  });
+  try {
+    await pipeline(Readable.fromWeb(body as unknown as NodeWebStream), meter, createWriteStream(/*turbopackIgnore: true*/ target, { flags: "wx" }));
+  } catch (e) {
+    await rm(/*turbopackIgnore: true*/ target, { force: true });
+    throw e;
+  }
+  return written;
+}
+
+export async function removeStored(userId: number, storeName: string): Promise<void> {
+  await rm(/*turbopackIgnore: true*/ storagePath(userId, storeName), { force: true });
+}
+
+/** 디스크의 실제 크기. 파일이 없으면 null (DB 에는 있는데 본문이 사라진 경우). */
+export async function storedSize(userId: number, storeName: string): Promise<number | null> {
+  try {
+    return (await stat(/*turbopackIgnore: true*/ storagePath(userId, storeName))).size;
+  } catch {
+    return null;
+  }
+}
+
+export function readStored(userId: number, storeName: string, range?: { start: number; end: number }) {
+  const stream = createReadStream(/*turbopackIgnore: true*/ storagePath(userId, storeName), range);
+  return Readable.toWeb(stream) as unknown as ReadableStream<Uint8Array>;
+}

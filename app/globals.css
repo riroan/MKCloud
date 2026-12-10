@@ -1,0 +1,250 @@
+@import "tailwindcss";
+
+/* MKCloud 디자인 시스템
+   나에게 보내는 채팅방 하나 — 폰과 맥 사이에서 파일·텍스트를 주고받는 화면.
+   원칙:
+   - 다크 우선, 기기 설정이 라이트면 라이트 (토큰만 덮어씀)
+   - 표면 4단계 (app/surface/elevated/overlay), 텍스트 4단계
+   - 강조색은 하나(sky). 파일 종류만 색으로 구분
+   - 모션은 2가지 (micro 140ms, standard 220ms)
+*/
+
+@theme {
+  /* ─── surfaces ───────────────────────────────────── */
+  --color-app: #0b0e14;
+  --color-surface: #141821;
+  --color-elevated: #1c212d;
+  --color-overlay: #242a39;
+
+  /* ─── text ───────────────────────────────────────── */
+  --color-text: #f2f4f8;
+  --color-text-2: #c5cad6;
+  --color-text-3: #8d95a8;
+  --color-text-4: #838b9f; /* 모든 표면에서 4.5:1 이상 */
+
+  /* ─── border ─────────────────────────────────────── */
+  --color-line: #222838;
+  --color-line-2: #333b52;
+
+  /* ─── accent ─────────────────────────────────────── */
+  --color-accent: #7db4ff;
+  --color-accent-ink: #07111f; /* 강조색 위 글자 */
+  --color-bubble: #1b2a44; /* 이 기기에서 보낸 말풍선 */
+
+  /* ─── 파일 종류 ──────────────────────────────────── */
+  --color-kind-image: #ff8fab;
+  --color-kind-video: #b79cff;
+  --color-kind-audio: #5fd4c4;
+  --color-kind-doc: #f3b755;
+  --color-kind-archive: #7fd49a;
+  --color-kind-code: #7db4ff;
+  --color-kind-other: #8d95a8;
+
+  /* ─── semantic ───────────────────────────────────── */
+  --color-danger: #ff7a8a;
+  --color-ok: #6dd39b;
+
+  /* ─── typography ─────────────────────────────────── */
+  --font-sans: var(--font-geist-sans, -apple-system), BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono, "SF Mono"), ui-monospace, Menlo, Consolas, monospace;
+
+  --text-micro: 0.75rem; /* 12 */
+  --text-caption: 0.8125rem; /* 13 */
+  --text-body-s: 0.9375rem; /* 15 */
+  --text-body: 1rem; /* 16 */
+  --text-title: 1.0625rem; /* 17 */
+  --text-heading: 1.375rem; /* 22 */
+  --text-display: 1.75rem; /* 28 */
+
+  /* ─── radius ─────────────────────────────────────── */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+
+  /* ─── elevation ──────────────────────────────────── */
+  --shadow-float: 0 16px 48px rgba(0, 0, 0, 0.5), 0 4px 12px rgba(0, 0, 0, 0.28);
+
+  /* ─── motion ─────────────────────────────────────── */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-micro: 140ms;
+  --duration-standard: 220ms;
+}
+
+/* ─── 라이트 — 기기 설정을 따름. 대비는 흰 배경 기준 4.5:1 이상 ─── */
+@media (prefers-color-scheme: light) {
+  :root {
+    --color-app: #f3f5f9;
+    --color-surface: #ffffff;
+    --color-elevated: #ebeef4;
+    --color-overlay: #ffffff;
+    --color-text: #0c1220;
+    --color-text-2: #2d3648;
+    --color-text-3: #566074;
+    --color-text-4: #5d667a;
+    --color-line: #dde2eb;
+    --color-line-2: #c3cbd9;
+    --color-accent: #1257c8;
+    --color-accent-ink: #ffffff;
+    --color-bubble: #dbe8ff;
+    --color-kind-image: #c22a58;
+    --color-kind-video: #6a45d6;
+    --color-kind-audio: #0a7265;
+    --color-kind-doc: #955a00;
+    --color-kind-archive: #1a7a45;
+    --color-kind-code: #1257c8;
+    --color-kind-other: #566074;
+    --color-danger: #c2283c;
+    --color-ok: #1a7a45;
+    --shadow-float: 0 16px 48px rgba(16, 24, 40, 0.18), 0 4px 12px rgba(16, 24, 40, 0.1);
+  }
+}
+
+html {
+  background: var(--color-app);
+  color-scheme: dark light;
+}
+
+body {
+  font-size: var(--text-body);
+}
+
+html,
+body {
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  letter-spacing: -0.002em;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-accent) 30%, transparent);
+}
+
+/* 포커스 링 */
+:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-app), 0 0 0 4px var(--color-accent);
+}
+input:focus-visible,
+textarea:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 22%, transparent);
+}
+/* 글 쓰는 칸은 감싼 상자가 포커스를 표시 */
+.composer-input:focus-visible {
+  box-shadow: none;
+}
+
+button,
+[role="button"] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+button:not(:disabled),
+[role="button"],
+[role="menuitem"] {
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* 눌림 피드백 */
+.pressable {
+  transition: transform var(--duration-micro) var(--ease-out),
+    background-color var(--duration-micro) var(--ease-out),
+    border-color var(--duration-micro) var(--ease-out),
+    color var(--duration-micro) var(--ease-out),
+    opacity var(--duration-micro) var(--ease-out);
+}
+.pressable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* 새로 도착한 말풍선 */
+@keyframes mkIn {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.bubble-in {
+  animation: mkIn var(--duration-standard) var(--ease-out);
+}
+
+/* 다이얼로그·토스트 */
+@keyframes mkFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes mkPop {
+  from {
+    transform: translate(-50%, -48%) scale(0.97);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+}
+.dialog-overlay {
+  animation: mkFade var(--duration-standard) var(--ease-out);
+}
+.dialog-content {
+  animation: mkPop var(--duration-standard) var(--ease-out);
+}
+.toast-in {
+  animation: mkIn var(--duration-standard) var(--ease-out);
+}
+
+@layer utilities {
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* 터치 기기에서 보이는 크기는 그대로 두고 누르는 영역만 사방 6px 확장 (32px → 44px) */
+  @media (pointer: coarse) {
+    .tap-target:not(.absolute):not(.fixed) {
+      position: relative;
+    }
+    .tap-target::after {
+      content: "";
+      position: absolute;
+      inset: -6px;
+      border-radius: inherit;
+    }
+  }
+}
+
+/* iOS Safari 는 16px 미만 입력칸에 포커스하면 자동 확대 → 터치 기기에선 16px 강제 */
+@media (max-width: 640px), (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+/* 위쪽 고정 헤더 높이 (components/app-header.tsx: 위 패딩 + 36px + 아래 10px + 테두리) — 필터 줄이 그 아래 붙는다 */
+:root {
+  --header-h: calc(max(env(safe-area-inset-top), 0.625rem) + 2.25rem + 0.625rem + 1px);
+}

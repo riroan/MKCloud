@@ -1,0 +1,93 @@
+name: Deploy
+
+# "Release image" 가 vX.Y.Z 태그로 성공하면 그 이미지로 mkcloud-web 을 rollout.
+# 수동 실행으로 기존 태그를 지정하면 롤백도 된다.
+# 앱 컨테이너와 마이그레이션 init container(prisma-migrate) 이미지를 함께 바꾼다.
+#
+# Secret: KUBE_CONFIG — k8s/deployer-rbac.yaml 의 github-deployer kubeconfig (평문, base64 아님)
+on:
+  workflow_run:
+    workflows: ["Release image"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "배포할 이미지 태그 (예: v1.0.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# 한 번에 하나만, rollout 도중 취소하지 않음
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  IMAGE: registry.gitlab.com/riroan/riroan/mkcloud
+  NAMESPACE: mkcloud
+  DEPLOYMENT: mkcloud-web
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Resolve tag
+        id: tag
+        env:
+          # 태그로 트리거된 run 은 head_branch 가 태그 이름
+          TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Not a release tag: '$TAG'"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Write kubeconfig
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          if [ -z "$KUBE_CONFIG" ]; then
+            echo "::error::KUBE_CONFIG secret is not set"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KUBE_CONFIG" > "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+
+      - name: Check cluster access
+        run: |
+          if [ "$(kubectl auth can-i patch "deployment/$DEPLOYMENT" -n "$NAMESPACE" --request-timeout=20s </dev/null)" != "yes" ]; then
+            echo "::error::Cannot patch deployment/$DEPLOYMENT in $NAMESPACE (wrong kubeconfig, RBAC, or API server unreachable)"
+            exit 1
+          fi
+
+      - name: Roll out ${{ steps.tag.outputs.tag }}
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          kubectl -n "$NAMESPACE" set image "deployment/$DEPLOYMENT" \
+            "mkcloud-web=$IMAGE:$TAG" "prisma-migrate=$IMAGE:$TAG"
+          kubectl -n "$NAMESPACE" annotate "deployment/$DEPLOYMENT" \
+            kubernetes.io/change-cause="deploy $TAG" --overwrite
+
+      - name: Wait for rollout
+        run: |
+          if ! kubectl -n "$NAMESPACE" rollout status "deployment/$DEPLOYMENT" --timeout=10m; then
+            echo "::error::Rollout did not become ready (마이그레이션 실패 시 init container 로그 확인)"
+            kubectl -n "$NAMESPACE" get pods -o wide || true
+            exit 1
+          fi
+
+      - name: Remove kubeconfig
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kubeconfig"

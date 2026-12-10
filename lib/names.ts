@@ -1,0 +1,28 @@
+// 사용자가 준 파일·폴더 이름 정리. 디스크 경로에는 쓰지 않지만(랜덤 storeName 사용)
+// 표시·다운로드 헤더에 들어가므로 경로 구분자·제어문자를 없앤다.
+
+const MAX = 255;
+
+export function cleanName(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const name = raw
+    .normalize("NFC")
+    // 경로가 붙어 오면 마지막 조각만 (예: C:\Users\me\a.txt, dir/a.txt)
+    .split(/[\\/]/)
+    .pop()!
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim();
+  if (!name || name === "." || name === "..") return null;
+  if (name.length <= MAX) return name;
+  // 너무 길면 확장자는 살리고 앞부분을 자른다
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : "";
+  return name.slice(0, MAX - ext.length) + ext;
+}
+
+/** Content-Disposition 값. 한글 등은 RFC 5987 filename* 로, 옛 클라이언트용 ASCII 대체 이름도 같이. */
+export function contentDisposition(type: "attachment" | "inline", name: string): string {
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${type}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}

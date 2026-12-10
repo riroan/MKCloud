@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mkcloud-web
+  namespace: mkcloud
+  labels:
+    app: mkcloud-web
+spec:
+  type: ClusterIP
+  selector:
+    app: mkcloud-web
+  ports:
+    - port: 80
+      targetPort: 3000
+      name: http

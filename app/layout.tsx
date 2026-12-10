@@ -1,0 +1,34 @@
+import type { Metadata, Viewport } from "next";
+import { Geist, Geist_Mono } from "next/font/google";
+import "./globals.css";
+
+const geistSans = Geist({ subsets: ["latin"], variable: "--font-geist-sans", display: "swap" });
+// 크기·시각 같은 숫자 표시용
+const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", display: "swap" });
+
+export const metadata: Metadata = {
+  title: "MKCloud",
+  description: "내 기기 사이에서 파일과 텍스트를 주고받는 개인 클라우드",
+  // iOS "홈 화면에 추가" — 주소창 없는 앱처럼 열림
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "MKCloud" },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#0b0e14" },
+    { media: "(prefers-color-scheme: light)", color: "#f3f5f9" },
+  ],
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  // 글 쓰는 칸에 포커스할 때 키보드가 화면을 밀지 않고 줄이게 (작성 칸이 키보드 위에 붙음)
+  interactiveWidget: "resizes-content",
+};
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html lang="ko" className={`${geistSans.variable} ${geistMono.variable}`}>
+      <body className="min-h-dvh flex flex-col">{children}</body>
+    </html>
+  );
+}

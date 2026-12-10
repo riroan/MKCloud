@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mkcloud-web
+  namespace: mkcloud
+  labels:
+    app: mkcloud-web
+spec:
+  replicas: 1                       # 1인 사용 + RWO 볼륨 + 메모리 기반 rate limit → 단일 인스턴스
+  strategy:
+    type: Recreate                  # RWO 볼륨을 새 pod 가 잡으려면 이전 pod 가 먼저 내려가야 함
+  selector:
+    matchLabels:
+      app: mkcloud-web
+  template:
+    metadata:
+      labels:
+        app: mkcloud-web
+    spec:
+      # GitLab 레지스트리가 private 이면 pull secret 필요 (k8s/README.md)
+      imagePullSecrets:
+        - name: gitlab-registry
+      securityContext:
+        fsGroup: 1001               # 볼륨을 nextjs(uid/gid 1001) 가 쓸 수 있게
+      # MySQL 준비 대기 → migrate deploy → 앱 시작
+      initContainers:
+        - name: wait-for-mysql
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              echo "Waiting for mysql.mysql.svc.cluster.local:3306..."
+              until nc -z mysql.mysql.svc.cluster.local 3306; do
+                sleep 2
+              done
+              echo "MySQL ready."
+        - name: prisma-migrate
+          image: registry.gitlab.com/riroan/riroan/mkcloud:v1.0.0
+          command: ["npx", "prisma", "migrate", "deploy"]
+          envFrom:
+            - secretRef:
+                name: mkcloud
+      containers:
+        - name: mkcloud-web
+          image: registry.gitlab.com/riroan/riroan/mkcloud:v1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+              name: http
+          envFrom:
+            - secretRef:
+                name: mkcloud
+          env:
+            - name: STORAGE_DIR
+              value: /data
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi         # 업로드는 디스크로 스트리밍하지만 큰 사진 썸네일(sharp) 여유
+          # readiness: DB 까지 확인. liveness: 프로세스 응답만 — DB 장애로 재시작 루프에 빠지지 않게.
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health?probe=live
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            failureThreshold: 5
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: mkcloud-data

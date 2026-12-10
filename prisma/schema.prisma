@@ -1,0 +1,50 @@
+// MKCloud — 혼자 쓰는 개인 클라우드 (파일 업로드·보관·공유)
+// - 파일 본문은 디스크(STORAGE_DIR/<userId>/<storeName>)에, 메타데이터만 DB 에.
+// - 휴지통: File.deletedAt 이 null 이 아니면 휴지통. 휴지통도 저장 공간을 차지한다.
+// - 주 용도는 폰 ↔ 맥북 전송 — 폴더 없이 최신순 타임라인 하나. 텍스트·링크는 '메모'(File.text)로.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model User {
+  id             Int      @id @default(autoincrement())
+  email          String   @unique
+  password       String // bcrypt hash (cost 12)
+  // 세션 토큰(JWT)의 ver 와 비교 — 비밀번호 변경·"모든 기기에서 로그아웃" 때 +1 해서 기존 토큰 무효화
+  sessionVersion Int      @default(0)
+  // 저장 한도(바이트). 기본 10GB.
+  capacity       BigInt   @default(10737418240)
+  files          File[]
+  createdAt      DateTime @default(now())
+}
+
+model File {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String    @db.VarChar(255)
+  // 디스크에 저장된 이름 (랜덤 UUID) — 원래 파일명은 경로에 쓰지 않는다
+  storeName  String    @unique @db.VarChar(64)
+  size       BigInt
+  mime       String    @db.VarChar(255)
+  // 종류: image·video·audio·doc·archive·code·other·note — 목록 필터용 (lib/file-kind.ts)
+  kind       String    @db.VarChar(16)
+  // 메모(텍스트·링크) 본문. null 이 아니면 디스크 파일 없이 이 값이 곧 내용이다
+  text       String?   @db.Text
+  // 보낸 기기: mobile | desktop (User-Agent 로 판별) — 채팅 화면에서 말풍선 좌우를 가른다
+  device     String    @default("desktop") @db.VarChar(16)
+  // 휴지통에 들어간 시각. null = 드라이브에 있음
+  deletedAt  DateTime?
+  // 공유 링크(/s/<token>) — 추측 불가능한 랜덤 값, null 이면 공유 꺼짐
+  shareToken String?   @unique @db.VarChar(64)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([userId, deletedAt, id])
+}
