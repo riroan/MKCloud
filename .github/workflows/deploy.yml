@@ -4,7 +4,9 @@ name: Deploy
 # 수동 실행으로 기존 태그를 지정하면 롤백도 된다.
 # 앱 컨테이너와 마이그레이션 init container(prisma-migrate) 이미지를 함께 바꾼다.
 #
-# Secret: KUBE_CONFIG — k8s/deployer-rbac.yaml 의 github-deployer kubeconfig (평문, base64 아님)
+# 클러스터 매니페스트는 이 저장소에 없다 (따로 관리). 이 workflow 가 기대하는 이름:
+#   namespace mkcloud · Deployment mkcloud-web · 컨테이너 mkcloud-web + init container prisma-migrate
+# Secret: KUBE_CONFIG — 그 Deployment 를 patch 할 수 있는 계정의 kubeconfig (평문, base64 아님)
 on:
   workflow_run:
     workflows: ["Release image"]

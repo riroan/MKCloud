@@ -1,7 +1,7 @@
 # MKCloud
 
 혼자 쓰는 개인 클라우드. **폰 ↔ 맥북 사이에서 파일과 글을 주고받는 "나에게 보내기" 채팅방** 하나로 되어 있다.
-Next.js + Prisma + MySQL + k3s.
+Next.js + Prisma + MySQL.
 
 <img src="./images/desktop.png" width="640"> <img src="./images/mobile.png" width="180">
 
@@ -37,16 +37,40 @@ npm run dev                   # http://localhost:3000
 | `npm run db:migrate` / `db:deploy` | 개발 migration / 운영 migration 적용 |
 | `npm run db:seed` | 계정 upsert (비밀번호 재설정에도 사용) |
 
+## 환경변수
+
+| 이름 | 필수 | 설명 |
+|---|---|---|
+| `DATABASE_URL` | ✅ | MySQL 8+ / MariaDB 접속 문자열. 예: `mysql://mkcloud:PW@mysql.mysql.svc.cluster.local:3306/mkcloud` |
+| `AUTH_SECRET` | ✅ | 세션 JWT 서명 키 (16자 이상). `openssl rand -base64 32` |
+| `STORAGE_DIR` | | 업로드 파일 저장 디렉터리. 이미지 기본값 `/data` (여기에 볼륨 마운트), 로컬 기본값 `./storage` |
+| `ADMIN_EMAIL` · `ADMIN_PASSWORD` | seed 때만 | 계정 생성·비밀번호 재설정용 (8자 이상). seed 뒤에는 빼도 된다 |
+| `ADMIN_CAPACITY_GB` | | seed 때 계정 저장 한도(GB). 비우면 10GB |
+
 ## 배포
 
 `vX.Y.Z` 태그를 push 하면 GitHub Actions 가 이미지를 빌드해 GitLab 레지스트리에 올리고 k3s 에 rollout 한다.
-최초 세팅과 필요한 Secret 은 [`k8s/README.md`](./k8s/README.md).
+클러스터 매니페스트는 이 저장소에 없다 (따로 관리).
 
 | Workflow | 언제 | 하는 일 |
 |---|---|---|
 | `build-image` | PR · main push | lint · typecheck · test → 이미지 빌드 (main 은 GHCR 푸시) |
 | `Release image` | `vX.Y.Z` 태그 | arm64+amd64 이미지 → `registry.gitlab.com/riroan/riroan/mkcloud` |
 | `Deploy` | Release 성공 뒤 · 수동(롤백) | `mkcloud-web` 이미지 교체 + rollout 대기 |
+
+GitHub Secrets: `GITLAB_REGISTRY_USERNAME` · `GITLAB_REGISTRY_TOKEN` (이미지 푸시), `KUBE_CONFIG` (`production` environment, 평문 kubeconfig).
+
+매니페스트를 만들 때 맞춰야 하는 것:
+
+- `Deploy` 가 기대하는 이름 — namespace `mkcloud`, Deployment `mkcloud-web`, 컨테이너 `mkcloud-web`,
+  migration 용 init container `prisma-migrate` (같은 이미지로 `npx prisma migrate deploy`)
+- 컨테이너 포트 3000, uid/gid 1001 로 실행 → 볼륨은 `/data` 에 마운트하고 `fsGroup: 1001`
+- 볼륨이 RWO 면 `replicas: 1` + `strategy: Recreate` (로그인 시도 제한도 메모리 기반이라 단일 인스턴스 전제)
+- 프로브 — readiness `GET /api/health` (DB 확인), liveness `GET /api/health?probe=live`
+- 계정 만들기 (최초 1회 · 비밀번호 재설정): `kubectl -n mkcloud exec -it deployment/mkcloud-web -- npx tsx prisma/seed.ts`
+- 큰 파일 업로드 — Ingress 의 본문 크기·읽기 시간 제한을 풀 것 (Traefik: entrypoint 의
+  `respondingTimeouts.readTimeout`, nginx: `proxy-body-size: "0"`)
+- 백업 — DB(메타데이터·글)와 `/data` 볼륨(파일 본문) 둘 다
 
 ## 구조
 
@@ -70,10 +94,9 @@ lib/
   files.ts · file-kind.ts · names.ts · range.ts · format.ts
 proxy.ts                  # 세션 쿠키 가드 (Next 16: middleware → proxy)
 prisma/                   # schema · migrations · seed
-k8s/                      # Deployment · PVC · Service · Ingress · 배포 계정
 ```
 
-파일 본문은 디스크(`STORAGE_DIR`, 운영에선 PVC)에, 메타데이터와 글은 DB 에 있다. 백업은 둘 다.
+파일 본문은 디스크(`STORAGE_DIR`)에, 메타데이터와 글은 DB 에 있다. 백업은 둘 다.
 
 ## 이전 버전
 

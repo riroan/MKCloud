@@ -9,6 +9,5 @@ lib/generated
 storage
 images
 README.md
-k8s
 *.log
 .DS_Store

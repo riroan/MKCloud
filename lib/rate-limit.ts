@@ -1,5 +1,5 @@
 // 메모리 기반 고정 윈도우 rate limiter.
-// replicas: 1 (k8s/deployment.yaml) 단일 인스턴스 전제 — 여러 pod 로 늘리면 Redis 등 공유 저장소 필요.
+// 단일 인스턴스 전제 (replicas: 1) — 여러 pod 로 늘리면 Redis 등 공유 저장소 필요.
 // pod 재시작 시 초기화되지만 무차별 대입을 늦추는 목적엔 충분.
 
 type Bucket = { count: number; resetAt: number };

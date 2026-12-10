@@ -31,7 +31,7 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
-# 업로드된 파일 저장 위치 — k8s 에서는 PVC 를 여기에 마운트 (k8s/deployment.yaml)
+# 업로드된 파일 저장 위치 — 운영에서는 볼륨을 여기에 마운트
 ENV STORAGE_DIR=/data
 
 RUN addgroup --system --gid 1001 nodejs \
