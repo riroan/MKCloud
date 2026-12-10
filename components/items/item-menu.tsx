@@ -9,9 +9,9 @@ import { cn } from "@/lib/utils";
 import { downloadUrl } from "./api";
 import type { ItemActions } from "./use-item-actions";
 
-export const menuContentClass = "z-40 min-w-44 rounded-md border border-line-2 bg-overlay p-1 shadow-float";
+export const menuContentClass = "menu-content z-40 min-w-44 rounded-lg border border-line-2 bg-overlay p-1.5 shadow-float";
 export const menuItemClass =
-  "flex items-center gap-2.5 rounded-sm px-2.5 py-2 text-body-s text-text-2 outline-none data-[highlighted]:bg-elevated data-[highlighted]:text-text";
+  "flex cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 py-2 text-body-s text-text-2 outline-none transition-colors data-[highlighted]:bg-elevated data-[highlighted]:text-text";
 
 // 항목의 ⋯ 메뉴 — 채팅 말풍선과 폴더 보기의 줄·카드가 같이 쓴다.
 export function ItemMenu({

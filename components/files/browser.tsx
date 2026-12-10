@@ -5,6 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
+  ArrowDownUp,
+  Check,
+  ChevronDown,
   ChevronRight,
   Copy,
   Download,
@@ -326,18 +329,30 @@ export function Browser({
             >
               <Star className={cn("w-4 h-4", starred && "fill-current")} aria-hidden />
             </Link>
-            <select
-              aria-label="정렬"
-              value={sort}
-              onChange={(e) => router.replace(hrefFor({ sort: e.target.value }))}
-              className="h-8 rounded-md border border-line bg-surface px-1.5 text-caption text-text-2"
-            >
-              {Object.entries(SORT_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            <Menu.Root>
+              <Menu.Trigger
+                aria-label={`정렬: ${SORT_LABELS[sort]}`}
+                className="pressable flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-caption font-medium text-text-2 hover:bg-elevated hover:text-text data-[state=open]:bg-elevated data-[state=open]:text-text"
+              >
+                <ArrowDownUp className="w-3.5 h-3.5" aria-hidden />
+                {SORT_LABELS[sort]}
+                <ChevronDown className="w-3.5 h-3.5 text-text-4" aria-hidden />
+              </Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Content align="end" sideOffset={4} className={cn(menuContentClass, "min-w-36")}>
+                  <Menu.RadioGroup value={sort} onValueChange={(value) => router.replace(hrefFor({ sort: value }))}>
+                    {Object.entries(SORT_LABELS).map(([value, label]) => (
+                      <Menu.RadioItem key={value} value={value} className={cn(menuItemClass, "justify-between data-[state=checked]:text-text")}>
+                        {label}
+                        <Menu.ItemIndicator>
+                          <Check className="w-4 h-4 text-accent" aria-hidden />
+                        </Menu.ItemIndicator>
+                      </Menu.RadioItem>
+                    ))}
+                  </Menu.RadioGroup>
+                </Menu.Content>
+              </Menu.Portal>
+            </Menu.Root>
             <div role="group" aria-label="보기 방식" className="flex rounded-md bg-elevated p-0.5">
               {(
                 [

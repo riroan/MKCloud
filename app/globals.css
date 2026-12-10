@@ -256,3 +256,49 @@ button:not(:disabled),
 .scrollbar-hidden::-webkit-scrollbar {
   display: none;
 }
+
+/* 드롭다운 메뉴 — 누른 버튼 쪽에서 살짝 커지며 나타나고, 닫힐 때는 빠르게 사라진다 */
+@keyframes mkMenuIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+@keyframes mkMenuOut {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+.menu-content {
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin);
+}
+.menu-content[data-state="open"] {
+  animation: mkMenuIn var(--duration-micro) var(--ease-out);
+}
+.menu-content[data-state="closed"] {
+  animation: mkMenuOut 90ms ease-in;
+}
+/* 메뉴가 화면 아래쪽에서 위로 열릴 때는 반대 방향에서 */
+.menu-content[data-side="top"][data-state="open"] {
+  animation-name: mkMenuInUp;
+}
+@keyframes mkMenuInUp {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+/* 메뉴·다이얼로그 상자 자체는 포커스 링을 두르지 않는다 (안의 항목이 강조 표시를 가짐) */
+.menu-content:focus-visible,
+[role="dialog"]:focus-visible {
+  box-shadow: var(--shadow-float);
+}
