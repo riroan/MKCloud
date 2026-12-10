@@ -4,10 +4,23 @@ import { logoutAction } from "../actions";
 import { logoutEverywhereAction } from "./actions";
 import { PasswordForm } from "./password-form";
 import { currentSession, requireUserIdOrLogin } from "@/lib/auth-server";
+import { KindIcon } from "@/components/kind-icon";
+import { prisma } from "@/lib/db";
 import { getUsage } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 
 export const metadata = { title: "설정 · MKCloud" };
+
+const KIND_LABELS: Record<string, string> = {
+  note: "메모",
+  image: "사진",
+  video: "영상",
+  audio: "음악",
+  doc: "문서",
+  archive: "압축",
+  code: "코드",
+  other: "기타",
+};
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -20,7 +33,14 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export default async function SettingsPage() {
   const userId = await requireUserIdOrLogin();
-  const [usage, session] = await Promise.all([getUsage(userId), currentSession()]);
+  const [usage, session, byKind] = await Promise.all([
+    getUsage(userId),
+    currentSession(),
+    prisma.file.groupBy({ by: ["kind"], where: { userId, deletedAt: null }, _sum: { size: true }, _count: true }),
+  ]);
+  const kinds = byKind
+    .map((k) => ({ kind: k.kind, size: Number(k._sum.size ?? 0), count: k._count }))
+    .sort((a, b) => b.size - a.size);
   const email = session?.email ?? "";
   const total = usage.used + usage.trash;
   const pct = (n: number) => `${Math.min(100, (n / usage.capacity) * 100)}%`;
@@ -57,6 +77,18 @@ export default async function SettingsPage() {
               <dd className="font-mono text-text-2">{formatBytes(usage.trash)}</dd>
             </div>
           </dl>
+          {kinds.length > 0 && (
+            <ul className="mt-4 space-y-2 border-t border-line pt-4">
+              {kinds.map((k) => (
+                <li key={k.kind} className="flex items-center gap-3 text-body-s">
+                  <KindIcon kind={k.kind} className="h-7 w-7" />
+                  <span className="flex-1 text-text-2">{KIND_LABELS[k.kind] ?? "기타"}</span>
+                  <span className="font-mono text-caption text-text-3">{k.count}개</span>
+                  <span className="w-20 text-right font-mono text-caption tabular-nums">{formatBytes(k.size)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </Section>
 
         <Section title="비밀번호">

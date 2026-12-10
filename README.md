@@ -1,19 +1,38 @@
 # MKCloud
 
-혼자 쓰는 개인 클라우드. **폰 ↔ 맥북 사이에서 파일과 글을 주고받는 "나에게 보내기" 채팅방** 하나로 되어 있다.
+혼자 쓰는 개인 클라우드. **폰 ↔ 맥북 사이에서 파일과 글을 주고받는 "나에게 보내기" 채팅**이 기본 화면이고,
+같은 항목을 폴더로 정리해 보는 파일 보기가 있다.
 Next.js + Prisma + MySQL.
 
 <img src="./images/desktop.png" width="640"> <img src="./images/mobile.png" width="180">
 
+<img src="./images/files-grid.png" width="640"> <img src="./images/files-mobile.png" width="180">
+
 ## 쓰는 법
 
-- **보내기** — 맥: 파일을 창에 끌어다 놓기 · `⌘V` 로 스크린샷/파일 붙여넣기 · 글은 Enter.
+보기는 두 가지고 헤더에서 전환한다. 같은 항목을 다르게 보여줄 뿐이다.
+
+**채팅 보기** — 시간순 타임라인. 폰 ↔ 맥 전송용.
+
+- 보내기 — 맥: 파일을 창에 끌어다 놓기 · `⌘V` 로 스크린샷/파일 붙여넣기 · 글은 Enter.
   폰: `＋` 로 사진·파일 · 글 쓰고 보내기 버튼.
-- **받기** — 다른 기기에서 보낸 건 3초 안에 저절로 뜬다. 글은 복사 버튼, 파일은 내려받기 버튼 한 번.
+- 받기 — 다른 기기에서 보낸 건 3초 안에 저절로 뜬다. 글은 복사 버튼, 파일은 내려받기 버튼 한 번.
 - 보낸 기기에 따라 말풍선이 좌우로 갈린다 (지금 기기에서 보낸 것 = 오른쪽).
+- 종류 필터(메모/사진/영상/음악/문서/압축/코드/기타)와 검색(이름·내용).
+
+**파일 보기** — 폴더로 정리.
+
+- 폴더 만들기·이름 바꾸기·지우기, 하위 폴더. 여기서 올리면 지금 폴더에 담긴다.
+- 리스트 / 그리드 전환 (기억됨), 정렬(최신·이름·크기), 파일 이름 검색(모든 폴더), 즐겨찾기만 보기.
+- 여러 개 선택해 한 번에 옮기기·휴지통. 맥에서는 항목을 끌어 폴더나 위치 경로에 놓아도 옮겨진다.
+- 채팅에서 온 항목도 ⋯ 메뉴의 "폴더로 옮기기" 로 담을 수 있다.
+
+**공통**
+
 - 사진은 썸네일로 보이고 누르면 크게, 영상·음악은 바로 재생 (탐색 가능), PDF·텍스트는 새 탭.
-- 항목 메뉴(⋯): 이름 바꾸기 · 공유 링크(로그인 없이 받는 `/s/<token>`) · 휴지통.
-- 종류 필터(메모/사진/영상/문서)와 검색.
+- 항목 메뉴(⋯): 즐겨찾기 · 폴더로 옮기기 · 이름 바꾸기 · 공유 링크(로그인 없이 받는 `/s/<token>`) · 휴지통.
+- 휴지통은 30일 뒤 자동으로 비워진다. 폴더를 지우면 안에 있던 항목은 휴지통으로 간다.
+- 설정에서 저장 공간 사용량을 종류별로 볼 수 있다.
 - 아이폰: Safari 공유 버튼 → **홈 화면에 추가** 하면 앱처럼 열린다 (PWA).
 - 회원가입은 없다. 계정은 seed 로 만든 하나뿐.
 
@@ -76,22 +95,26 @@ GitHub Secrets: `GITLAB_REGISTRY_USERNAME` · `GITLAB_REGISTRY_TOKEN` (이미지
 
 ```
 app/
-  (app)/                  # 로그인 뒤: 채팅방(/) · 휴지통 · 설정
+  (app)/                  # 로그인 뒤: 채팅(/) · 파일(/files) · 휴지통 · 설정
   login/                  # 로그인 (IP 당 실패 횟수 제한)
   s/[token]/              # 공유 링크 페이지·내려받기 (로그인 없음)
   api/
     files/upload          # 본문을 디스크로 스트리밍 (GB 단위 가능, 저장 한도 확인)
-    files/[id]            # 이름 변경 · 휴지통/복원 · 공유 · 완전 삭제
+    files/[id]            # 이름 변경 · 휴지통/복원 · 공유 · 폴더 이동 · 즐겨찾기 · 완전 삭제
+    files/bulk            # 여러 항목 한 번에 휴지통 · 복원 · 폴더 이동
+    folders               # 폴더 만들기 · 이름 바꾸기 · 지우기
     files/[id]/download   # 내려받기 / inline 열기 (Range 지원)
     files/[id]/thumb      # 사진 썸네일 (sharp, 디스크 캐시)
     notes                 # 글·링크 보내기
     items/state           # 목록 변경 감지 (다른 기기 동기화용)
     trash · health
-components/chat/          # 타임라인 · 말풍선 · 작성 칸 · 업로드 대기열
+components/chat/          # 채팅 보기: 타임라인 · 말풍선 · 작성 칸
+components/files/         # 파일 보기: 폴더 탐색 (리스트·그리드)
+components/items/         # 두 보기 공용: 항목 동작 · 메뉴 · 미리보기 · 폴더 고르기 · 업로드 대기열
 lib/
   session.ts · auth*.ts   # jose JWT 세션 (30일, 쓰는 동안 자동 연장) + bcrypt
   storage.ts · thumb.ts   # STORAGE_DIR/<userId>/<uuid> 에 본문 저장
-  files.ts · file-kind.ts · names.ts · range.ts · format.ts
+  files.ts · folders.ts · purge.ts · file-kind.ts · names.ts · range.ts · format.ts
 proxy.ts                  # 세션 쿠키 가드 (Next 16: middleware → proxy)
 prisma/                   # schema · migrations · seed
 ```

@@ -1,5 +1,7 @@
 // 파일·폴더 조회와 직렬화 (서버 전용). BigInt·Date 를 클라이언트로 넘길 수 있는 값으로 바꾼다.
+import { ApiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
+import type { FolderItem } from "@/lib/folders";
 import { contentDisposition } from "@/lib/names";
 import { inlineType } from "@/lib/file-kind";
 import { parseRange } from "@/lib/range";
@@ -14,6 +16,8 @@ export type FileItem = {
   text: string | null;
   device: string;
   shareToken: string | null;
+  folderId: number | null;
+  starred: boolean;
   createdAt: string;
   deletedAt: string | null;
 };
@@ -28,6 +32,8 @@ export const FILE_SELECT = {
   text: true,
   device: true,
   shareToken: true,
+  folderId: true,
+  starred: true,
   createdAt: true,
   deletedAt: true,
 } as const;
@@ -47,6 +53,8 @@ export function toFileItem(f: FileRow): FileItem {
     text: f.text,
     device: f.device,
     shareToken: f.shareToken,
+    folderId: f.folderId,
+    starred: f.starred,
     createdAt: f.createdAt.toISOString(),
     deletedAt: f.deletedAt?.toISOString() ?? null,
   };
@@ -68,9 +76,31 @@ export async function getUsage(userId: number): Promise<Usage> {
 
 /** 목록이 바뀌었는지 알아보는 값 — 다른 기기에서 보낸 게 바로 뜨도록 클라이언트가 주기적으로 비교한다. */
 export async function listStamp(userId: number): Promise<string> {
-  const agg = await prisma.file.aggregate({ where: { userId }, _count: true, _max: { updatedAt: true } });
-  return `${agg._count}:${agg._max.updatedAt?.getTime() ?? 0}`;
+  const [files, folders] = await Promise.all([
+    prisma.file.aggregate({ where: { userId }, _count: true, _max: { updatedAt: true } }),
+    prisma.folder.aggregate({ where: { userId }, _count: true, _max: { updatedAt: true } }),
+  ]);
+  return [files._count, files._max.updatedAt?.getTime() ?? 0, folders._count, folders._max.updatedAt?.getTime() ?? 0].join(":");
 }
+
+export async function listFolders(userId: number): Promise<FolderItem[]> {
+  return prisma.folder.findMany({
+    where: { userId },
+    select: { id: true, name: true, parentId: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+/** 이 사용자의 폴더인지 확인하고 id 를 돌려줌. null 은 그대로(최상위). 남의 것·없는 것이면 예외. */
+export async function ownedFolderId(userId: number, folderId: number | null): Promise<number | null> {
+  if (folderId === null) return null;
+  const folder = await prisma.folder.findFirst({ where: { id: folderId, userId }, select: { id: true } });
+  if (!folder) throw new ApiError(404, "folder_not_found");
+  return folder.id;
+}
+
+// 휴지통에 들어간 지 이만큼 지난 항목은 자동으로 완전 삭제
+export const TRASH_KEEP_DAYS = 30;
 
 export function deviceOf(value: unknown): "mobile" | "desktop" {
   return value === "mobile" ? "mobile" : "desktop";

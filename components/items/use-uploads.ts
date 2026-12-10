@@ -27,16 +27,20 @@ class UploadQueue {
   uploads: Upload[] = [];
   private onDone: (item: FileItem) => void = () => {};
   private device = "desktop";
+  // 폴더 보기에서 올리면 그 폴더에 담는다
+  private folderId: number | null = null;
 
   private files = new Map<number, File>();
+  private folders = new Map<number, number | null>();
   private waiting: number[] = [];
   private active = new Map<number, XMLHttpRequest>();
   private listeners = new Set<() => void>();
   private nextKey = 1;
 
-  configure(device: string, onDone: (item: FileItem) => void) {
+  configure(device: string, onDone: (item: FileItem) => void, folderId: number | null) {
     this.device = device;
     this.onDone = onDone;
+    this.folderId = folderId;
   }
 
   subscribe = (listener: () => void) => {
@@ -57,6 +61,7 @@ class UploadQueue {
 
   private drop(key: number) {
     this.files.delete(key);
+    this.folders.delete(key);
     this.set(this.uploads.filter((u) => u.key !== key));
   }
 
@@ -64,6 +69,7 @@ class UploadQueue {
     const added = files.map((file) => {
       const key = this.nextKey++;
       this.files.set(key, file);
+      this.folders.set(key, this.folderId); // 고른 순간의 폴더 — 올라가는 동안 다른 폴더로 가도 바뀌지 않게
       this.waiting.push(key);
       return { key, name: file.name, size: file.size, progress: 0, status: "queued" as const };
     });
@@ -97,6 +103,8 @@ class UploadQueue {
     const xhr = new XMLHttpRequest();
     this.active.set(key, xhr);
     const params = new URLSearchParams({ name: file.name, type: file.type, device: this.device });
+    const folderId = this.folders.get(key) ?? null;
+    if (folderId !== null) params.set("folderId", String(folderId));
     xhr.open("POST", `/api/files/upload?${params}`);
     xhr.responseType = "json";
     xhr.upload.onprogress = (e) => {
@@ -132,12 +140,12 @@ class UploadQueue {
 
 const EMPTY: Upload[] = [];
 
-export function useUploads(device: string, onDone: (item: FileItem) => void) {
+export function useUploads(device: string, onDone: (item: FileItem) => void, folderId: number | null = null) {
   const [queue] = useState(() => new UploadQueue());
   const uploads = useSyncExternalStore(queue.subscribe, queue.getSnapshot, () => EMPTY);
 
   useEffect(() => {
-    queue.configure(device, onDone);
+    queue.configure(device, onDone, folderId);
   });
 
   // 보내는 중에 탭을 닫으려 하면 확인

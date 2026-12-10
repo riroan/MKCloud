@@ -1,7 +1,9 @@
 // MKCloud — 혼자 쓰는 개인 클라우드 (파일 업로드·보관·공유)
 // - 파일 본문은 디스크(STORAGE_DIR/<userId>/<storeName>)에, 메타데이터만 DB 에.
-// - 휴지통: File.deletedAt 이 null 이 아니면 휴지통. 휴지통도 저장 공간을 차지한다.
-// - 주 용도는 폰 ↔ 맥북 전송 — 폴더 없이 최신순 타임라인 하나. 텍스트·링크는 '메모'(File.text)로.
+// - 휴지통: File.deletedAt 이 null 이 아니면 휴지통. 휴지통도 저장 공간을 차지하고, 30일 뒤 자동 삭제된다.
+// - 주 용도는 폰 ↔ 맥북 전송 — 기본 화면은 최신순 타임라인(채팅). 텍스트·링크는 '메모'(File.text)로.
+// - 폴더는 선택 사항: 항목을 폴더에 담아 '파일' 화면에서 트리로 볼 수 있다. 타임라인에는 계속 보인다.
+// - 폴더를 지우면 하위 폴더까지 지워지고, 안에 있던 항목은 휴지통으로 간다 (애플리케이션에서 처리).
 
 generator client {
   provider = "prisma-client"
@@ -21,13 +23,33 @@ model User {
   // 저장 한도(바이트). 기본 10GB.
   capacity       BigInt   @default(10737418240)
   files          File[]
+  folders        Folder[]
   createdAt      DateTime @default(now())
+}
+
+model Folder {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // null = 최상위
+  parentId  Int?
+  parent    Folder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  Folder[] @relation("FolderTree")
+  name      String   @db.VarChar(255)
+  files     File[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, parentId])
 }
 
 model File {
   id         Int       @id @default(autoincrement())
   userId     Int
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // 담긴 폴더. null = 폴더 없음(최상위). 폴더가 지워지면 null 로
+  folderId   Int?
+  folder     Folder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
   name       String    @db.VarChar(255)
   // 디스크에 저장된 이름 (랜덤 UUID) — 원래 파일명은 경로에 쓰지 않는다
   storeName  String    @unique @db.VarChar(64)
@@ -39,6 +61,8 @@ model File {
   text       String?   @db.Text
   // 보낸 기기: mobile | desktop (User-Agent 로 판별) — 채팅 화면에서 말풍선 좌우를 가른다
   device     String    @default("desktop") @db.VarChar(16)
+  // 즐겨찾기
+  starred    Boolean   @default(false)
   // 휴지통에 들어간 시각. null = 드라이브에 있음
   deletedAt  DateTime?
   // 공유 링크(/s/<token>) — 추측 불가능한 랜덤 값, null 이면 공유 꺼짐
@@ -47,4 +71,5 @@ model File {
   updatedAt  DateTime  @updatedAt
 
   @@index([userId, deletedAt, id])
+  @@index([folderId])
 }

@@ -248,3 +248,11 @@ button:not(:disabled),
 :root {
   --header-h: calc(max(env(safe-area-inset-top), 0.625rem) + 2.25rem + 0.625rem + 1px);
 }
+
+/* 가로로 넘기는 칩 줄 — 스크롤바 숨김 */
+.scrollbar-hidden {
+  scrollbar-width: none;
+}
+.scrollbar-hidden::-webkit-scrollbar {
+  display: none;
+}

@@ -3,44 +3,35 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDown, RotateCw, Search, Upload as UploadIcon, X } from "lucide-react";
+import { ArrowDown, RotateCw, Search, X } from "lucide-react";
 import { KindIcon } from "@/components/kind-icon";
 import { iconButtonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { fileKind } from "@/lib/file-kind";
-import { goLogin } from "@/lib/go-login";
 import type { FileItem, Usage } from "@/lib/files";
 import { dayKey, dayLabel, formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Bubble, type BubbleActions } from "./bubble";
-import { copyText } from "./clipboard";
+import { api } from "@/components/items/api";
+import { PreviewDialog, RenameDialog } from "@/components/items/dialogs";
+import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh } from "@/components/items/live";
+import { MoveDialog } from "@/components/items/move-dialog";
+import { useItemActions } from "@/components/items/use-item-actions";
+import { useUploads } from "@/components/items/use-uploads";
+import type { FolderItem } from "@/lib/folders";
+import { Bubble } from "./bubble";
 import { Composer } from "./composer";
-import { PreviewDialog, RenameDialog } from "./dialogs";
-import { useUploads } from "./use-uploads";
 
 const FILTERS = [
   { kind: "", label: "전체" },
   { kind: "note", label: "메모" },
   { kind: "image", label: "사진" },
   { kind: "video", label: "영상" },
+  { kind: "audio", label: "음악" },
   { kind: "doc", label: "문서" },
+  { kind: "archive", label: "압축" },
+  { kind: "code", label: "코드" },
+  { kind: "other", label: "기타" },
 ];
-
-// 다른 기기에서 보낸 게 뜨기까지 걸리는 최대 시간
-const POLL_MS = 3000;
-
-async function api<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
-  });
-  if (res.status === 401) {
-    goLogin();
-    throw new Error("unauthenticated");
-  }
-  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "failed");
-  return res.json();
-}
 
 const scrollToBottom = (smooth = false) =>
   window.scrollTo({ top: document.documentElement.scrollHeight, behavior: smooth ? "smooth" : "instant" });
@@ -56,6 +47,7 @@ export function Chat({
   query,
   kind,
   moreHref,
+  folders,
 }: {
   items: FileItem[];
   usage: Usage;
@@ -64,6 +56,7 @@ export function Chat({
   query: string;
   kind: string;
   moreHref: string | null;
+  folders: FolderItem[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -71,13 +64,12 @@ export function Chat({
 
   // 방금 이 기기에서 보낸 항목 — 서버 목록이 새로 올 때까지 바로 보여준다 (stamp 가 바뀌면 서버 목록에 들어 있음)
   const [sent, setSent] = useState<{ item: FileItem; stamp: string }[]>([]);
-  // 휴지통으로 보낸 항목 — 서버 응답을 기다리지 않고 바로 숨긴다
-  const [hidden, setHidden] = useState<Set<number>>(new Set());
-  const [previewing, setPreviewing] = useState<FileItem | null>(null);
-  const [renaming, setRenaming] = useState<FileItem | null>(null);
-  const [dragging, setDragging] = useState(false);
   const [search, setSearch] = useState(query);
   const [searchOpen, setSearchOpen] = useState(!!query);
+
+  const { refresh, stampRef } = useLiveRefresh(stamp);
+  const { actions, hidden, rename, moveTo, previewing, renaming, moving, closePreview, closeRename, closeMove } =
+    useItemActions(refresh);
 
   const known = new Set(items.map((i) => i.id));
   const list = [...items, ...sent.filter((s) => s.stamp === stamp && !known.has(s.item.id)).map((s) => s.item)].filter(
@@ -92,14 +84,6 @@ export function Chat({
   const lastIdRef = useRef(lastId);
   // 맨 아래를 보고 있는지 — 그렇다면 새 항목을 따라 내려간다. 내가 보내면 항상 true 로.
   const stickRef = useRef(true);
-
-  const refresh = useCallback(() => router.refresh(), [router]);
-
-  // 최신 stamp 를 이벤트 핸들러·타이머에서 읽기 위한 ref
-  const stampRef = useRef(stamp);
-  useEffect(() => {
-    stampRef.current = stamp;
-  }, [stamp]);
 
   const { uploads, add, cancel, retry } = useUploads(device, (item) => {
     stickRef.current = isAtBottom() || stickRef.current;
@@ -130,44 +114,11 @@ export function Chat({
     if (grew && stickRef.current) requestAnimationFrame(() => scrollToBottom(true));
   }, [lastId]);
 
-  // ─── 다른 기기에서 보낸 것 받아오기: 화면이 보이는 동안 몇 초마다 변경 여부만 확인 ───
-  useEffect(() => {
-    let stopped = false;
-    const check = async () => {
-      if (stopped || document.visibilityState !== "visible") return;
-      try {
-        const res = await fetch("/api/items/state", { cache: "no-store" });
-        if (res.status === 401) return goLogin();
-        if (!res.ok) return;
-        const { stamp: latest } = await res.json();
-        if (!stopped && latest !== stampRef.current) refresh();
-      } catch {
-        // 오프라인 — 다음 주기에 다시
-      }
-    };
-    const timer = setInterval(check, POLL_MS);
-    // 다른 앱에 갔다 돌아오면 바로 확인
-    document.addEventListener("visibilitychange", check);
-    window.addEventListener("focus", check);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", check);
-      window.removeEventListener("focus", check);
-    };
-  }, [refresh]);
-
   // ─── 보내기 ───
   const addFiles = useCallback(
     (files: File[]) => {
       if (files.length === 0) return;
-      const stampName = new Date().toLocaleString("sv-SE").replace(/:/g, ".");
-      add(
-        files.map((f) =>
-          // 붙여넣은 스크린샷은 이름이 전부 image.png — 구분되게 시각을 붙인다
-          f.name === "image.png" ? new File([f], `붙여넣은 이미지 ${stampName}.png`, { type: f.type }) : f,
-        ),
-      );
+      add(nameClipboardFiles(files));
       stickRef.current = true;
       requestAnimationFrame(() => scrollToBottom(true));
     },
@@ -176,10 +127,7 @@ export function Chat({
 
   const sendText = async (text: string): Promise<boolean> => {
     try {
-      const { item } = await api<{ item: FileItem }>("/api/notes", {
-        method: "POST",
-        body: JSON.stringify({ text, device }),
-      });
+      const { item } = await api<{ item: FileItem }>("/api/notes", "POST", { text, device });
       stickRef.current = true;
       setSent((s) => [...s, { item, stamp: stampRef.current }]);
       refresh();
@@ -210,110 +158,7 @@ export function Chat({
     return () => window.removeEventListener("paste", onPaste);
   }, [addFiles]);
 
-  // 화면 어디에든 끌어다 놓기
-  useEffect(() => {
-    let depth = 0;
-    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
-    const onEnter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      depth++;
-      setDragging(true);
-    };
-    const onOver = (e: DragEvent) => {
-      if (hasFiles(e)) e.preventDefault();
-    };
-    const onLeave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setDragging(false);
-    };
-    const onDrop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      depth = 0;
-      setDragging(false);
-      addFiles(Array.from(e.dataTransfer?.files ?? []));
-    };
-    window.addEventListener("dragenter", onEnter);
-    window.addEventListener("dragover", onOver);
-    window.addEventListener("dragleave", onLeave);
-    window.addEventListener("drop", onDrop);
-    return () => {
-      window.removeEventListener("dragenter", onEnter);
-      window.removeEventListener("dragover", onOver);
-      window.removeEventListener("dragleave", onLeave);
-      window.removeEventListener("drop", onDrop);
-    };
-  }, [addFiles]);
-
-  // ─── 항목 동작 ───
-  const patch = (id: number, body: object) =>
-    api<{ item: FileItem }>(`/api/files/${id}`, { method: "PATCH", body: JSON.stringify(body) });
-  const failed = () => toast("하지 못했어 — 연결을 확인해줘", "error");
-
-  const actions: BubbleActions = {
-    copy: async (item) => {
-      toast((await copyText(item.text ?? "")) ? "복사했어" : "복사하지 못했어", undefined);
-    },
-    preview: setPreviewing,
-    rename: setRenaming,
-    share: async (item) => {
-      const link = (item.shareToken ? Promise.resolve(item.shareToken) : patch(item.id, { shared: true }).then((r) => r.item.shareToken!)).then(
-        (token) => `${window.location.origin}/s/${token}`,
-      );
-      const ok = await copyText(link);
-      if (ok) toast("공유 링크를 복사했어 — 링크를 아는 사람은 누구나 받을 수 있어");
-      else toast("링크를 복사하지 못했어", "error");
-      refresh();
-    },
-    unshare: async (item) => {
-      try {
-        await patch(item.id, { shared: false });
-        toast("공유를 껐어 — 이전 링크는 더 이상 열리지 않아");
-        refresh();
-      } catch {
-        failed();
-      }
-    },
-    trash: async (item) => {
-      const setVisible = (visible: boolean) =>
-        setHidden((h) => {
-          const next = new Set(h);
-          if (visible) next.delete(item.id);
-          else next.add(item.id);
-          return next;
-        });
-      setVisible(false);
-      try {
-        await patch(item.id, { deleted: true });
-        refresh();
-        toast("휴지통으로 옮겼어", "ok", {
-          label: "되돌리기",
-          onClick: async () => {
-            try {
-              await patch(item.id, { deleted: false });
-              setVisible(true);
-              refresh();
-            } catch {
-              failed();
-            }
-          },
-        });
-      } catch {
-        setVisible(true);
-        failed();
-      }
-    },
-  };
-
-  const rename = async (item: FileItem, name: string) => {
-    try {
-      await patch(item.id, { name });
-      refresh();
-    } catch {
-      failed();
-    }
-  };
+  const dragging = useFileDrop(addFiles);
 
   // ─── 검색·필터 (주소의 ?q= · ?kind= 로) ───
   const hrefFor = (next: { q?: string; kind?: string }) => {
@@ -332,6 +177,7 @@ export function Chat({
     searchTimer.current = setTimeout(() => router.replace(hrefFor({ q: value.trim() })), 300);
   };
 
+  const folderNames = new Map(folders.map((f) => [f.id, f.name]));
   const filtered = !!query || !!kind;
   const full = (usage.used + usage.trash) / usage.capacity;
   const showJump = !atBottom && lastId > seenId;
@@ -369,7 +215,7 @@ export function Chat({
             </div>
           ) : (
             <>
-              <nav aria-label="종류" className="flex flex-1 items-center gap-1 overflow-x-auto">
+              <nav aria-label="종류" className="scrollbar-hidden flex flex-1 items-center gap-1 overflow-x-auto">
                 {FILTERS.map((f) => (
                   <Link
                     key={f.kind}
@@ -427,7 +273,13 @@ export function Chat({
                   {dayLabel(item.createdAt)}
                 </p>
               )}
-              <Bubble item={item} mine={item.device === device} fresh={item.id > initialLastId} actions={actions} />
+              <Bubble
+                item={item}
+                mine={item.device === device}
+                fresh={item.id > initialLastId}
+                actions={actions}
+                folderName={item.folderId === null ? undefined : folderNames.get(item.folderId)}
+              />
             </Fragment>
           );
         })}
@@ -498,17 +350,11 @@ export function Chat({
 
       <Composer device={device} onSendText={sendText} onFiles={addFiles} inputRef={inputRef} />
 
-      {dragging && (
-        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-app/80 p-6 backdrop-blur-sm">
-          <div className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-accent px-12 py-10 text-accent">
-            <UploadIcon className="w-8 h-8" aria-hidden />
-            <p className="text-title font-semibold">놓으면 바로 보내</p>
-          </div>
-        </div>
-      )}
+      {dragging && <DropOverlay label="놓으면 바로 보내" />}
 
-      <PreviewDialog item={previewing} onClose={() => setPreviewing(null)} />
-      <RenameDialog item={renaming} onClose={() => setRenaming(null)} onRename={rename} />
+      <PreviewDialog item={previewing} onClose={closePreview} />
+      <RenameDialog item={renaming} onClose={closeRename} onRename={rename} />
+      <MoveDialog items={moving} folders={folders} onClose={closeMove} onMove={moveTo} />
     </div>
   );
 }

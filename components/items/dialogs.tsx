@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
-import { downloadUrl } from "./bubble";
+import { downloadUrl } from "./api";
 
 // 사진·영상·음악을 화면 가득 보기. 아래에 이름과 내려받기.
 export function PreviewDialog({ item, onClose }: { item: FileItem | null; onClose: () => void }) {

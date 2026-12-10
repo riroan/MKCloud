@@ -1,0 +1,134 @@
+"use client";
+
+import { useState } from "react";
+import { useToast } from "@/components/ui/toast";
+import type { FileItem } from "@/lib/files";
+import { api } from "./api";
+import { copyText } from "./clipboard";
+
+export type ItemActions = {
+  copy: (item: FileItem) => void;
+  preview: (item: FileItem) => void;
+  rename: (item: FileItem) => void;
+  move: (items: FileItem[]) => void;
+  share: (item: FileItem) => void;
+  unshare: (item: FileItem) => void;
+  star: (item: FileItem) => void;
+  trash: (items: FileItem[]) => void;
+};
+
+type Patched = { item: FileItem };
+
+// 항목에 할 수 있는 동작 (복사·공유·즐겨찾기·휴지통·이름·이동) — 채팅 보기와 폴더 보기가 같이 쓴다.
+// 다이얼로그가 필요한 동작(미리보기·이름 바꾸기·이동)은 대상만 상태로 들고, 화면이 다이얼로그를 그린다.
+export function useItemActions(refresh: () => void) {
+  const toast = useToast();
+  // 휴지통으로 보낸 항목 — 서버 응답을 기다리지 않고 바로 숨긴다
+  const [hidden, setHidden] = useState<Set<number>>(new Set());
+  const [previewing, setPreviewing] = useState<FileItem | null>(null);
+  const [renaming, setRenaming] = useState<FileItem | null>(null);
+  const [moving, setMoving] = useState<FileItem[] | null>(null);
+
+  const failed = () => toast("하지 못했어 — 연결을 확인해줘", "error");
+  const patch = (id: number, body: object) => api<Patched>(`/api/files/${id}`, "PATCH", body);
+  const setVisible = (ids: number[], visible: boolean) =>
+    setHidden((h) => {
+      const next = new Set(h);
+      for (const id of ids) {
+        if (visible) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+
+  const actions: ItemActions = {
+    copy: async (item) => {
+      const ok = await copyText(item.text ?? "");
+      toast(ok ? "복사했어" : "복사하지 못했어", ok ? "ok" : "error");
+    },
+    preview: setPreviewing,
+    rename: setRenaming,
+    move: setMoving,
+    share: async (item) => {
+      const link = (
+        item.shareToken ? Promise.resolve(item.shareToken) : patch(item.id, { shared: true }).then((r) => r.item.shareToken!)
+      ).then((token) => `${window.location.origin}/s/${token}`);
+      if (await copyText(link)) toast("공유 링크를 복사했어 — 링크를 아는 사람은 누구나 받을 수 있어");
+      else toast("링크를 복사하지 못했어", "error");
+      refresh();
+    },
+    unshare: async (item) => {
+      try {
+        await patch(item.id, { shared: false });
+        toast("공유를 껐어 — 이전 링크는 더 이상 열리지 않아");
+        refresh();
+      } catch {
+        failed();
+      }
+    },
+    star: async (item) => {
+      try {
+        await patch(item.id, { starred: !item.starred });
+        refresh();
+      } catch {
+        failed();
+      }
+    },
+    trash: async (items) => {
+      const ids = items.map((i) => i.id);
+      if (ids.length === 0) return;
+      setVisible(ids, false);
+      try {
+        await api("/api/files/bulk", "POST", { action: "trash", ids });
+        refresh();
+        toast(ids.length > 1 ? `${ids.length}개를 휴지통으로 옮겼어` : "휴지통으로 옮겼어", "ok", {
+          label: "되돌리기",
+          onClick: async () => {
+            try {
+              await api("/api/files/bulk", "POST", { action: "restore", ids });
+              setVisible(ids, true);
+              refresh();
+            } catch {
+              failed();
+            }
+          },
+        });
+      } catch {
+        setVisible(ids, true);
+        failed();
+      }
+    },
+  };
+
+  const rename = async (item: FileItem, name: string) => {
+    try {
+      await patch(item.id, { name });
+      refresh();
+    } catch {
+      failed();
+    }
+  };
+
+  const moveTo = async (items: FileItem[], folderId: number | null, folderName: string) => {
+    try {
+      await api("/api/files/bulk", "POST", { action: "move", ids: items.map((i) => i.id), folderId });
+      toast(folderId === null ? "폴더에서 꺼냈어" : `"${folderName}" 폴더로 옮겼어`);
+      refresh();
+    } catch {
+      failed();
+    }
+  };
+
+  return {
+    actions,
+    hidden,
+    rename,
+    moveTo,
+    previewing,
+    renaming,
+    moving,
+    closePreview: () => setPreviewing(null),
+    closeRename: () => setRenaming(null),
+    closeMove: () => setMoving(null),
+  };
+}

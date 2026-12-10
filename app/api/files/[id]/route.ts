@@ -4,10 +4,9 @@ import { z } from "zod";
 import { ApiError, idParam, notFound, parseBody, withUser, type IdCtx } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { fileKind } from "@/lib/file-kind";
-import { FILE_SELECT, toFileItem } from "@/lib/files";
+import { FILE_SELECT, ownedFolderId, toFileItem } from "@/lib/files";
 import { cleanName } from "@/lib/names";
-import { removeStored } from "@/lib/storage";
-import { removeThumbnail } from "@/lib/thumb";
+import { purgeFiles } from "@/lib/purge";
 
 const patchSchema = z.object({
   name: z.string().max(255).optional(),
@@ -15,16 +14,26 @@ const patchSchema = z.object({
   deleted: z.boolean().optional(),
   // true = 공유 링크 만들기, false = 끄기
   shared: z.boolean().optional(),
+  // 폴더로 옮기기 (null = 폴더 없음)
+  folderId: z.number().int().nullable().optional(),
+  starred: z.boolean().optional(),
 });
 
-// PATCH /api/files/:id — 이름 변경 · 휴지통/복원 · 공유 링크 켜기/끄기
+// PATCH /api/files/:id — 이름 변경 · 휴지통/복원 · 공유 링크 켜기/끄기 · 폴더 이동 · 즐겨찾기
 export const PATCH = withUser<IdCtx>(async (req, userId, ctx) => {
   const id = await idParam(ctx);
   const input = await parseBody(req, patchSchema);
   const file = await prisma.file.findFirst({ where: { id, userId } });
   if (!file) throw notFound();
 
-  const data: { name?: string; kind?: string; deletedAt?: Date | null; shareToken?: string | null } = {};
+  const data: {
+    name?: string;
+    kind?: string;
+    deletedAt?: Date | null;
+    shareToken?: string | null;
+    folderId?: number | null;
+    starred?: boolean;
+  } = {};
   if (input.name !== undefined) {
     const name = cleanName(input.name);
     if (!name) throw new ApiError(400, "invalid_name");
@@ -40,6 +49,8 @@ export const PATCH = withUser<IdCtx>(async (req, userId, ctx) => {
     if (input.shared && (file.deletedAt || data.deletedAt)) throw new ApiError(400, "in_trash");
     data.shareToken = input.shared ? (file.shareToken ?? randomBytes(24).toString("base64url")) : null;
   }
+  if (input.folderId !== undefined) data.folderId = await ownedFolderId(userId, input.folderId);
+  if (input.starred !== undefined) data.starred = input.starred;
 
   const updated = await prisma.file.update({ where: { id }, data, select: FILE_SELECT });
   return NextResponse.json({ item: toFileItem(updated) });
@@ -50,10 +61,6 @@ export const DELETE = withUser<IdCtx>(async (_req, userId, ctx) => {
   const id = await idParam(ctx);
   const file = await prisma.file.findFirst({ where: { id, userId } });
   if (!file) throw notFound();
-  await prisma.file.delete({ where: { id } });
-  if (file.text === null) {
-    await removeStored(userId, file.storeName);
-    await removeThumbnail(userId, file.storeName);
-  }
+  await purgeFiles(userId, [file]);
   return NextResponse.json({ ok: true });
 });

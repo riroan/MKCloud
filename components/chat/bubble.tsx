@@ -1,40 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import * as Menu from "@radix-ui/react-dropdown-menu";
-import {
-  Copy,
-  Download,
-  ExternalLink,
-  Laptop,
-  Link2,
-  Link2Off,
-  MoreHorizontal,
-  Pencil,
-  Play,
-  Smartphone,
-  Trash2,
-} from "lucide-react";
+import { Copy, Download, Folder, Laptop, Link2, Play, Smartphone, Star } from "lucide-react";
 import { KindIcon } from "@/components/kind-icon";
+import { downloadUrl } from "@/components/items/api";
+import { ItemMenu } from "@/components/items/item-menu";
+import type { ItemActions } from "@/components/items/use-item-actions";
 import { iconButtonClass } from "@/components/ui/button";
 import { previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { formatBytes, splitLinks, timeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
-
-export type BubbleActions = {
-  copy: (item: FileItem) => void;
-  preview: (item: FileItem) => void;
-  rename: (item: FileItem) => void;
-  share: (item: FileItem) => void;
-  unshare: (item: FileItem) => void;
-  trash: (item: FileItem) => void;
-};
-
-export const downloadUrl = (id: number, inline = false) => `/api/files/${id}/download${inline ? "?inline=1" : ""}`;
-
-const menuItem =
-  "flex items-center gap-2.5 rounded-sm px-2.5 py-2 text-body-s text-text-2 outline-none data-[highlighted]:bg-elevated data-[highlighted]:text-text";
 
 // 타임라인의 한 항목. 지금 보는 기기에서 보낸 건 오른쪽, 다른 기기에서 온 건 왼쪽.
 export function Bubble({
@@ -42,11 +18,14 @@ export function Bubble({
   mine,
   fresh,
   actions,
+  folderName,
 }: {
   item: FileItem;
   mine: boolean;
   fresh: boolean;
-  actions: BubbleActions;
+  actions: ItemActions;
+  /** 담긴 폴더 이름 (없으면 표시 안 함) */
+  folderName?: string;
 }) {
   const isNote = item.text !== null;
   const preview = isNote ? null : previewKind(item.name);
@@ -108,6 +87,13 @@ export function Bubble({
           <DeviceIcon className="w-3 h-3" aria-label={item.device === "mobile" ? "폰에서" : "컴퓨터에서"} />
           {timeLabel(item.createdAt)}
           {showThumb && <span>· {formatBytes(item.size)}</span>}
+          {item.starred && <Star className="w-3 h-3 fill-current text-kind-doc" aria-label="즐겨찾기" />}
+          {folderName && (
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <Folder className="w-3 h-3 shrink-0" aria-hidden />
+              <span className="truncate">{folderName}</span>
+            </span>
+          )}
           {item.shareToken && (
             <span className="inline-flex items-center gap-1 text-accent">
               <Link2 className="w-3 h-3" aria-hidden />
@@ -128,47 +114,7 @@ export function Bubble({
             <Download className="w-4 h-4" aria-hidden />
           </a>
         )}
-        <Menu.Root>
-          <Menu.Trigger aria-label="더 보기" title="더 보기" className={iconButtonClass}>
-            <MoreHorizontal className="w-4 h-4" aria-hidden />
-          </Menu.Trigger>
-          <Menu.Portal>
-            <Menu.Content
-              align={mine ? "end" : "start"}
-              sideOffset={4}
-              className="z-40 min-w-44 rounded-md border border-line-2 bg-overlay p-1 shadow-float"
-            >
-              {!isNote && preview === "tab" && (
-                <Menu.Item asChild className={menuItem}>
-                  <a href={downloadUrl(item.id, true)} target="_blank" rel="noopener">
-                    <ExternalLink className="w-4 h-4" aria-hidden />새 탭에서 열기
-                  </a>
-                </Menu.Item>
-              )}
-              {!isNote && (
-                <Menu.Item className={menuItem} onSelect={() => actions.rename(item)}>
-                  <Pencil className="w-4 h-4" aria-hidden />
-                  이름 바꾸기
-                </Menu.Item>
-              )}
-              <Menu.Item className={menuItem} onSelect={() => actions.share(item)}>
-                <Link2 className="w-4 h-4" aria-hidden />
-                공유 링크 복사
-              </Menu.Item>
-              {item.shareToken && (
-                <Menu.Item className={menuItem} onSelect={() => actions.unshare(item)}>
-                  <Link2Off className="w-4 h-4" aria-hidden />
-                  공유 끄기
-                </Menu.Item>
-              )}
-              <Menu.Separator className="my-1 h-px bg-line" />
-              <Menu.Item className={cn(menuItem, "text-danger data-[highlighted]:text-danger")} onSelect={() => actions.trash(item)}>
-                <Trash2 className="w-4 h-4" aria-hidden />
-                휴지통으로
-              </Menu.Item>
-            </Menu.Content>
-          </Menu.Portal>
-        </Menu.Root>
+        <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} />
       </div>
     </div>
   );

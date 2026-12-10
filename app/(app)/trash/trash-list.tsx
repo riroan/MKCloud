@@ -45,7 +45,7 @@ export function TrashList({ items }: { items: FileItem[] }) {
     return (
       <main className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
         <p className="text-title font-semibold">휴지통이 비어 있어</p>
-        <p className="text-body-s text-text-3">지운 항목은 여기서 복원하거나 완전히 삭제할 수 있어.</p>
+        <p className="text-body-s text-text-3">지운 항목은 30일 동안 여기 있다가 자동으로 지워져.</p>
       </main>
     );
   }
@@ -54,7 +54,7 @@ export function TrashList({ items }: { items: FileItem[] }) {
     <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-4">
       <div className="mb-3 flex items-center justify-between gap-3">
         <p className="text-body-s text-text-3">
-          {items.length}개 · <span className="font-mono">{formatBytes(total)}</span> — 휴지통도 저장 공간을 차지해
+          {items.length}개 · <span className="font-mono">{formatBytes(total)}</span> — 30일 뒤 자동으로 지워져
         </p>
         <Button variant="danger" size="sm" onClick={() => setConfirm({ kind: "all" })}>
           비우기
