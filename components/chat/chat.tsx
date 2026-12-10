@@ -12,9 +12,9 @@ import type { FileItem, Usage } from "@/lib/files";
 import { dayKey, dayLabel, formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { api } from "@/components/items/api";
-import { PreviewDialog, RenameDialog } from "@/components/items/dialogs";
-import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh } from "@/components/items/live";
-import { MoveDialog } from "@/components/items/move-dialog";
+import { ItemDialogs } from "@/components/items/dialogs";
+import { placeDropped } from "@/components/items/drop-upload";
+import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
 import { useItemActions } from "@/components/items/use-item-actions";
 import { useUploads } from "@/components/items/use-uploads";
 import type { FolderItem } from "@/lib/folders";
@@ -68,8 +68,8 @@ export function Chat({
   const [searchOpen, setSearchOpen] = useState(!!query);
 
   const { refresh, stampRef } = useLiveRefresh(stamp);
-  const { actions, hidden, rename, moveTo, previewing, renaming, moving, closePreview, closeRename, closeMove } =
-    useItemActions(refresh);
+  const itemState = useItemActions(refresh);
+  const { actions, hidden } = itemState;
 
   const known = new Set(items.map((i) => i.id));
   const list = [...items, ...sent.filter((s) => s.stamp === stamp && !known.has(s.item.id)).map((s) => s.item)].filter(
@@ -85,7 +85,8 @@ export function Chat({
   // 맨 아래를 보고 있는지 — 그렇다면 새 항목을 따라 내려간다. 내가 보내면 항상 true 로.
   const stickRef = useRef(true);
 
-  const { uploads, add, cancel, retry } = useUploads(device, (item) => {
+  const { uploads, add, addTo, cancel, retry } = useUploads(device, ({ item, duplicate }) => {
+    if (duplicate) return toast(`"${item.name}" 은 이미 있는 파일이야 — 새로 올리지 않았어`);
     stickRef.current = isAtBottom() || stickRef.current;
     setSent((s) => [...s, { item, stamp: stampRef.current }]);
     refresh();
@@ -158,7 +159,21 @@ export function Chat({
     return () => window.removeEventListener("paste", onPaste);
   }, [addFiles]);
 
-  const dragging = useFileDrop(addFiles);
+  // 끌어 넣기 — 폴더째 넣으면 같은 구조의 폴더를 만들어 담는다
+  const onDropped = useCallback(
+    async (dropped: DroppedFile[]) => {
+      if (dropped.length === 0) return;
+      try {
+        addTo(await placeDropped(dropped, null, folders));
+        stickRef.current = true;
+        requestAnimationFrame(() => scrollToBottom(true));
+      } catch {
+        toast("폴더를 만들지 못했어 — 연결을 확인해줘", "error");
+      }
+    },
+    [addTo, folders, toast],
+  );
+  const dragging = useFileDrop(onDropped);
 
   // ─── 검색·필터 (주소의 ?q= · ?kind= 로) ───
   const hrefFor = (next: { q?: string; kind?: string }) => {
@@ -297,6 +312,8 @@ export function Chat({
                       ? u.error
                       : u.status === "queued"
                         ? `대기 중 · ${formatBytes(u.size)}`
+                        : u.status === "waiting"
+                          ? `연결을 기다리는 중 · ${Math.round(u.progress * 100)}%`
                         : `${Math.round(u.progress * 100)}% · ${formatBytes(u.size)}`}
                   </p>
                 </div>
@@ -352,9 +369,7 @@ export function Chat({
 
       {dragging && <DropOverlay label="놓으면 바로 보내" />}
 
-      <PreviewDialog item={previewing} onClose={closePreview} />
-      <RenameDialog item={renaming} onClose={closeRename} onRename={rename} />
-      <MoveDialog items={moving} folders={folders} onClose={closeMove} onMove={moveTo} />
+      <ItemDialogs state={itemState} folders={folders} />
     </div>
   );
 }

@@ -1,0 +1,128 @@
+// 새 항목 받기 (서버 전용) — 화면에서 올리기, 조각 업로드, 단축어(/api/inbox)가 같이 쓴다.
+// 저장 한도 확인 · 같은 내용 중복 방지 · 같은 이름 피하기를 한곳에서.
+import { randomUUID } from "node:crypto";
+import { ApiError } from "@/lib/api";
+import { prisma } from "@/lib/db";
+import { fileKind } from "@/lib/file-kind";
+import { FILE_SELECT, getUsage, toFileItem, type FileItem } from "@/lib/files";
+import { numberedName } from "@/lib/names";
+import { removeStored, saveStream, TooLargeError } from "@/lib/storage";
+
+export type Ingested = { item: FileItem; duplicate: boolean };
+
+export async function remainingBytes(userId: number): Promise<number> {
+  const usage = await getUsage(userId);
+  return usage.capacity - usage.used - usage.trash;
+}
+
+/** 같은 폴더에 같은 이름이 있으면 "이름 (1).ext" 처럼 번호를 붙인 이름 */
+async function freeName(userId: number, folderId: number | null, name: string): Promise<string> {
+  const dot = name.lastIndexOf(".");
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const taken = new Set(
+    (
+      await prisma.file.findMany({
+        where: { userId, folderId, deletedAt: null, name: { startsWith: base } },
+        select: { name: true },
+      })
+    ).map((f) => f.name),
+  );
+  return numberedName(name, taken);
+}
+
+/**
+ * 디스크에 이미 저장된 본문(storeName)을 항목으로 등록한다.
+ * 같은 폴더에 같은 내용(SHA-256 + 크기)이 이미 있으면 새 본문은 지우고 기존 항목을 돌려준다
+ * (휴지통에 있었다면 복원). 그렇지 않으면 이름이 겹치지 않게 등록.
+ */
+export async function registerStored(input: {
+  userId: number;
+  storeName: string;
+  name: string;
+  size: number;
+  hash: string;
+  mime: string;
+  device: string;
+  folderId: number | null;
+}): Promise<Ingested> {
+  const { userId, storeName, size, hash } = input;
+  try {
+    const same = await prisma.file.findFirst({
+      // 같은 폴더 안에서만 중복으로 본다 — 다른 폴더에도 같은 파일을 두고 싶을 수 있다
+      where: { userId, hash, size: BigInt(size), text: null, folderId: input.folderId },
+      orderBy: [{ deletedAt: "asc" }, { id: "desc" }], // 휴지통 아닌 것 우선
+    });
+    if (same) {
+      await removeStored(userId, storeName);
+      const item = same.deletedAt
+        ? await prisma.file.update({ where: { id: same.id }, data: { deletedAt: null }, select: FILE_SELECT })
+        : await prisma.file.findUniqueOrThrow({ where: { id: same.id }, select: FILE_SELECT });
+      return { item: toFileItem(item), duplicate: true };
+    }
+    const name = await freeName(userId, input.folderId, input.name);
+    const file = await prisma.file.create({
+      data: {
+        userId,
+        name,
+        storeName,
+        size: BigInt(size),
+        hash,
+        mime: input.mime.slice(0, 255) || "application/octet-stream",
+        kind: fileKind(name),
+        device: input.device,
+        folderId: input.folderId,
+      },
+      select: FILE_SELECT,
+    });
+    return { item: toFileItem(file), duplicate: false };
+  } catch (e) {
+    await removeStored(userId, storeName);
+    throw e;
+  }
+}
+
+/** 요청 본문 하나를 파일로 받는다 (디스크로 스트리밍). */
+export async function ingestStream(
+  userId: number,
+  body: ReadableStream<Uint8Array>,
+  meta: { name: string; mime: string; device: string; folderId: number | null; declaredSize?: number },
+): Promise<Ingested> {
+  const remaining = await remainingBytes(userId);
+  if ((meta.declaredSize ?? 0) > remaining) throw new ApiError(413, "quota_exceeded");
+
+  const storeName = randomUUID();
+  let saved: { size: number; hash: string };
+  try {
+    saved = await saveStream(body, userId, storeName, remaining);
+  } catch (e) {
+    if (e instanceof TooLargeError) throw new ApiError(413, "quota_exceeded");
+    // 업로드 도중 연결이 끊긴 경우 등 — 반쯤 쓴 파일은 saveStream 이 지웠다
+    throw new ApiError(400, "upload_failed");
+  }
+  return registerStored({ userId, storeName, ...saved, name: meta.name, mime: meta.mime, device: meta.device, folderId: meta.folderId });
+}
+
+/** 메모의 이름 = 첫 줄 (다운로드·공유 때 파일명으로 쓰임) */
+export function noteName(text: string): string {
+  return text.split("\n")[0].replace(/[\\/\u0000-\u001f]/g, " ").trim().slice(0, 60) || "메모";
+}
+
+/** 글·링크 메모 만들기. 본문은 DB 에만 저장 (디스크 파일 없음). */
+export async function createNote(userId: number, text: string, device: string): Promise<FileItem> {
+  const size = Buffer.byteLength(text, "utf8");
+  if (size > (await remainingBytes(userId))) throw new ApiError(413, "quota_exceeded");
+  const file = await prisma.file.create({
+    data: {
+      userId,
+      name: noteName(text),
+      storeName: randomUUID(),
+      size: BigInt(size),
+      mime: "text/plain",
+      kind: "note",
+      text,
+      device,
+    },
+    select: FILE_SELECT,
+  });
+  return toFileItem(file);
+}

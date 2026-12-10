@@ -4,7 +4,7 @@ export type FileKind = "image" | "video" | "audio" | "doc" | "archive" | "code" 
 
 const EXT: Record<string, FileKind> = {};
 const add = (kind: FileKind, exts: string) => exts.split(" ").forEach((e) => (EXT[e] = kind));
-add("image", "png jpg jpeg gif webp avif bmp svg heic ico tiff");
+add("image", "png jpg jpeg gif webp avif bmp svg heic heif ico tiff");
 add("video", "mp4 webm mov mkv avi m4v");
 add("audio", "mp3 wav flac ogg m4a aac opus");
 add("doc", "pdf doc docx xls xlsx ppt pptx hwp hwpx txt md rtf csv odt key pages numbers");
@@ -48,10 +48,18 @@ export function inlineType(name: string): string | null {
   return INLINE[extOf(name)] ?? null;
 }
 
+/** 브라우저(Safari 제외)가 직접 못 여는 아이폰 원본 사진 형식 */
+export function isHeic(name: string): boolean {
+  const ext = extOf(name);
+  return ext === "heic" || ext === "heif";
+}
+
 export type PreviewKind = "image" | "video" | "audio" | "tab";
 
 /** 미리보기 방식: 이미지·영상·음악은 앱 안에서, PDF·텍스트는 새 탭, 나머지는 null(다운로드만) */
 export function previewKind(name: string): PreviewKind | null {
+  // 아이폰 원본 사진 — 서버가 풀어준 이미지(/thumb?size=lg)로 본다
+  if (isHeic(name)) return "image";
   const type = inlineType(name);
   if (!type) return null;
   if (type.startsWith("image/")) return "image";

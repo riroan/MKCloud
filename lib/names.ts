@@ -26,3 +26,16 @@ export function contentDisposition(type: "attachment" | "inline", name: string):
   const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return `${type}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
+
+/** taken 에 없는 이름. 겹치면 확장자 앞에 " (1)", " (2)" … 를 붙인다. */
+export function numberedName(name: string, taken: Set<string>): string {
+  if (!taken.has(name)) return name;
+  const dot = name.lastIndexOf(".");
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : "";
+  for (let n = 1; n < 10_000; n++) {
+    const candidate = `${base.slice(0, 245 - ext.length)} (${n})${ext}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return name;
+}

@@ -25,12 +25,13 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { api, downloadUrl } from "@/components/items/api";
-import { PreviewDialog, RenameDialog } from "@/components/items/dialogs";
+import { api, brokenImageRef, downloadUrl } from "@/components/items/api";
+import { ItemDialogs } from "@/components/items/dialogs";
+import { placeDropped } from "@/components/items/drop-upload";
 import { ItemMenu, menuContentClass, menuItemClass } from "@/components/items/item-menu";
 import { ItemOpen } from "@/components/items/item-open";
-import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh } from "@/components/items/live";
-import { MoveDialog } from "@/components/items/move-dialog";
+import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
+import { FolderMoveDialog } from "@/components/items/move-dialog";
 import { useItemActions, type ItemActions } from "@/components/items/use-item-actions";
 import { useUploads } from "@/components/items/use-uploads";
 import { KindIcon } from "@/components/kind-icon";
@@ -44,7 +45,12 @@ import { formatBytes, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type View = "list" | "grid";
-type FolderDialog = { mode: "create" } | { mode: "rename"; folder: FolderItem } | { mode: "delete"; folder: FolderItem } | null;
+type FolderDialog =
+  | { mode: "create" }
+  | { mode: "rename"; folder: FolderItem }
+  | { mode: "move"; folder: FolderItem }
+  | { mode: "delete"; folder: FolderItem }
+  | null;
 
 // 앱 안에서 항목을 끌어 폴더에 놓을 때 쓰는 드래그 데이터 형식 (컴퓨터 파일 끌어 넣기와 구분)
 const DRAG_TYPE = "application/x-mkcloud-items";
@@ -83,9 +89,16 @@ export function Browser({
   const router = useRouter();
   const toast = useToast();
   const { refresh } = useLiveRefresh(stamp);
-  const { actions, hidden, rename, moveTo, previewing, renaming, moving, closePreview, closeRename, closeMove } =
-    useItemActions(refresh);
-  const { uploads, add, cancel, retry } = useUploads(device, refresh, folderId);
+  const itemState = useItemActions(refresh);
+  const { actions, hidden, moveTo } = itemState;
+  const { uploads, add, addTo, cancel, retry } = useUploads(
+    device,
+    ({ item, duplicate }) => {
+      if (duplicate) toast(`"${item.name}" 은 이미 있는 파일이야 — 새로 올리지 않았어`);
+      else refresh();
+    },
+    folderId,
+  );
 
   const [view, setView] = useState<View>(initialView);
   const [search, setSearch] = useState(query);
@@ -105,7 +118,20 @@ export function Browser({
   const picked = list.filter((f) => selected.has(f.id));
 
   const addFiles = useCallback((picked: File[]) => add(nameClipboardFiles(picked)), [add]);
-  const dragging = useFileDrop(addFiles);
+  // 끌어 넣기 — 폴더째 넣으면 지금 폴더 아래에 같은 구조의 폴더를 만들어 담는다
+  const onDropped = useCallback(
+    async (dropped: DroppedFile[]) => {
+      if (dropped.length === 0) return;
+      try {
+        addTo(await placeDropped(dropped, folderId, folders));
+        refresh();
+      } catch {
+        toast("폴더를 만들지 못했어 — 연결을 확인해줘", "error");
+      }
+    },
+    [addTo, folderId, folders, refresh, toast],
+  );
+  const dragging = useFileDrop(onDropped);
 
   // 붙여넣은 파일·스크린샷도 지금 폴더로
   useEffect(() => {
@@ -195,6 +221,15 @@ export function Browser({
     try {
       if (dialog?.mode === "create") await api("/api/folders", "POST", { name, parentId: folderId });
       else if (dialog?.mode === "rename") await api(`/api/folders/${dialog.folder.id}`, "PATCH", { name });
+      refresh();
+    } catch {
+      toast("하지 못했어 — 연결을 확인해줘", "error");
+    }
+  };
+  const moveFolder = async (folder: FolderItem, parentId: number | null) => {
+    try {
+      await api(`/api/folders/${folder.id}`, "PATCH", { parentId });
+      toast("폴더를 옮겼어");
       refresh();
     } catch {
       toast("하지 못했어 — 연결을 확인해줘", "error");
@@ -454,7 +489,14 @@ export function Browser({
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-caption">{u.name}</p>
                   <p className={cn("font-mono text-micro", u.status === "error" ? "text-danger" : "text-text-3")}>
-                    {u.status === "error" ? u.error : u.status === "queued" ? "대기 중" : `${Math.round(u.progress * 100)}%`} ·{" "}
+                    {u.status === "error"
+                      ? u.error
+                      : u.status === "queued"
+                        ? "대기 중"
+                        : u.status === "waiting"
+                          ? `연결을 기다리는 중 ${Math.round(u.progress * 100)}%`
+                          : `${Math.round(u.progress * 100)}%`}{" "}
+                    ·{" "}
                     {formatBytes(u.size)}
                   </p>
                 </div>
@@ -491,6 +533,15 @@ export function Browser({
           style={{ marginBottom: "env(safe-area-inset-bottom)" }}
         >
           <span className="mr-1 whitespace-nowrap text-caption font-semibold">{picked.length}개 선택</span>
+          {/* 하나면 그 파일을, 여러 개면 zip 하나로 */}
+          <a
+            href={picked.length === 1 && picked[0].text === null ? downloadUrl(picked[0].id) : `/api/zip?ids=${picked.map((p) => p.id).join(",")}`}
+            download
+            className="pressable tap-target inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-caption font-semibold text-text-2 hover:bg-elevated hover:text-text"
+          >
+            <Download className="w-4 h-4" aria-hidden />
+            받기
+          </a>
           <Button variant="ghost" size="sm" onClick={() => actions.move(picked)}>
             <FolderInput className="w-4 h-4" aria-hidden />
             옮기기
@@ -515,16 +566,12 @@ export function Browser({
 
       {dragging && <DropOverlay label={trail.length ? `놓으면 "${trail[trail.length - 1].name}" 폴더에 올려` : "놓으면 바로 올려"} />}
 
-      <PreviewDialog item={previewing} onClose={closePreview} />
-      <RenameDialog item={renaming} onClose={closeRename} onRename={rename} />
-      <MoveDialog
-        items={moving}
+      <ItemDialogs state={itemState} folders={folders} onMoved={clearSelection} />
+      <FolderMoveDialog
+        folder={folderDialog?.mode === "move" ? folderDialog.folder : null}
         folders={folders}
-        onClose={closeMove}
-        onMove={(items, target, name) => {
-          void moveTo(items, target, name);
-          clearSelection();
-        }}
+        onClose={() => setFolderDialog(null)}
+        onMove={moveFolder}
       />
 
       <Dialog
@@ -532,7 +579,7 @@ export function Browser({
         onOpenChange={(open) => !open && setFolderDialog(null)}
         title={folderDialog?.mode === "rename" ? "폴더 이름 바꾸기" : "새 폴더"}
       >
-        {folderDialog && folderDialog.mode !== "delete" && (
+        {folderDialog && (folderDialog.mode === "create" || folderDialog.mode === "rename") && (
           <FolderNameForm
             key={folderDialog.mode === "rename" ? folderDialog.folder.id : "new"}
             initial={folderDialog.mode === "rename" ? folderDialog.folder.name : ""}
@@ -585,6 +632,17 @@ function FolderMenu({ folder, onAction }: { folder: FolderItem; onAction: (dialo
             <Pencil className="w-4 h-4" aria-hidden />
             이름 바꾸기
           </Menu.Item>
+          <Menu.Item className={menuItemClass} onSelect={() => onAction({ mode: "move", folder })}>
+            <FolderInput className="w-4 h-4" aria-hidden />
+            다른 폴더로 옮기기
+          </Menu.Item>
+          <Menu.Item asChild className={menuItemClass}>
+            <a href={`/api/zip?folder=${folder.id}`} download>
+              <Download className="w-4 h-4" aria-hidden />
+              zip 으로 받기
+            </a>
+          </Menu.Item>
+          <Menu.Separator className="my-1 h-px bg-line" />
           <Menu.Item
             className={cn(menuItemClass, "text-danger data-[highlighted]:text-danger")}
             onSelect={() => onAction({ mode: "delete", folder })}
@@ -659,6 +717,7 @@ function Thumb({ item, className }: { item: FileItem; className?: string }) {
         alt=""
         loading="lazy"
         draggable={false}
+        ref={brokenImageRef(() => setFailed(true))}
         onError={() => setFailed(true)}
         className={cn("shrink-0 rounded-md object-cover", className)}
       />

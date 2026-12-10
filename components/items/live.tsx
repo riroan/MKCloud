@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { Upload as UploadIcon } from "lucide-react";
 import { goLogin } from "@/lib/go-login";
 
-// 다른 기기에서 보낸 게 뜨기까지 걸리는 최대 시간
-const POLL_MS = 3000;
+// 서버 푸시가 막힌 환경(응답을 모아 두는 프록시 등)에 대비한 느린 확인 주기
+const FALLBACK_POLL_MS = 30_000;
 
 /**
- * 다른 기기에서 바뀐 것 받아오기: 화면이 보이는 동안 몇 초마다 변경 여부(stamp)만 확인하고,
- * 달라졌으면 서버 컴포넌트를 다시 받아온다. 최신 stamp 를 담은 ref 와 refresh 를 돌려준다.
+ * 다른 기기에서 바뀐 것 받아오기. 서버가 변경을 바로 밀어준다 (SSE, /api/events) — 신호를 받으면
+ * 서버 컴포넌트를 다시 받아온다. 연결이 끊겼다 다시 붙었을 때·다른 앱에서 돌아왔을 때는 그사이 놓친 게
+ * 없는지 변경 여부(stamp)를 한 번 확인한다. 최신 stamp 를 담은 ref 와 refresh 를 돌려준다.
  */
 export function useLiveRefresh(stamp: string) {
   const router = useRouter();
@@ -31,26 +32,64 @@ export function useLiveRefresh(stamp: string) {
         const { stamp: latest } = await res.json();
         if (!stopped && latest !== stampRef.current) refresh();
       } catch {
-        // 오프라인 — 다음 주기에 다시
+        // 오프라인 — 다시 연결되면 확인
       }
     };
-    const timer = setInterval(check, POLL_MS);
-    // 다른 앱에 갔다 돌아오면 바로 확인
+
+    const events = new EventSource("/api/events");
+    events.addEventListener("change", refresh);
+    // (다시) 연결됐을 때: 끊겨 있던 동안의 변경을 놓쳤을 수 있다
+    events.addEventListener("open", check);
+
+    const timer = setInterval(check, FALLBACK_POLL_MS);
     document.addEventListener("visibilitychange", check);
     window.addEventListener("focus", check);
+    window.addEventListener("online", check);
     return () => {
       stopped = true;
+      events.close();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);
+      window.removeEventListener("online", check);
     };
   }, [refresh]);
 
   return { refresh, stampRef };
 }
 
-/** 화면 어디에든 파일을 끌어다 놓으면 onFiles 로. 끄는 중인지(dragging)를 돌려준다. */
-export function useFileDrop(onFiles: (files: File[]) => void): boolean {
+export type DroppedFile = { file: File; /** 끌어 넣은 폴더 안에서의 경로 (폴더 이름들). 낱개 파일이면 빈 배열 */ dir: string[] };
+
+// 끌어 넣은 항목(파일·폴더)을 파일 목록으로 펼친다. 폴더는 하위까지 따라 들어가 경로를 붙인다.
+async function readDropped(data: DataTransfer): Promise<DroppedFile[]> {
+  const entries = Array.from(data.items)
+    .map((item) => (item.kind === "file" ? item.webkitGetAsEntry?.() : null))
+    .filter((e): e is FileSystemEntry => !!e);
+  // 폴더 읽기를 지원하지 않는 브라우저 — 파일만
+  if (entries.length === 0) return Array.from(data.files).map((file) => ({ file, dir: [] }));
+
+  const out: DroppedFile[] = [];
+  const walk = async (entry: FileSystemEntry, dir: string[]): Promise<void> => {
+    if (entry.isFile) {
+      const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
+      // .DS_Store 같은 숨김 파일은 올리지 않는다
+      if (!file.name.startsWith(".")) out.push({ file, dir });
+      return;
+    }
+    const reader = (entry as FileSystemDirectoryEntry).createReader();
+    // readEntries 는 한 번에 일부만 준다 — 빈 배열이 올 때까지 반복
+    for (;;) {
+      const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+      if (batch.length === 0) break;
+      for (const child of batch) await walk(child, [...dir, entry.name]);
+    }
+  };
+  for (const entry of entries) await walk(entry, []).catch(() => {});
+  return out;
+}
+
+/** 화면 어디에든 파일·폴더를 끌어다 놓으면 onFiles 로. 끄는 중인지(dragging)를 돌려준다. */
+export function useFileDrop(onFiles: (files: DroppedFile[]) => void): boolean {
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
     let depth = 0;
@@ -74,7 +113,8 @@ export function useFileDrop(onFiles: (files: File[]) => void): boolean {
       e.preventDefault();
       depth = 0;
       setDragging(false);
-      onFiles(Array.from(e.dataTransfer?.files ?? []));
+      // dataTransfer 는 이벤트가 끝나면 비워지므로 항목 읽기를 바로 시작한다
+      if (e.dataTransfer) void readDropped(e.dataTransfer).then(onFiles);
     };
     window.addEventListener("dragenter", onEnter);
     window.addEventListener("dragover", onOver);

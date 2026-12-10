@@ -1,12 +1,42 @@
-import { prisma } from "@/lib/db";
-import { fileResponse } from "@/lib/files";
+import { NextResponse } from "next/server";
+import { verifyPassword } from "@/lib/auth";
+import { clientIp } from "@/lib/client-ip";
+import { fileResponse, findShared } from "@/lib/files";
+import { rateLimitHit, rateLimitStatus } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
-// GET /s/:token/download — 공유 링크로 내려받기 (로그인 없이). 휴지통에 있으면 404.
-export async function GET(req: Request, ctx: { params: Promise<{ token: string }> }) {
+type Ctx = { params: Promise<{ token: string }> };
+
+const notFound = () => Response.json({ error: "not_found" }, { status: 404 });
+
+// GET /s/:token/download — 공유 링크로 내려받기 (로그인 없이). 휴지통에 있거나 만료됐으면 404.
+// 비밀번호가 걸린 공유는 GET 으로 받을 수 없다 → 공유 페이지의 비밀번호 칸으로 보낸다.
+export async function GET(req: Request, ctx: Ctx) {
   const { token } = await ctx.params;
-  const file = token ? await prisma.file.findFirst({ where: { shareToken: token, deletedAt: null } }) : null;
-  if (!file) return Response.json({ error: "not_found" }, { status: 404 });
+  const file = await findShared(token);
+  if (!file) return notFound();
+  if (file.sharePassword) return NextResponse.redirect(new URL(`/s/${token}`, req.url), 303);
+  return fileResponse(req, file, false);
+}
+
+// POST /s/:token/download — 비밀번호가 걸린 공유: 폼으로 비밀번호를 보내면 내려준다.
+// 무차별 대입을 늦추기 위해 IP 당 10분에 10번까지만 틀릴 수 있다.
+export async function POST(req: Request, ctx: Ctx) {
+  const { token } = await ctx.params;
+  const file = await findShared(token);
+  if (!file) return notFound();
+  if (!file.sharePassword) return fileResponse(req, file, false);
+
+  const key = `share:${await clientIp()}`;
+  const back = (error: string) => NextResponse.redirect(new URL(`/s/${token}?error=${error}`, req.url), 303);
+  if (rateLimitStatus(key, 10).limited) return back("limit");
+
+  const form = await req.formData().catch(() => null);
+  const password = form?.get("password");
+  if (typeof password !== "string" || !(await verifyPassword(password.slice(0, 100), file.sharePassword))) {
+    rateLimitHit(key, 10 * 60 * 1000);
+    return back("password");
+  }
   return fileResponse(req, file, false);
 }

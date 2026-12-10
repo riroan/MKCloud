@@ -16,6 +16,9 @@ export type FileItem = {
   text: string | null;
   device: string;
   shareToken: string | null;
+  /** 공유 만료 시각 (없으면 끌 때까지) */
+  shareExpiresAt: string | null;
+  shareHasPassword: boolean;
   folderId: number | null;
   starred: boolean;
   createdAt: string;
@@ -32,16 +35,20 @@ export const FILE_SELECT = {
   text: true,
   device: true,
   shareToken: true,
+  shareExpiresAt: true,
+  sharePassword: true,
   folderId: true,
   starred: true,
   createdAt: true,
   deletedAt: true,
 } as const;
 
-type FileRow = Omit<FileItem, "size" | "createdAt" | "deletedAt"> & {
+type FileRow = Omit<FileItem, "size" | "createdAt" | "deletedAt" | "shareExpiresAt" | "shareHasPassword"> & {
   size: bigint;
   createdAt: Date;
   deletedAt: Date | null;
+  shareExpiresAt: Date | null;
+  sharePassword: string | null;
 };
 
 export function toFileItem(f: FileRow): FileItem {
@@ -53,6 +60,9 @@ export function toFileItem(f: FileRow): FileItem {
     text: f.text,
     device: f.device,
     shareToken: f.shareToken,
+    shareExpiresAt: f.shareExpiresAt?.toISOString() ?? null,
+    // 해시는 클라이언트로 보내지 않는다 — 걸려 있는지만
+    shareHasPassword: f.sharePassword !== null,
     folderId: f.folderId,
     starred: f.starred,
     createdAt: f.createdAt.toISOString(),
@@ -97,6 +107,14 @@ export async function ownedFolderId(userId: number, folderId: number | null): Pr
   const folder = await prisma.folder.findFirst({ where: { id: folderId, userId }, select: { id: true } });
   if (!folder) throw new ApiError(404, "folder_not_found");
   return folder.id;
+}
+
+/** 공유 링크로 열 수 있는 파일 (토큰 일치 · 휴지통 아님 · 만료 전). 없으면 null */
+export async function findShared(token: string) {
+  if (!token) return null;
+  return prisma.file.findFirst({
+    where: { shareToken: token, deletedAt: null, OR: [{ shareExpiresAt: null }, { shareExpiresAt: { gt: new Date() } }] },
+  });
 }
 
 // 휴지통에 들어간 지 이만큼 지난 항목은 자동으로 완전 삭제

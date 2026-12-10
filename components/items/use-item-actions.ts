@@ -12,7 +12,10 @@ export type ItemActions = {
   rename: (item: FileItem) => void;
   move: (items: FileItem[]) => void;
   share: (item: FileItem) => void;
-  unshare: (item: FileItem) => void;
+  /** 공유 설정(만료·비밀번호·끄기) 열기 */
+  shareSettings: (item: FileItem) => void;
+  /** 메모 고치기 열기 */
+  edit: (item: FileItem) => void;
   star: (item: FileItem) => void;
   trash: (items: FileItem[]) => void;
 };
@@ -28,6 +31,8 @@ export function useItemActions(refresh: () => void) {
   const [previewing, setPreviewing] = useState<FileItem | null>(null);
   const [renaming, setRenaming] = useState<FileItem | null>(null);
   const [moving, setMoving] = useState<FileItem[] | null>(null);
+  const [sharing, setSharing] = useState<FileItem | null>(null);
+  const [editing, setEditing] = useState<FileItem | null>(null);
 
   const failed = () => toast("하지 못했어 — 연결을 확인해줘", "error");
   const patch = (id: number, body: object) => api<Patched>(`/api/files/${id}`, "PATCH", body);
@@ -57,15 +62,8 @@ export function useItemActions(refresh: () => void) {
       else toast("링크를 복사하지 못했어", "error");
       refresh();
     },
-    unshare: async (item) => {
-      try {
-        await patch(item.id, { shared: false });
-        toast("공유를 껐어 — 이전 링크는 더 이상 열리지 않아");
-        refresh();
-      } catch {
-        failed();
-      }
-    },
+    shareSettings: setSharing,
+    edit: setEditing,
     star: async (item) => {
       try {
         await patch(item.id, { starred: !item.starred });
@@ -109,6 +107,25 @@ export function useItemActions(refresh: () => void) {
     }
   };
 
+  const saveShare = async (item: FileItem, body: object, done: string) => {
+    try {
+      await patch(item.id, body);
+      toast(done);
+      refresh();
+    } catch {
+      failed();
+    }
+  };
+
+  const saveText = async (item: FileItem, text: string) => {
+    try {
+      await patch(item.id, { text });
+      refresh();
+    } catch {
+      failed();
+    }
+  };
+
   const moveTo = async (items: FileItem[], folderId: number | null, folderName: string) => {
     try {
       await api("/api/files/bulk", "POST", { action: "move", ids: items.map((i) => i.id), folderId });
@@ -124,6 +141,12 @@ export function useItemActions(refresh: () => void) {
     hidden,
     rename,
     moveTo,
+    saveShare,
+    saveText,
+    sharing,
+    editing,
+    closeShare: () => setSharing(null),
+    closeEdit: () => setEditing(null),
     previewing,
     renaming,
     moving,

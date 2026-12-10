@@ -1,5 +1,6 @@
 // 파일 본문 저장소 (로컬 디스크 / k8s PVC). Node 전용.
 // 경로: STORAGE_DIR/<userId>/<storeName>. storeName 은 서버가 만든 UUID 라 경로 조작 여지가 없다.
+import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -18,21 +19,25 @@ export function storagePath(userId: number, storeName: string): string {
 
 export class TooLargeError extends Error {}
 
-/** 요청 본문을 디스크로 흘려보냄. maxBytes 를 넘으면 지우고 TooLargeError. 저장한 바이트 수를 돌려줌. */
+/** 요청 본문을 디스크로 흘려보냄. maxBytes 를 넘으면 지우고 TooLargeError. 저장한 크기와 내용의 SHA-256 을 돌려줌. */
 export async function saveStream(
   body: ReadableStream<Uint8Array>,
   userId: number,
   storeName: string,
   maxBytes: number,
-): Promise<number> {
+): Promise<{ size: number; hash: string }> {
   const target = storagePath(userId, storeName);
   await mkdir(/*turbopackIgnore: true*/ path.dirname(target), { recursive: true });
   let written = 0;
+  const digest = createHash("sha256");
   const meter = new Transform({
     transform(chunk: Buffer, _enc, cb) {
       written += chunk.length;
       if (written > maxBytes) cb(new TooLargeError());
-      else cb(null, chunk);
+      else {
+        digest.update(chunk);
+        cb(null, chunk);
+      }
     },
   });
   try {
@@ -41,7 +46,7 @@ export async function saveStream(
     await rm(/*turbopackIgnore: true*/ target, { force: true });
     throw e;
   }
-  return written;
+  return { size: written, hash: digest.digest("hex") };
 }
 
 export async function removeStored(userId: number, storeName: string): Promise<void> {

@@ -24,6 +24,15 @@ export function Dialog({
       <RD.Portal>
         <RD.Overlay className="dialog-overlay fixed inset-0 z-50 bg-black/60" />
         <RD.Content
+          // 열릴 때 첫 버튼에 포커스 링이 생겨 "선택된 것"처럼 보이지 않게 상자 자체에 포커스를 둔다.
+          // (autoFocus 로 이미 입력칸에 포커스가 있으면 그대로 둔다)
+          onOpenAutoFocus={(e) => {
+            const content = e.currentTarget as HTMLElement;
+            if (content.contains(document.activeElement) && document.activeElement !== content) return;
+            e.preventDefault();
+            content.focus();
+          }}
+          tabIndex={-1}
           className={cn(
             "dialog-content fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2",
             "rounded-xl bg-overlay border border-line-2 p-5 shadow-float focus:outline-none",

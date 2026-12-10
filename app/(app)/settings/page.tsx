@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { logoutAction } from "../actions";
 import { logoutEverywhereAction } from "./actions";
 import { PasswordForm } from "./password-form";
+import { TokenManager } from "./token-manager";
 import { currentSession, requireUserIdOrLogin } from "@/lib/auth-server";
 import { KindIcon } from "@/components/kind-icon";
 import { prisma } from "@/lib/db";
@@ -33,10 +34,11 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export default async function SettingsPage() {
   const userId = await requireUserIdOrLogin();
-  const [usage, session, byKind] = await Promise.all([
+  const [usage, session, byKind, tokens] = await Promise.all([
     getUsage(userId),
     currentSession(),
     prisma.file.groupBy({ by: ["kind"], where: { userId, deletedAt: null }, _sum: { size: true }, _count: true }),
+    prisma.apiToken.findMany({ where: { userId }, orderBy: { id: "asc" }, select: { id: true, name: true, createdAt: true, lastUsedAt: true } }),
   ]);
   const kinds = byKind
     .map((k) => ({ kind: k.kind, size: Number(k._sum.size ?? 0), count: k._count }))
@@ -89,6 +91,17 @@ export default async function SettingsPage() {
               ))}
             </ul>
           )}
+        </Section>
+
+        <Section title="공유 버튼에서 바로 보내기 (아이폰 단축어)">
+          <TokenManager
+            tokens={tokens.map((t) => ({
+              id: t.id,
+              name: t.name,
+              createdAt: t.createdAt.toISOString(),
+              lastUsedAt: t.lastUsedAt?.toISOString() ?? null,
+            }))}
+          />
         </Section>
 
         <Section title="비밀번호">

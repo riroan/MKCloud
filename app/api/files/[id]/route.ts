@@ -4,7 +4,9 @@ import { z } from "zod";
 import { ApiError, idParam, notFound, parseBody, withUser, type IdCtx } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { fileKind } from "@/lib/file-kind";
+import { hashPassword } from "@/lib/auth";
 import { FILE_SELECT, ownedFolderId, toFileItem } from "@/lib/files";
+import { noteName } from "@/lib/ingest";
 import { cleanName } from "@/lib/names";
 import { purgeFiles } from "@/lib/purge";
 
@@ -17,9 +19,15 @@ const patchSchema = z.object({
   // 폴더로 옮기기 (null = 폴더 없음)
   folderId: z.number().int().nullable().optional(),
   starred: z.boolean().optional(),
+  // 공유 만료: 지금부터 몇 시간 뒤 (null = 끌 때까지). 공유 중일 때만 의미가 있다
+  shareExpiresHours: z.number().int().min(1).max(24 * 365).nullable().optional(),
+  // 공유 비밀번호 (null = 없앰)
+  sharePassword: z.string().min(1).max(100).nullable().optional(),
+  // 메모 본문 고치기 (메모에만)
+  text: z.string().trim().min(1).max(20_000).optional(),
 });
 
-// PATCH /api/files/:id — 이름 변경 · 휴지통/복원 · 공유 링크 켜기/끄기 · 폴더 이동 · 즐겨찾기
+// PATCH /api/files/:id — 이름 변경 · 휴지통/복원 · 공유(켜기/끄기·만료·비밀번호) · 폴더 이동 · 즐겨찾기 · 메모 수정
 export const PATCH = withUser<IdCtx>(async (req, userId, ctx) => {
   const id = await idParam(ctx);
   const input = await parseBody(req, patchSchema);
@@ -31,6 +39,10 @@ export const PATCH = withUser<IdCtx>(async (req, userId, ctx) => {
     kind?: string;
     deletedAt?: Date | null;
     shareToken?: string | null;
+    shareExpiresAt?: Date | null;
+    sharePassword?: string | null;
+    text?: string;
+    size?: bigint;
     folderId?: number | null;
     starred?: boolean;
   } = {};
@@ -43,11 +55,25 @@ export const PATCH = withUser<IdCtx>(async (req, userId, ctx) => {
   if (input.deleted !== undefined) {
     data.deletedAt = input.deleted ? new Date() : null;
     // 휴지통에 넣으면 공유 링크도 끊는다 — 지운 줄 알았던 파일이 계속 공개돼 있지 않게
-    if (input.deleted) data.shareToken = null;
+    if (input.deleted) Object.assign(data, { shareToken: null, shareExpiresAt: null, sharePassword: null });
+  }
+  if (input.text !== undefined) {
+    if (file.text === null) throw new ApiError(400, "not_a_note");
+    data.text = input.text;
+    data.size = BigInt(Buffer.byteLength(input.text, "utf8"));
+    data.name = noteName(input.text);
   }
   if (input.shared !== undefined) {
     if (input.shared && (file.deletedAt || data.deletedAt)) throw new ApiError(400, "in_trash");
     data.shareToken = input.shared ? (file.shareToken ?? randomBytes(24).toString("base64url")) : null;
+    if (!input.shared) Object.assign(data, { shareExpiresAt: null, sharePassword: null });
+  }
+  const sharing = data.shareToken !== undefined ? data.shareToken !== null : file.shareToken !== null;
+  if (sharing && input.shareExpiresHours !== undefined) {
+    data.shareExpiresAt = input.shareExpiresHours === null ? null : new Date(Date.now() + input.shareExpiresHours * 3_600_000);
+  }
+  if (sharing && input.sharePassword !== undefined) {
+    data.sharePassword = input.sharePassword === null ? null : await hashPassword(input.sharePassword, 10);
   }
   if (input.folderId !== undefined) data.folderId = await ownedFolderId(userId, input.folderId);
   if (input.starred !== undefined) data.starred = input.starred;

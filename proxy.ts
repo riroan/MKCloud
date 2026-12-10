@@ -51,8 +51,10 @@ export const config = {
      * - api/health: k8s 프로브
      * - api/files/upload: proxy 를 거치면 본문이 10MB 까지만 버퍼링돼 큰 파일이 잘림
      *   (proxyClientMaxBodySize). 인증은 라우트 핸들러(withUser)가 직접 한다.
+     * - api/uploads: 조각 업로드 — 같은 이유 (조각마다 본문을 통째로 복제하지 않게)
+     * - api/inbox: 업로드 토큰(Bearer)으로 보내는 단축어용 주소 — 쿠키가 없다
      * - s/: 공유 링크 (/s/<token>, 페이지가 토큰을 직접 확인)
      */
-    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icon|apple-icon|api/health|api/files/upload|s/).*)",
+    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icon|apple-icon|api/health|api/files/upload|api/uploads|api/inbox|s/).*)",
   ],
 };

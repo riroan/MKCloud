@@ -4,6 +4,7 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { requireUserId } from "@/lib/auth-server";
+import { publish } from "@/lib/bus";
 
 export class ApiError extends Error {
   constructor(
@@ -37,8 +38,11 @@ export function isSameOrigin(req: Request): boolean {
 }
 
 // 핸들러를 감싸 로그인 사용자 id 를 넘김. 핸들러 안에서 ApiError 를 throw 하면 그대로 JSON 응답.
+// 쓰기 요청이 성공하면 열려 있는 화면들에 변경을 알린다 (lib/bus.ts). 조각 업로드처럼 요청마다
+// 알릴 필요가 없는 라우트는 notify: false 로 끄고 필요한 때 직접 publish 한다.
 export function withUser<C = unknown>(
   handler: (req: Request, userId: number, ctx: C) => Promise<Response>,
+  options: { notify?: boolean } = {},
 ) {
   return async (req: Request, ctx: C): Promise<Response> => {
     if (!["GET", "HEAD"].includes(req.method) && !isSameOrigin(req)) {
@@ -51,7 +55,9 @@ export function withUser<C = unknown>(
       return errorResponse(401, "unauthenticated");
     }
     try {
-      return await handler(req, userId, ctx);
+      const res = await handler(req, userId, ctx);
+      if (options.notify !== false && res.ok && !["GET", "HEAD"].includes(req.method)) publish(userId);
+      return res;
     } catch (e) {
       if (e instanceof ApiError) return errorResponse(e.status, e.code, e.extra);
       throw e;

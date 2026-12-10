@@ -1,7 +1,7 @@
 "use client";
 
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { ExternalLink, FolderInput, Link2, Link2Off, MoreHorizontal, Pencil, Star, StarOff, Trash2 } from "lucide-react";
+import { ExternalLink, FolderInput, Link2, MoreHorizontal, Pencil, Settings2, Star, StarOff, Trash2 } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
@@ -48,7 +48,12 @@ export function ItemMenu({
             <FolderInput className="w-4 h-4" aria-hidden />
             폴더로 옮기기
           </Menu.Item>
-          {!isNote && (
+          {isNote ? (
+            <Menu.Item className={menuItemClass} onSelect={() => actions.edit(item)}>
+              <Pencil className="w-4 h-4" aria-hidden />
+              고치기
+            </Menu.Item>
+          ) : (
             <Menu.Item className={menuItemClass} onSelect={() => actions.rename(item)}>
               <Pencil className="w-4 h-4" aria-hidden />
               이름 바꾸기
@@ -58,12 +63,10 @@ export function ItemMenu({
             <Link2 className="w-4 h-4" aria-hidden />
             공유 링크 복사
           </Menu.Item>
-          {item.shareToken && (
-            <Menu.Item className={menuItemClass} onSelect={() => actions.unshare(item)}>
-              <Link2Off className="w-4 h-4" aria-hidden />
-              공유 끄기
-            </Menu.Item>
-          )}
+          <Menu.Item className={menuItemClass} onSelect={() => actions.shareSettings(item)}>
+            <Settings2 className="w-4 h-4" aria-hidden />
+            공유 설정
+          </Menu.Item>
           <Menu.Separator className="my-1 h-px bg-line" />
           <Menu.Item className={cn(menuItemClass, "text-danger data-[highlighted]:text-danger")} onSelect={() => actions.trash([item])}>
             <Trash2 className="w-4 h-4" aria-hidden />

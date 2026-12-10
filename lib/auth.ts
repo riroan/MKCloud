@@ -8,8 +8,8 @@ export type { SessionPayload } from "./session";
 // bcrypt cost 12 — 2026년 기준 적절. 로그인 ~200ms.
 const BCRYPT_COST = 12;
 
-export async function hashPassword(plain: string): Promise<string> {
-  return bcrypt.hash(plain, BCRYPT_COST);
+export async function hashPassword(plain: string, cost = BCRYPT_COST): Promise<string> {
+  return bcrypt.hash(plain, cost);
 }
 
 export async function verifyPassword(plain: string, hash: string): Promise<boolean> {

@@ -47,7 +47,7 @@ export const DELETE = withUser<IdCtx>(async (_req, userId, ctx) => {
   const [trashed] = await prisma.$transaction([
     prisma.file.updateMany({
       where: { userId, folderId: { in: ids }, deletedAt: null },
-      data: { deletedAt: new Date(), shareToken: null },
+      data: { deletedAt: new Date(), shareToken: null, shareExpiresAt: null, sharePassword: null },
     }),
     // 하위 폴더는 FK cascade, 파일의 folderId 는 SET NULL
     prisma.folder.delete({ where: { id } }),

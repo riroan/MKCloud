@@ -22,7 +22,7 @@ export const POST = withUser(async (req, userId) => {
   if (input.action === "trash") {
     ({ count } = await prisma.file.updateMany({
       where: { ...where, deletedAt: null },
-      data: { deletedAt: new Date(), shareToken: null },
+      data: { deletedAt: new Date(), shareToken: null, shareExpiresAt: null, sharePassword: null },
     }));
   } else if (input.action === "restore") {
     ({ count } = await prisma.file.updateMany({ where, data: { deletedAt: null } }));

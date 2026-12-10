@@ -7,7 +7,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem } from "@/lib/files";
-import { flattenTree, type FolderItem } from "@/lib/folders";
+import { descendantIds, flattenTree, type FolderItem } from "@/lib/folders";
 import { cn } from "@/lib/utils";
 import { api } from "./api";
 
@@ -136,6 +136,93 @@ function MoveForm({
           disabled={items.length === 1 && selected === current}
           onClick={() => {
             onMove(items, selected, selectedName);
+            onClose();
+          }}
+        >
+          옮기기
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// 폴더를 다른 폴더 안으로 옮기기. 자기 자신과 자기 아래 폴더는 고를 수 없다.
+export function FolderMoveDialog({
+  folder,
+  folders,
+  onClose,
+  onMove,
+}: {
+  folder: FolderItem | null;
+  folders: FolderItem[];
+  onClose: () => void;
+  onMove: (folder: FolderItem, parentId: number | null) => void;
+}) {
+  return (
+    <Dialog open={!!folder} onOpenChange={(open) => !open && onClose()} title={folder ? `"${folder.name}" 폴더 옮기기` : "폴더 옮기기"}>
+      {folder && <FolderMoveForm key={folder.id} folder={folder} folders={folders} onClose={onClose} onMove={onMove} />}
+    </Dialog>
+  );
+}
+
+function FolderMoveForm({
+  folder,
+  folders,
+  onClose,
+  onMove,
+}: {
+  folder: FolderItem;
+  folders: FolderItem[];
+  onClose: () => void;
+  onMove: (folder: FolderItem, parentId: number | null) => void;
+}) {
+  const [selected, setSelected] = useState<number | null>(folder.parentId);
+  const blocked = new Set(descendantIds(folders, folder.id));
+  const row = "pressable flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-body-s";
+  return (
+    <div className="mt-4">
+      <ul className="max-h-64 overflow-y-auto rounded-md border border-line bg-surface p-1" role="listbox" aria-label="옮길 곳">
+        <li>
+          <button
+            type="button"
+            role="option"
+            aria-selected={selected === null}
+            onClick={() => setSelected(null)}
+            className={cn(row, selected === null ? "bg-accent/15 text-accent" : "text-text-2 hover:bg-elevated")}
+          >
+            <Home className="w-4 h-4 shrink-0" aria-hidden />
+            <span className="flex-1">최상위</span>
+            {selected === null && <Check className="w-4 h-4" aria-hidden />}
+          </button>
+        </li>
+        {flattenTree(folders)
+          .filter((f) => !blocked.has(f.id))
+          .map((f) => (
+            <li key={f.id}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={selected === f.id}
+                onClick={() => setSelected(f.id)}
+                style={{ paddingLeft: `${0.625 + f.depth * 1.125}rem` }}
+                className={cn(row, selected === f.id ? "bg-accent/15 text-accent" : "text-text-2 hover:bg-elevated")}
+              >
+                <Folder className="w-4 h-4 shrink-0" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                {selected === f.id && <Check className="w-4 h-4 shrink-0" aria-hidden />}
+              </button>
+            </li>
+          ))}
+      </ul>
+      <div className="mt-4 flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onClose}>
+          취소
+        </Button>
+        <Button
+          type="button"
+          disabled={selected === folder.parentId}
+          onClick={() => {
+            onMove(folder, selected);
             onClose();
           }}
         >

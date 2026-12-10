@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Copy, Download, Folder, Laptop, Link2, Play, Smartphone, Star } from "lucide-react";
 import { KindIcon } from "@/components/kind-icon";
-import { downloadUrl } from "@/components/items/api";
+import { brokenImageRef, downloadUrl } from "@/components/items/api";
 import { ItemMenu } from "@/components/items/item-menu";
 import type { ItemActions } from "@/components/items/use-item-actions";
 import { iconButtonClass } from "@/components/ui/button";
@@ -53,6 +53,7 @@ export function Bubble({
         src={`/api/files/${item.id}/thumb`}
         alt={item.name}
         loading="lazy"
+        ref={brokenImageRef(() => setThumbFailed(true))}
         onError={() => setThumbFailed(true)}
         className="h-56 w-56 rounded-[inherit] object-cover sm:h-64 sm:w-64"
       />

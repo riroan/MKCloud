@@ -16,3 +16,11 @@ export async function api<T = unknown>(url: string, method = "GET", body?: objec
 }
 
 export const downloadUrl = (id: number, inline = false) => `/api/files/${id}/download${inline ? "?inline=1" : ""}`;
+
+// 서버가 그린 <img> 는 React 가 붙기 전에 이미 로딩에 실패했을 수 있다 (그러면 onError 가 안 온다).
+// 붙는 순간 실패한 상태인지 한 번 확인한다.
+export function brokenImageRef(onBroken: () => void) {
+  return (el: HTMLImageElement | null) => {
+    if (el && el.complete && el.naturalWidth === 0) onBroken();
+  };
+}

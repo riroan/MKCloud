@@ -10,34 +10,49 @@ export type Upload = {
   size: number;
   /** 0–1 */
   progress: number;
-  status: "queued" | "uploading" | "error";
+  status: "queued" | "uploading" | "waiting" | "error";
   error?: string;
 };
 
+export type UploadDone = { item: FileItem; duplicate: boolean };
+
 const CONCURRENCY = 2;
+// 이보다 큰 파일은 조각으로 나눠 올린다 — 끊겨도 받은 데서 이어 올릴 수 있게
+const CHUNKED_FROM = 8 * 1024 * 1024;
+// 끊겼을 때 다시 시도하는 간격 (초). 다 쓰면 오류로 두고 사용자가 다시 누르게 한다
+const RETRY_DELAYS = [1, 2, 4, 8, 15, 30, 30, 30];
 
 const ERRORS: Record<string, string> = {
   quota_exceeded: "저장 공간이 부족해",
   invalid_name: "파일 이름을 읽을 수 없어",
 };
 
+type Job = {
+  file: File;
+  folderId: number | null;
+  /** 조각 업로드의 서버 쪽 id — 있으면 이어 올릴 수 있다 */
+  uploadId?: string;
+  chunkSize?: number;
+  attempts: number;
+};
+
+class Fatal extends Error {}
+
 // 파일 업로드 대기열. 한 번에 2개씩, 파일마다 진행률을 알려준다.
-// 본문을 그대로 보내므로(multipart 아님) 서버가 메모리에 올리지 않고 디스크로 흘려보낸다.
+// 작은 파일은 한 번에, 큰 파일은 8MB 조각으로 — 연결이 끊기면 자동으로 다시 붙어 이어 올린다.
 class UploadQueue {
   uploads: Upload[] = [];
-  private onDone: (item: FileItem) => void = () => {};
+  private onDone: (done: UploadDone) => void = () => {};
   private device = "desktop";
-  // 폴더 보기에서 올리면 그 폴더에 담는다
   private folderId: number | null = null;
 
-  private files = new Map<number, File>();
-  private folders = new Map<number, number | null>();
+  private jobs = new Map<number, Job>();
   private waiting: number[] = [];
-  private active = new Map<number, XMLHttpRequest>();
+  private active = new Map<number, AbortController>();
   private listeners = new Set<() => void>();
   private nextKey = 1;
 
-  configure(device: string, onDone: (item: FileItem) => void, folderId: number | null) {
+  configure(device: string, onDone: (done: UploadDone) => void, folderId: number | null) {
     this.device = device;
     this.onDone = onDone;
     this.folderId = folderId;
@@ -60,16 +75,18 @@ class UploadQueue {
   }
 
   private drop(key: number) {
-    this.files.delete(key);
-    this.folders.delete(key);
+    this.jobs.delete(key);
     this.set(this.uploads.filter((u) => u.key !== key));
   }
 
-  add = (files: File[]) => {
-    const added = files.map((file) => {
+  /** 지금 보고 있는 폴더(없으면 최상위)에 올린다 */
+  add = (files: File[]) => this.addTo(files.map((file) => ({ file, folderId: this.folderId })));
+
+  /** 파일마다 담을 폴더를 정해서 올린다 (폴더째 올리기) */
+  addTo = (entries: { file: File; folderId: number | null }[]) => {
+    const added = entries.map(({ file, folderId }) => {
       const key = this.nextKey++;
-      this.files.set(key, file);
-      this.folders.set(key, this.folderId); // 고른 순간의 폴더 — 올라가는 동안 다른 폴더로 가도 바뀌지 않게
+      this.jobs.set(key, { file, folderId, attempts: 0 });
       this.waiting.push(key);
       return { key, name: file.name, size: file.size, progress: 0, status: "queued" as const };
     });
@@ -78,69 +95,162 @@ class UploadQueue {
   };
 
   cancel = (key: number) => {
-    const xhr = this.active.get(key);
-    if (xhr) return xhr.abort(); // onabort 가 정리
+    const job = this.jobs.get(key);
+    this.active.get(key)?.abort();
+    this.active.delete(key);
     this.waiting = this.waiting.filter((k) => k !== key);
+    // 서버에 받아 둔 조각도 지운다
+    if (job?.uploadId) void fetch(`/api/uploads/${job.uploadId}`, { method: "DELETE" }).catch(() => {});
     this.drop(key);
+    this.pump();
   };
 
   retry = (key: number) => {
-    if (!this.files.has(key)) return;
+    const job = this.jobs.get(key);
+    if (!job) return;
+    job.attempts = 0;
     this.waiting.push(key);
-    this.patch(key, { status: "queued", progress: 0, error: undefined });
+    this.patch(key, { status: "queued", error: undefined });
     this.pump();
   };
 
   private pump() {
     while (this.active.size < CONCURRENCY && this.waiting.length > 0) {
       const key = this.waiting.shift()!;
-      const file = this.files.get(key);
-      if (file) this.start(key, file);
+      const job = this.jobs.get(key);
+      if (job) void this.run(key, job);
     }
   }
 
-  private start(key: number, file: File) {
-    const xhr = new XMLHttpRequest();
-    this.active.set(key, xhr);
-    const params = new URLSearchParams({ name: file.name, type: file.type, device: this.device });
-    const folderId = this.folders.get(key) ?? null;
-    if (folderId !== null) params.set("folderId", String(folderId));
-    xhr.open("POST", `/api/files/upload?${params}`);
-    xhr.responseType = "json";
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) this.patch(key, { progress: e.loaded / e.total });
-    };
-    const fail = (error: string) => {
-      this.active.delete(key);
-      this.patch(key, { status: "error", error });
-      this.pump();
-    };
-    xhr.onload = () => {
-      if (xhr.status === 201 && xhr.response?.item) {
-        this.active.delete(key);
-        this.onDone(xhr.response.item as FileItem);
-        this.drop(key);
-        this.pump();
-      } else if (xhr.status === 401) {
-        goLogin();
-      } else {
-        fail(ERRORS[xhr.response?.error] ?? "보내지 못했어");
-      }
-    };
-    xhr.onerror = () => fail("연결이 끊겼어");
-    xhr.onabort = () => {
-      this.active.delete(key);
-      this.drop(key);
-      this.pump();
-    };
+  private async run(key: number, job: Job) {
+    const abort = new AbortController();
+    this.active.set(key, abort);
     this.patch(key, { status: "uploading" });
-    xhr.send(file);
+    try {
+      for (;;) {
+        try {
+          const done = job.file.size > CHUNKED_FROM ? await this.sendChunked(key, job, abort.signal) : await this.sendWhole(key, job, abort.signal);
+          this.active.delete(key);
+          this.onDone(done);
+          this.drop(key);
+          break;
+        } catch (e) {
+          if (abort.signal.aborted) return; // 취소됨 — cancel() 이 정리했다
+          if (e instanceof Fatal || job.attempts >= RETRY_DELAYS.length) throw e;
+          // 연결 문제 — 잠깐 기다렸다가 받은 데서 이어 올린다 (연결이 돌아오면 바로)
+          this.patch(key, { status: "waiting" });
+          await waitForRetry(RETRY_DELAYS[job.attempts++], abort.signal);
+          if (abort.signal.aborted) return;
+          this.patch(key, { status: "uploading" });
+        }
+      }
+    } catch (e) {
+      this.active.delete(key);
+      this.patch(key, { status: "error", error: e instanceof Fatal ? e.message : "연결이 끊겼어" });
+    }
+    this.pump();
   }
+
+  // 본문을 그대로 보낸다 (multipart 아님) — 서버가 메모리에 올리지 않고 디스크로 흘려보낸다
+  private send(method: string, url: string, body: Blob, signal: AbortSignal, onProgress: (loaded: number) => void) {
+    return new Promise<{ status: number; body: Record<string, unknown> | null }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open(method, url);
+      xhr.responseType = "json";
+      xhr.upload.onprogress = (e) => onProgress(e.loaded);
+      xhr.onload = () => resolve({ status: xhr.status, body: xhr.response });
+      xhr.onerror = () => reject(new Error("network"));
+      xhr.ontimeout = () => reject(new Error("network"));
+      xhr.onabort = () => reject(new Error("aborted"));
+      signal.addEventListener("abort", () => xhr.abort(), { once: true });
+      xhr.send(body);
+    });
+  }
+
+  private fail(status: number, body: Record<string, unknown> | null): never {
+    if (status === 401) {
+      goLogin();
+      throw new Fatal("로그인이 끝났어");
+    }
+    // 5xx·응답 없음은 일시적일 수 있으니 다시 시도, 4xx 는 다시 해도 같다
+    if (status >= 500 || status === 0) throw new Error("server");
+    throw new Fatal(ERRORS[String(body?.error)] ?? "보내지 못했어");
+  }
+
+  private async sendWhole(key: number, job: Job, signal: AbortSignal): Promise<UploadDone> {
+    const params = new URLSearchParams({ name: job.file.name, type: job.file.type, device: this.device });
+    if (job.folderId !== null) params.set("folderId", String(job.folderId));
+    const res = await this.send("POST", `/api/files/upload?${params}`, job.file, signal, (loaded) =>
+      this.patch(key, { progress: job.file.size ? loaded / job.file.size : 1 }),
+    );
+    if (res.status !== 201 || !res.body?.item) this.fail(res.status, res.body);
+    return res.body as unknown as UploadDone;
+  }
+
+  private async sendChunked(key: number, job: Job, signal: AbortSignal): Promise<UploadDone> {
+    const { file } = job;
+    let offset = 0;
+    if (!job.uploadId) {
+      const res = await fetch("/api/uploads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: file.name, type: file.type, size: file.size, device: this.device, folderId: job.folderId }),
+        signal,
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) this.fail(res.status, body);
+      job.uploadId = body.id;
+      job.chunkSize = body.chunkSize;
+    } else {
+      // 이어 올리기: 서버가 어디까지 받았는지 묻는다
+      const res = await fetch(`/api/uploads/${job.uploadId}`, { signal, cache: "no-store" });
+      if (res.status === 404) {
+        // 서버에 남은 게 없다 (하루 넘게 방치됐거나 서버가 바뀜) → 처음부터
+        job.uploadId = undefined;
+        return this.sendChunked(key, job, signal);
+      }
+      const body = await res.json().catch(() => null);
+      if (!res.ok) this.fail(res.status, body);
+      offset = body.offset;
+    }
+
+    const chunkSize = job.chunkSize ?? CHUNKED_FROM;
+    for (;;) {
+      const chunk = file.slice(offset, offset + chunkSize);
+      const base = offset;
+      const res = await this.send("PATCH", `/api/uploads/${job.uploadId}?offset=${offset}`, chunk, signal, (loaded) =>
+        this.patch(key, { progress: (base + loaded) / file.size }),
+      );
+      if (res.status === 201 && res.body?.item) return res.body as unknown as UploadDone;
+      if (res.status === 409 && typeof res.body?.offset === "number") {
+        offset = res.body.offset; // 서버가 가진 위치로 맞춘다
+        continue;
+      }
+      if (res.status !== 200 || typeof res.body?.offset !== "number") this.fail(res.status, res.body);
+      job.attempts = 0; // 진행이 있었으니 재시도 횟수 초기화
+      offset = res.body.offset as number;
+      this.patch(key, { progress: offset / file.size });
+    }
+  }
+}
+
+// 재시도 전 대기 — 정해진 시간이 지나거나, 오프라인이었다가 연결이 돌아오면 바로 끝난다
+function waitForRetry(seconds: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", done);
+      resolve();
+    };
+    const timer = setTimeout(done, seconds * 1000);
+    window.addEventListener("online", done);
+    signal.addEventListener("abort", done, { once: true });
+  });
 }
 
 const EMPTY: Upload[] = [];
 
-export function useUploads(device: string, onDone: (item: FileItem) => void, folderId: number | null = null) {
+export function useUploads(device: string, onDone: (done: UploadDone) => void, folderId: number | null = null) {
   const [queue] = useState(() => new UploadQueue());
   const uploads = useSyncExternalStore(queue.subscribe, queue.getSnapshot, () => EMPTY);
 
@@ -157,5 +267,5 @@ export function useUploads(device: string, onDone: (item: FileItem) => void, fol
     return () => window.removeEventListener("beforeunload", warn);
   }, [busy]);
 
-  return { uploads, add: queue.add, cancel: queue.cancel, retry: queue.retry };
+  return { uploads, add: queue.add, addTo: queue.addTo, cancel: queue.cancel, retry: queue.retry };
 }

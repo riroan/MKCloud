@@ -24,7 +24,22 @@ model User {
   capacity       BigInt   @default(10737418240)
   files          File[]
   folders        Folder[]
+  apiTokens      ApiToken[]
   createdAt      DateTime @default(now())
+}
+
+// 업로드 전용 토큰 — 아이폰 단축어처럼 로그인 쿠키 없이 보내는 클라이언트용 (/api/inbox).
+// 올리기만 할 수 있고 읽기·삭제는 못 한다. 원문은 만들 때 한 번만 보여주고 해시만 저장.
+model ApiToken {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String    @db.VarChar(100)
+  tokenHash  String    @unique @db.VarChar(64)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  @@index([userId])
 }
 
 model Folder {
@@ -66,10 +81,16 @@ model File {
   // 휴지통에 들어간 시각. null = 드라이브에 있음
   deletedAt  DateTime?
   // 공유 링크(/s/<token>) — 추측 불가능한 랜덤 값, null 이면 공유 꺼짐
-  shareToken String?   @unique @db.VarChar(64)
+  shareToken     String?   @unique @db.VarChar(64)
+  // 공유 만료 시각 (null = 끌 때까지) · 공유 비밀번호 bcrypt 해시 (null = 없음)
+  shareExpiresAt DateTime?
+  sharePassword  String?   @db.VarChar(100)
+  // 내용의 SHA-256 — 같은 파일을 또 올리면 새로 저장하지 않는다. 메모·예전 파일은 null
+  hash           String?   @db.VarChar(64)
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
   @@index([userId, deletedAt, id])
   @@index([folderId])
+  @@index([userId, hash])
 }

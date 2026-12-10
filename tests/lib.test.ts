@@ -79,3 +79,20 @@ test("parseRange", () => {
   expect(parseRange("bytes=0-1,5-6", 100)).toBeNull();
   expect(parseRange("bytes=0-", 0)).toBe("unsatisfiable");
 });
+
+test("numberedName: 겹치면 확장자 앞에 번호", async () => {
+  const { numberedName } = await import("../lib/names");
+  expect(numberedName("a.txt", new Set())).toBe("a.txt");
+  expect(numberedName("a.txt", new Set(["a.txt"]))).toBe("a (1).txt");
+  expect(numberedName("a.txt", new Set(["a.txt", "a (1).txt"]))).toBe("a (2).txt");
+  expect(numberedName("메모", new Set(["메모"]))).toBe("메모 (1)");
+});
+
+test("HEIC 는 미리보기는 되지만 inline 원본은 아님", async () => {
+  const { isHeic } = await import("../lib/file-kind");
+  expect(isHeic("IMG_1234.HEIC")).toBe(true);
+  expect(isHeic("a.jpg")).toBe(false);
+  expect(fileKind("IMG_1234.HEIC")).toBe("image");
+  expect(previewKind("IMG_1234.heic")).toBe("image");
+  expect(inlineType("IMG_1234.heic")).toBeNull();
+});
