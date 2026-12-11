@@ -133,3 +133,14 @@ test("batchPhotos: 같은 기기에서 2분 안에 이어 보낸 사진만 묶�
   ]);
   expect(runs.map((r) => r.map((i: { id: number }) => i.id).join("+")).join()).toBe("1+2,3,4,5,6");
 });
+
+test("scopeAllows: 보내기만은 API 불가, 읽기는 GET 만, 전체는 다", async () => {
+  const { scopeAllows } = await import("../lib/scopes");
+  expect(scopeAllows("upload", "GET")).toBe(false);
+  expect(scopeAllows("read", "GET")).toBe(true);
+  expect(scopeAllows("read", "HEAD")).toBe(true);
+  expect(scopeAllows("read", "POST")).toBe(false);
+  expect(scopeAllows("read", "DELETE")).toBe(false);
+  expect(scopeAllows("full", "DELETE")).toBe(true);
+  expect(scopeAllows("bogus", "GET")).toBe(false);
+});

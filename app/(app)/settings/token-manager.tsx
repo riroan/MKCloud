@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, Trash2 } from "lucide-react";
 import { api } from "@/components/items/api";
@@ -9,23 +9,36 @@ import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { formatDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
-export type TokenRow = { id: number; name: string; createdAt: string; lastUsedAt: string | null };
+export type TokenRow = { id: number; name: string; scope: string; createdAt: string; lastUsedAt: string | null };
 
-// 업로드 전용 토큰 관리 + 아이폰 단축어 설정 안내.
+const SCOPE_LABELS: Record<string, string> = {
+  upload: "보내기만",
+  read: "읽기",
+  full: "전체",
+};
+
+const noopSubscribe = () => () => {};
+
+// API 토큰 관리 + 아이폰 단축어·다른 서비스에서 쓰는 법.
 export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
   const router = useRouter();
   const toast = useToast();
   const [name, setName] = useState("");
+  const [scope, setScope] = useState("upload");
   // 방금 만든 토큰 원문 — 이 화면을 벗어나면 다시 볼 수 없다
   const [fresh, setFresh] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const endpoint = typeof window === "undefined" ? "/api/inbox" : `${window.location.origin}/api/inbox`;
+  // 서버에서 그릴 땐 주소를 모르므로, 화면에 붙은 뒤 브라우저 주소로 다시 그린다
+  const origin = useSyncExternalStore(noopSubscribe, () => window.location.origin, () => "");
+  const endpoint = `${origin}/api/inbox`;
 
   const create = async () => {
     setBusy(true);
     try {
-      const { token } = await api<{ token: string }>("/api/tokens", "POST", { name: name.trim() || "아이폰 단축어" });
+      const fallback = scope === "upload" ? "아이폰 단축어" : "API";
+      const { token } = await api<{ token: string }>("/api/tokens", "POST", { name: name.trim() || fallback, scope });
       setFresh(token);
       setName("");
       router.refresh();
@@ -50,8 +63,8 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
   return (
     <div className="space-y-4">
       <p className="text-body-s text-text-2">
-        앱을 열지 않고 공유 버튼에서 바로 보내려면 단축어 앱에 아래 주소와 토큰을 넣어. 이 토큰으로는 올리기만 되고, 목록을 보거나
-        지울 수는 없어.
+        로그인 없이 단축어·다른 서비스에서 쓰는 토큰. 권한은 만들 때 고른다 — <b>보내기만</b>(단축어용, 목록은 못 봄) ·{" "}
+        <b>읽기</b>(목록·내려받기) · <b>전체</b>(고치기·옮기기·지우기까지). 토큰으로 다른 토큰을 만들 수는 없어.
       </p>
 
       {fresh && (
@@ -71,7 +84,17 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
           {tokens.map((t) => (
             <li key={t.id} className="flex items-center gap-3 py-2 pl-3 pr-1.5">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-body-s font-medium">{t.name}</p>
+                <p className="flex items-center gap-1.5 text-body-s font-medium">
+                  <span className="truncate">{t.name}</span>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-sm px-1.5 text-micro font-semibold",
+                      t.scope === "full" ? "bg-danger/15 text-danger" : "bg-elevated text-text-3",
+                    )}
+                  >
+                    {SCOPE_LABELS[t.scope] ?? t.scope}
+                  </span>
+                </p>
                 <p className="font-mono text-micro text-text-3" suppressHydrationWarning>
                   {formatDate(t.createdAt)} 만듦 · {t.lastUsedAt ? `${formatDate(t.lastUsedAt)} 사용` : "아직 안 씀"}
                 </p>
@@ -92,10 +115,40 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
         }}
       >
         <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="이름 (예: 아이폰 단축어)" aria-label="토큰 이름" maxLength={100} />
+        <select
+          value={scope}
+          onChange={(e) => setScope(e.target.value)}
+          aria-label="권한"
+          className="h-11 shrink-0 rounded-md border border-line bg-app px-2 text-body-s focus:border-accent"
+        >
+          {Object.entries(SCOPE_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
         <Button type="submit" variant="tonal" className="h-11" disabled={busy}>
           토큰 만들기
         </Button>
       </form>
+
+      <details className="rounded-md border border-line bg-app px-3 py-2 text-body-s text-text-2">
+        <summary className="cursor-pointer font-medium text-text">다른 서비스에서 쓰기 (API)</summary>
+        <p className="mt-3">
+          SDK 없이 HTTP 로 부르면 된다. 헤더 <code className="font-mono text-caption">Authorization: Bearer 토큰</code>, 응답은 JSON.
+          주소 목록은 README 의 API 절에.
+        </p>
+        <pre className="mt-2 overflow-x-auto rounded-sm bg-elevated p-2 font-mono text-micro leading-relaxed">
+          {`# 목록 (읽기)
+curl -H "Authorization: Bearer $TOKEN" ${origin}/api/files?limit=20
+
+# 내려받기 (읽기)
+curl -OJ -H "Authorization: Bearer $TOKEN" ${origin}/api/files/42/download
+
+# 올리기 (보내기만 이상)
+curl -H "Authorization: Bearer $TOKEN" --data-binary @a.pdf "${origin}/api/inbox?name=a.pdf"`}
+        </pre>
+      </details>
 
       <details className="rounded-md border border-line bg-app px-3 py-2 text-body-s text-text-2">
         <summary className="cursor-pointer font-medium text-text">단축어 만드는 법</summary>
@@ -106,7 +159,7 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
           <li>
             동작 <b>URL 콘텐츠 가져오기</b> 추가. URL 은
             <span className="mt-1 flex items-center gap-2">
-              <code className="min-w-0 flex-1 break-all rounded-sm bg-elevated px-2 py-1 font-mono text-caption" suppressHydrationWarning>
+              <code className="min-w-0 flex-1 break-all rounded-sm bg-elevated px-2 py-1 font-mono text-caption">
                 {endpoint}
               </code>
               <IconButton label="주소 복사" onClick={() => copy(endpoint)}>

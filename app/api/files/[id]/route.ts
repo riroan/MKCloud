@@ -82,6 +82,14 @@ export const PATCH = withUser<IdCtx>(async (req, userId, ctx) => {
   return NextResponse.json({ item: toFileItem(updated) });
 });
 
+// GET /api/files/:id — 항목 하나 (휴지통에 있는 것도). 응답: { item: FileItem }
+export const GET = withUser<IdCtx>(async (_req, userId, ctx) => {
+  const id = await idParam(ctx);
+  const row = await prisma.file.findFirst({ where: { id, userId }, select: FILE_SELECT });
+  if (!row) throw notFound();
+  return NextResponse.json({ item: toFileItem(row) });
+});
+
 // DELETE /api/files/:id — 완전 삭제 (디스크에서도 지움)
 export const DELETE = withUser<IdCtx>(async (_req, userId, ctx) => {
   const id = await idParam(ctx);

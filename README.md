@@ -49,8 +49,66 @@ Next.js + Prisma + MySQL.
 - 휴지통은 30일 뒤 자동으로 비워진다. 항목마다 썸네일과 남은 날이 보이고, 여러 개 골라 한 번에 복원하거나 완전히 삭제할 수 있다. 폴더를 지우면 안에 있던 항목은 휴지통으로 간다.
 - 설정에서 저장 공간 사용량을 종류별로 볼 수 있다. 종류를 누르면 그것만 모아 보여준다.
 - 아이폰: Safari 공유 버튼 → **홈 화면에 추가** 하면 앱처럼 열린다 (PWA).
-- 아이폰 공유 버튼에서 바로 보내기: 설정에서 업로드 토큰을 만들고 단축어 앱에 등록 (설정 화면에 방법 안내).
+- 아이폰 공유 버튼에서 바로 보내기: 설정에서 "보내기만" 토큰을 만들고 단축어 앱에 등록 (설정 화면에 방법 안내).
+- 다른 서비스에서 쓰기: 읽기·전체 권한 토큰으로 HTTP API 를 부른다 (아래 API 절).
 - 회원가입은 없다. 계정은 seed 로 만든 하나뿐.
+
+## API (다른 서비스에서 쓰기)
+
+SDK 는 없다 — 그냥 HTTP + JSON 이라 `curl`·`fetch`·`requests` 등 아무 언어에서나 부르면 된다.
+
+**인증** — 설정 → API 토큰에서 만든 토큰을 헤더에: `Authorization: Bearer mkc_…`
+토큰 원문은 만들 때 한 번만 보이고, 서버에는 해시만 남는다. 권한은 만들 때 고른다.
+
+| 권한 | 할 수 있는 것 |
+|---|---|
+| 보내기만 (`upload`) | `POST /api/inbox` 로 보내기만 (아이폰 단축어용). 다른 API 는 403 |
+| 읽기 (`read`) | 모든 `GET` — 목록·검색·정보·내려받기·썸네일·zip·변경 알림 |
+| 전체 (`full`) | 읽기 + 올리기·고치기·옮기기·휴지통·완전 삭제·폴더 |
+
+토큰으로는 토큰을 만들거나 지울 수 없고(로그인한 화면에서만), 화면(페이지)도 열 수 없다.
+브라우저에서 다른 사이트가 쓰기 요청을 보내면 출처 검사로 막힌다 (서버끼리 부르는 건 상관없음).
+
+**주요 주소**
+
+| 메서드 · 주소 | 권한 | 설명 |
+|---|---|---|
+| `GET /api/files` | read | 목록 (최신순). `?folder=12` 또는 `root` · `?q=검색어` · `?kind=image` · `?starred=1` · `?trash=1` · `?limit=1~200` · `?cursor=` → `{items, nextCursor}` |
+| `GET /api/files/:id` | read | 항목 하나 → `{item}` |
+| `GET /api/files/:id/download` | read | 원본 (`Range` 지원, `?inline=1` 이면 안전한 형식은 바로 열기) |
+| `GET /api/files/:id/thumb` | read | 사진 썸네일 (webp, `?size=lg`) |
+| `GET /api/zip?ids=1,2,3` · `?folder=12` | read | 여러 개·폴더를 zip 하나로 |
+| `GET /api/folders` | read | 폴더 전부 → `{folders: [{id, name, parentId}]}` |
+| `GET /api/events` | read | 변경 알림 (Server-Sent Events, `change` 이벤트) |
+| `POST /api/inbox` | upload | 파일(본문 그대로, `?name=`)·글(`text/plain` 또는 `{"text"}`)·multipart 보내기 |
+| `POST /api/notes` | full | 메모 `{"text": "…"}` |
+| `POST /api/files/upload?name=&type=&folderId=` | full | 파일 올리기 (본문 = 파일 그대로) |
+| `POST /api/uploads` → `PATCH /api/uploads/:id?offset=` | full | 큰 파일 조각 업로드 (끊기면 `GET /api/uploads/:id` 로 위치 확인 후 이어서) |
+| `PATCH /api/files/:id` | full | `{name, starred, folderId, deleted, shared, shareExpiresHours, sharePassword, text}` 중 필요한 것 |
+| `POST /api/files/bulk` | full | `{"action": "trash", "ids": […]}` — action 은 `trash`·`restore`·`purge`·`move`(+`folderId`) |
+| `DELETE /api/files/:id` | full | 완전 삭제 (되돌릴 수 없음) |
+| `POST /api/folders` · `PATCH`/`DELETE /api/folders/:id` | full | 폴더 만들기 `{name, parentId}` · 이름 바꾸기·옮기기 · 지우기 |
+| `DELETE /api/trash` | full | 휴지통 비우기 |
+
+항목(`FileItem`): `{id, name, size, kind, text, device, folderId, starred, shareToken, shareExpiresAt, shareHasPassword, createdAt, deletedAt}` —
+`kind` 는 `note·image·video·audio·doc·archive·code·other`, 메모면 `text` 에 본문.
+
+**에러** — `{"error": "코드"}`: `401 unauthenticated`(토큰 없음) · `401 invalid_token` · `403 insufficient_scope` ·
+`400 invalid`(+`issues`) · `404 not_found`.
+
+```bash
+TOKEN=mkc_…   # 설정에서 만든 토큰
+B=https://cloud.example.com
+
+curl -H "Authorization: Bearer $TOKEN" "$B/api/files?kind=image&limit=20"          # 사진 20개
+curl -OJ -H "Authorization: Bearer $TOKEN" "$B/api/files/42/download"              # 원본 받기
+curl -H "Authorization: Bearer $TOKEN" --data-binary @report.pdf \
+     "$B/api/files/upload?name=report.pdf&type=application/pdf"                    # 올리기 (전체 권한)
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     -d '{"text":"빌드 끝남"}' "$B/api/notes"                                        # 채팅에 메모 남기기
+```
+
+다음 쪽은 `nextCursor` 를 `?cursor=` 로 넘겨서 받는다 (`null` 이면 끝).
 
 ## 로컬 실행
 

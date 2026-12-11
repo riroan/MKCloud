@@ -21,6 +21,10 @@ export async function proxy(req: NextRequest) {
   const session = token ? await verifySession(token) : null;
 
   if (!session) {
+    // API 토큰(Bearer) 요청은 라우트 핸들러(withUser)가 토큰과 권한을 직접 확인한다
+    if (pathname.startsWith("/api/") && /^Bearer\s+mkc_/i.test(req.headers.get("authorization") ?? "")) {
+      return NextResponse.next();
+    }
     if (pathname.startsWith("/api/")) {
       return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
     }

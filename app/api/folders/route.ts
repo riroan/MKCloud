@@ -2,13 +2,16 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ApiError, parseBody, withUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
-import { ownedFolderId } from "@/lib/files";
+import { listFolders, ownedFolderId } from "@/lib/files";
 import { cleanName } from "@/lib/names";
 
 const schema = z.object({
   name: z.string().max(255),
   parentId: z.number().int().nullable().optional(),
 });
+
+// GET /api/folders — 폴더 전부 (이름순). 응답: { folders: { id, name, parentId }[] }
+export const GET = withUser(async (_req, userId) => NextResponse.json({ folders: await listFolders(userId) }));
 
 // POST /api/folders — 새 폴더
 export const POST = withUser(async (req, userId) => {

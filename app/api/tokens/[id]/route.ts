@@ -8,4 +8,4 @@ export const DELETE = withUser<IdCtx>(async (_req, userId, ctx) => {
   const { count } = await prisma.apiToken.deleteMany({ where: { id, userId } });
   if (count === 0) throw notFound();
   return NextResponse.json({ ok: true });
-});
+}, { sessionOnly: true });

@@ -30,7 +30,7 @@ export default async function SettingsPage() {
     getUsage(userId),
     currentSession(),
     prisma.file.groupBy({ by: ["kind"], where: { userId, deletedAt: null }, _sum: { size: true }, _count: true }),
-    prisma.apiToken.findMany({ where: { userId }, orderBy: { id: "asc" }, select: { id: true, name: true, createdAt: true, lastUsedAt: true } }),
+    prisma.apiToken.findMany({ where: { userId }, orderBy: { id: "asc" }, select: { id: true, name: true, scope: true, createdAt: true, lastUsedAt: true } }),
   ]);
   const kinds = byKind
     .map((k) => ({ kind: k.kind, size: Number(k._sum.size ?? 0), count: k._count }))
@@ -95,11 +95,12 @@ export default async function SettingsPage() {
           <NotifyToggle />
         </Section>
 
-        <Section title="공유 버튼에서 바로 보내기 (아이폰 단축어)">
+        <Section title="API 토큰 (단축어·다른 서비스)">
           <TokenManager
             tokens={tokens.map((t) => ({
               id: t.id,
               name: t.name,
+              scope: t.scope,
               createdAt: t.createdAt.toISOString(),
               lastUsedAt: t.lastUsedAt?.toISOString() ?? null,
             }))}

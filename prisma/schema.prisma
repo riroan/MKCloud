@@ -36,6 +36,8 @@ model ApiToken {
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   name       String    @db.VarChar(100)
   tokenHash  String    @unique @db.VarChar(64)
+  /// upload: 보내기만(/api/inbox) · read: 조회·내려받기 · full: 고치기·지우기까지
+  scope      String    @default("upload") @db.VarChar(10)
   createdAt  DateTime  @default(now())
   lastUsedAt DateTime?
 

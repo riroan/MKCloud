@@ -5,6 +5,8 @@ import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { requireUserId } from "@/lib/auth-server";
 import { publish } from "@/lib/bus";
+import { scopeAllows } from "@/lib/scopes";
+import { hasBearer, tokenFromBearer } from "@/lib/token-auth";
 
 export class ApiError extends Error {
   constructor(
@@ -37,23 +39,36 @@ export function isSameOrigin(req: Request): boolean {
   return allowed.some((h) => h && h === host);
 }
 
+// 로그인 쿠키, 또는 API 토큰(Authorization: Bearer mkc_…)으로 사용자를 찾는다.
+// 토큰은 권한(scope)이 이 메서드를 허락해야 하고, sessionOnly 라우트(토큰 관리 등)에는 못 쓴다.
+async function authenticate(req: Request, sessionOnly: boolean): Promise<number | Response> {
+  if (hasBearer(req) && !sessionOnly) {
+    const token = await tokenFromBearer(req);
+    if (!token) return errorResponse(401, "invalid_token");
+    if (!scopeAllows(token.scope, req.method)) return errorResponse(403, "insufficient_scope", { scope: token.scope });
+    return token.userId;
+  }
+  try {
+    return await requireUserId();
+  } catch {
+    return errorResponse(401, "unauthenticated");
+  }
+}
+
 // 핸들러를 감싸 로그인 사용자 id 를 넘김. 핸들러 안에서 ApiError 를 throw 하면 그대로 JSON 응답.
 // 쓰기 요청이 성공하면 열려 있는 화면들에 변경을 알린다 (lib/bus.ts). 조각 업로드처럼 요청마다
 // 알릴 필요가 없는 라우트는 notify: false 로 끄고 필요한 때 직접 publish 한다.
 export function withUser<C = unknown>(
   handler: (req: Request, userId: number, ctx: C) => Promise<Response>,
-  options: { notify?: boolean } = {},
+  options: { notify?: boolean; sessionOnly?: boolean } = {},
 ) {
   return async (req: Request, ctx: C): Promise<Response> => {
     if (!["GET", "HEAD"].includes(req.method) && !isSameOrigin(req)) {
       return errorResponse(403, "bad_origin");
     }
-    let userId: number;
-    try {
-      userId = await requireUserId();
-    } catch {
-      return errorResponse(401, "unauthenticated");
-    }
+    const auth = await authenticate(req, options.sessionOnly ?? false);
+    if (auth instanceof Response) return auth;
+    const userId = auth;
     try {
       const res = await handler(req, userId, ctx);
       if (options.notify !== false && res.ok && !["GET", "HEAD"].includes(req.method)) publish(userId);
