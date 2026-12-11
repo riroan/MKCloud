@@ -1,11 +1,11 @@
 "use client";
 
-import { previewKind } from "@/lib/file-kind";
+import { opensInApp, previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { downloadUrl } from "./api";
 import type { ItemActions } from "./use-item-actions";
 
-// 항목을 눌렀을 때의 기본 동작: 메모는 복사, 사진·영상·음악은 미리보기, PDF·텍스트는 새 탭, 그 외는 내려받기.
+// 항목을 눌렀을 때의 기본 동작: 메모는 복사, 사진·영상·음악·글·코드는 미리보기, PDF 는 새 탭, 그 외는 내려받기.
 export function ItemOpen({
   item,
   actions,
@@ -24,14 +24,14 @@ export function ItemOpen({
       </button>
     );
   }
-  const preview = previewKind(item.name);
-  if (preview === "image" || preview === "video" || preview === "audio") {
+  if (opensInApp(item.name)) {
     return (
       <button type="button" className={className} onClick={() => actions.preview(item)}>
         {children}
       </button>
     );
   }
+  const preview = previewKind(item.name);
   return (
     <a
       href={downloadUrl(item.id, preview === "tab")}

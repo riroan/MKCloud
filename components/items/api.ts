@@ -1,3 +1,4 @@
+import { isHeic } from "@/lib/file-kind";
 import { goLogin } from "@/lib/go-login";
 
 // JSON API 호출. 세션이 끊겼으면(401) 로그인 화면으로 보낸다.
@@ -16,6 +17,15 @@ export async function api<T = unknown>(url: string, method = "GET", body?: objec
 }
 
 export const downloadUrl = (id: number, inline = false) => `/api/files/${id}/download${inline ? "?inline=1" : ""}`;
+
+/** 사진 원본 주소. HEIC 는 브라우저가 못 그리므로 서버가 푼 큰 썸네일로 */
+export const imageSrc = (item: { id: number; name: string }) =>
+  isHeic(item.name) ? `/api/files/${item.id}/thumb?size=lg` : downloadUrl(item.id, true);
+
+/** 끌어서 바탕화면·파인더에 놓으면 원본이 내려받아지게 (크롬) */
+export function setDownloadDrag(e: React.DragEvent, item: { id: number; name: string }) {
+  e.dataTransfer.setData("DownloadURL", `application/octet-stream:${item.name}:${window.location.origin}${downloadUrl(item.id)}`);
+}
 
 // 서버가 그린 <img> 는 React 가 붙기 전에 이미 로딩에 실패했을 수 있다 (그러면 onError 가 안 온다).
 // 붙는 순간 실패한 상태인지 한 번 확인한다.

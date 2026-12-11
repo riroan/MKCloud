@@ -1,27 +1,19 @@
+import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { logoutAction } from "../actions";
 import { logoutEverywhereAction } from "./actions";
+import { NotifyToggle } from "./notify-toggle";
 import { PasswordForm } from "./password-form";
 import { TokenManager } from "./token-manager";
 import { currentSession, requireUserIdOrLogin } from "@/lib/auth-server";
 import { KindIcon } from "@/components/kind-icon";
+import { KIND_LABELS } from "@/lib/file-kind";
 import { prisma } from "@/lib/db";
 import { getUsage } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 
 export const metadata = { title: "설정 · MKCloud" };
-
-const KIND_LABELS: Record<string, string> = {
-  note: "메모",
-  image: "사진",
-  video: "영상",
-  audio: "음악",
-  doc: "문서",
-  archive: "압축",
-  code: "코드",
-  other: "기타",
-};
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -82,15 +74,25 @@ export default async function SettingsPage() {
           {kinds.length > 0 && (
             <ul className="mt-4 space-y-2 border-t border-line pt-4">
               {kinds.map((k) => (
-                <li key={k.kind} className="flex items-center gap-3 text-body-s">
-                  <KindIcon kind={k.kind} className="h-7 w-7" />
-                  <span className="flex-1 text-text-2">{KIND_LABELS[k.kind] ?? "기타"}</span>
-                  <span className="font-mono text-caption text-text-3">{k.count}개</span>
-                  <span className="w-20 text-right font-mono text-caption tabular-nums">{formatBytes(k.size)}</span>
+                <li key={k.kind}>
+                  {/* 누르면 그 종류만 모아 본다 */}
+                  <Link
+                    href={`/?kind=${k.kind}`}
+                    className="-mx-2 flex items-center gap-3 rounded-md px-2 py-0.5 text-body-s transition-colors hover:bg-elevated"
+                  >
+                    <KindIcon kind={k.kind} className="h-7 w-7" />
+                    <span className="flex-1 text-text-2">{KIND_LABELS[k.kind] ?? "기타"}</span>
+                    <span className="font-mono text-caption text-text-3">{k.count}개</span>
+                    <span className="w-20 text-right font-mono text-caption tabular-nums">{formatBytes(k.size)}</span>
+                  </Link>
                 </li>
               ))}
             </ul>
           )}
+        </Section>
+
+        <Section title="알림">
+          <NotifyToggle />
         </Section>
 
         <Section title="공유 버튼에서 바로 보내기 (아이폰 단축어)">

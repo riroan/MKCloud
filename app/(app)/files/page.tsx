@@ -10,35 +10,44 @@ export const metadata = { title: "파일 · MKCloud" };
 
 const SORTS = {
   date: { id: "desc" },
+  old: { id: "asc" },
   name: { name: "asc" },
   size: { size: "desc" },
 } as const;
 type Sort = keyof typeof SORTS;
 
-type SearchParams = Promise<{ folder?: string; q?: string; sort?: string; starred?: string }>;
+type SearchParams = Promise<{ folder?: string; q?: string; sort?: string; starred?: string; shared?: string }>;
 
-// 폴더 보기 — 폴더 트리로 정리해서 보는 화면. 검색(?q=)과 즐겨찾기(?starred=1)는 모든 폴더에서 찾는다.
+// 폴더 보기 — 폴더 트리로 정리해서 보는 화면. 검색(?q=)·즐겨찾기(?starred=1)·공유 중(?shared=1)은 모든 폴더에서 찾는다.
 export default async function FilesPage({ searchParams }: { searchParams: SearchParams }) {
   const userId = await requireUserIdOrLogin();
   const params = await searchParams;
   const q = params.q?.trim().slice(0, 100) || "";
   const starred = params.starred === "1";
-  const sort: Sort = params.sort && params.sort in SORTS ? (params.sort as Sort) : "date";
+  const shared = params.shared === "1";
+  // 주소에 없으면 마지막으로 고른 정렬 (쿠키)
+  const sortParam = params.sort ?? (await cookies()).get("mkcloud-sort")?.value;
+  const sort: Sort = sortParam && sortParam in SORTS ? (sortParam as Sort) : "date";
 
   const folders = await listFolders(userId);
   const folderId = params.folder && /^\d{1,15}$/.test(params.folder) ? Number(params.folder) : null;
   // 지워진 폴더 주소로 들어오면 최상위로
   if (folderId !== null && !folders.some((f) => f.id === folderId)) redirect("/files");
 
-  const everywhere = !!q || starred;
+  const everywhere = !!q || starred || shared;
   const [rows, counts, stamp] = await Promise.all([
     prisma.file.findMany({
       where: {
         userId,
         deletedAt: null,
         ...(everywhere ? {} : { folderId }),
-        ...(q ? { name: { contains: q } } : {}),
         ...(starred ? { starred: true } : {}),
+        AND: [
+          // 이름, 그리고 메모 내용에서도 찾는다 (채팅 검색과 같게)
+          q ? { OR: [{ name: { contains: q } }, { text: { contains: q } }] } : {},
+          // 지금 링크로 열리는 것만 (만료된 건 빼고)
+          shared ? { shareToken: { not: null }, OR: [{ shareExpiresAt: null }, { shareExpiresAt: { gt: new Date() } }] } : {},
+        ],
       },
       select: FILE_SELECT,
       orderBy: SORTS[sort],
@@ -64,6 +73,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
         device={device}
         query={q}
         starred={starred}
+        shared={shared}
         sort={sort}
         initialView={view}
       />

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { expect } from "./expect";
 import { fileKind, inlineType, previewKind } from "../lib/file-kind";
-import { dayKey, dayLabel, formatBytes, splitLinks, timeLabel } from "../lib/format";
+import { dayKey, dayLabel, formatBytes, formatEta, groupByDay, splitLinks, timeLabel } from "../lib/format";
 import { cleanName, contentDisposition } from "../lib/names";
 import { parseRange } from "../lib/range";
 
@@ -65,6 +65,10 @@ test("파일 종류와 inline 허용 형식", () => {
   expect(inlineType("x.PNG")).toBe("image/png");
   expect(previewKind("x.mp4")).toBe("video");
   expect(previewKind("x.pdf")).toBe("tab");
+  // 글·코드는 앱 안에서 글자로 보여준다 (HTML 도 실행하지 않고 글자로만)
+  expect(previewKind("x.md")).toBe("text");
+  expect(previewKind("x.py")).toBe("text");
+  expect(previewKind("x.html")).toBe("text");
   expect(previewKind("x.zip")).toBeNull();
 });
 
@@ -95,4 +99,37 @@ test("HEIC 는 미리보기는 되지만 inline 원본은 아님", async () => {
   expect(fileKind("IMG_1234.HEIC")).toBe("image");
   expect(previewKind("IMG_1234.heic")).toBe("image");
   expect(inlineType("IMG_1234.heic")).toBeNull();
+});
+
+test("formatEta", () => {
+  expect(formatEta(4.2)).toBe("5초");
+  expect(formatEta(59)).toBe("59초");
+  expect(formatEta(61)).toBe("2분");
+  expect(formatEta(3600)).toBe("1시간");
+  expect(formatEta(3600 + 125)).toBe("1시간 3분");
+});
+
+test("groupByDay: 서울 날짜로 묶고 순서는 그대로", () => {
+  const days = groupByDay([
+    { createdAt: "2026-03-01T14:59:00Z" }, // 서울 3/1 23:59
+    { createdAt: "2026-03-01T15:00:00Z" }, // 서울 3/2 00:00
+    { createdAt: "2026-03-02T03:00:00Z" },
+  ]);
+  expect(days.map((d) => `${d.key}:${d.items.length}`).join()).toBe("2026-03-01:1,2026-03-02:2");
+  expect(groupByDay([]).length).toBe(0);
+});
+
+test("batchPhotos: 같은 기기에서 2분 안에 이어 보낸 사진만 묶는다", async () => {
+  const { batchPhotos } = await import("../components/chat/album");
+  const at = (min: number) => new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString();
+  const item = (id: number, kind: string, device: string, min: number) => ({ id, kind, device, createdAt: at(min) }) as never;
+  const runs = batchPhotos([
+    item(1, "image", "mobile", 0),
+    item(2, "image", "mobile", 1),
+    item(3, "image", "desktop", 1), // 다른 기기
+    item(4, "image", "desktop", 9), // 너무 늦게
+    item(5, "note", "desktop", 9),
+    item(6, "image", "desktop", 9),
+  ]);
+  expect(runs.map((r) => r.map((i: { id: number }) => i.id).join("+")).join()).toBe("1+2,3,4,5,6");
 });

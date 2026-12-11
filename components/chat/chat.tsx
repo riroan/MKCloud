@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowDown, RotateCw, Search, X } from "lucide-react";
@@ -9,17 +9,20 @@ import { iconButtonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { fileKind } from "@/lib/file-kind";
 import type { FileItem, Usage } from "@/lib/files";
-import { dayKey, dayLabel, formatBytes } from "@/lib/format";
+import { dayLabel, formatBytes, formatEta, groupByDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { api } from "@/components/items/api";
 import { ItemDialogs } from "@/components/items/dialogs";
 import { placeDropped } from "@/components/items/drop-upload";
 import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
+import { notifyEnabled } from "@/components/items/notify";
 import { useItemActions } from "@/components/items/use-item-actions";
 import { useUploads } from "@/components/items/use-uploads";
 import type { FolderItem } from "@/lib/folders";
 import { Bubble } from "./bubble";
+import { Album, batchPhotos } from "./album";
 import { Composer } from "./composer";
+import { PhotoGrid } from "./photo-grid";
 
 const FILTERS = [
   { kind: "", label: "전체" },
@@ -66,6 +69,17 @@ export function Chat({
   const [sent, setSent] = useState<{ item: FileItem; stamp: string }[]>([]);
   const [search, setSearch] = useState(query);
   const [searchOpen, setSearchOpen] = useState(!!query);
+  // `/` — 검색 열기 (글을 쓰는 중이 아닐 때, 파일 보기와 같게)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.target as Element).closest?.("input, textarea, [contenteditable], [role=dialog]")) return;
+      e.preventDefault();
+      setSearchOpen(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const { refresh, stampRef } = useLiveRefresh(stamp);
   const itemState = useItemActions(refresh);
@@ -107,6 +121,36 @@ export function Chat({
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+
+  // ─── 다른 탭을 보는 사이 들어온 항목 수를 탭 제목에 — "(2) MKCloud" ───
+  // hiddenSince: 탭이 가려진 순간의 마지막 항목 id (보고 있으면 null)
+  const [hiddenSince, setHiddenSince] = useState<number | null>(null);
+  useEffect(() => {
+    const onVisibility = () => setHiddenSince(document.hidden ? lastIdRef.current : null);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+  const sentIds = new Set(sent.map((s) => s.item.id));
+  const unseen = hiddenSince === null ? 0 : list.filter((i) => i.id > hiddenSince && !sentIds.has(i.id)).length;
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+\) /, "");
+    document.title = unseen > 0 ? `(${unseen}) ${base}` : base;
+  }, [unseen]);
+
+  // 가려진 사이 다른 기기에서 온 항목은 시스템 알림으로도 (설정에서 켰을 때만)
+  const notifiedRef = useRef(lastId);
+  useEffect(() => {
+    const fresh = list.filter((i) => i.id > notifiedRef.current && !sentIds.has(i.id));
+    notifiedRef.current = Math.max(notifiedRef.current, lastId);
+    if (fresh.length === 0 || !document.hidden || !notifyEnabled()) return;
+    const latest = fresh[fresh.length - 1];
+    const body = (latest.text ?? latest.name).slice(0, 120);
+    const n = new Notification(fresh.length > 1 ? `새 항목 ${fresh.length}개` : "MKCloud", { body, tag: "mkcloud-new" });
+    n.onclick = () => {
+      window.focus();
+      n.close();
+    };
+  });
 
   useEffect(() => {
     const grew = lastId > lastIdRef.current;
@@ -214,6 +258,13 @@ export function Chat({
                 onChange={(e) => onSearch(e.target.value)}
                 placeholder="이름·내용 검색"
                 aria-label="검색"
+                onKeyDown={(e) => {
+                  // Esc — 검색 닫고 다시 전체로
+                  if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+                  setSearchOpen(false);
+                  if (search) onSearch("");
+                  inputRef.current?.focus();
+                }}
                 className="composer-input h-8 min-w-0 flex-1 bg-transparent text-body-s outline-none placeholder:text-text-4"
               />
               <button
@@ -279,25 +330,44 @@ export function Chat({
           </div>
         )}
 
-        {list.map((item, i) => {
-          const newDay = i === 0 || dayKey(list[i - 1].createdAt) !== dayKey(item.createdAt);
-          return (
-            <Fragment key={item.id}>
-              {newDay && (
-                <p className="my-2 text-center font-mono text-micro text-text-4" suppressHydrationWarning>
-                  {dayLabel(item.createdAt)}
-                </p>
+        {(kind === "image" || kind === "video") && <PhotoGrid items={list} actions={actions} />}
+
+        {kind !== "image" && kind !== "video" &&
+          groupByDay(list).map((day) => (
+            // 날짜마다 묶어 두면 위에 붙은 날짜가 다음 날짜에 밀려 올라간다
+            <section key={day.key} className="flex flex-col gap-2.5">
+              {/* 스크롤해도 지금 보는 날짜가 위에 붙어 있다 (필터 줄 바로 아래) */}
+              <p className="sticky z-10 my-2 text-center" style={{ top: "calc(var(--header-h) + 2.75rem + 1px + 0.375rem)" }}>
+                <span
+                  className="rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-micro text-text-3"
+                  suppressHydrationWarning
+                >
+                  {dayLabel(day.items[0].createdAt)}
+                </span>
+              </p>
+              {batchPhotos(day.items).map(([item, ...rest]) =>
+                rest.length > 0 ? (
+                  <Album
+                    key={item.id}
+                    items={[item, ...rest]}
+                    mine={item.device === device}
+                    fresh={item.id > initialLastId}
+                    actions={actions}
+                  />
+                ) : (
+                  <Bubble
+                    key={item.id}
+                    item={item}
+                    mine={item.device === device}
+                    fresh={item.id > initialLastId}
+                    actions={actions}
+                    folderName={item.folderId === null ? undefined : folderNames.get(item.folderId)}
+                    query={query}
+                  />
+                ),
               )}
-              <Bubble
-                item={item}
-                mine={item.device === device}
-                fresh={item.id > initialLastId}
-                actions={actions}
-                folderName={item.folderId === null ? undefined : folderNames.get(item.folderId)}
-              />
-            </Fragment>
-          );
-        })}
+            </section>
+          ))}
 
         {/* 보내는 중 */}
         {uploads.map((u) => (
@@ -314,7 +384,7 @@ export function Chat({
                         ? `대기 중 · ${formatBytes(u.size)}`
                         : u.status === "waiting"
                           ? `연결을 기다리는 중 · ${Math.round(u.progress * 100)}%`
-                        : `${Math.round(u.progress * 100)}% · ${formatBytes(u.size)}`}
+                        : `${Math.round(u.progress * 100)}% · ${formatBytes(u.size)}${u.eta && u.eta >= 5 ? ` · ${formatEta(u.eta)} 남음` : ""}`}
                   </p>
                 </div>
               </div>
@@ -365,11 +435,20 @@ export function Chat({
         </p>
       )}
 
-      <Composer device={device} onSendText={sendText} onFiles={addFiles} inputRef={inputRef} />
+      <Composer
+        device={device}
+        onSendText={sendText}
+        onFiles={addFiles}
+        inputRef={inputRef}
+        onEditLast={() => {
+          const last = list.findLast((i) => i.text !== null && i.device === device);
+          if (last) actions.edit(last);
+        }}
+      />
 
       {dragging && <DropOverlay label="놓으면 바로 보내" />}
 
-      <ItemDialogs state={itemState} folders={folders} />
+      <ItemDialogs state={itemState} folders={folders} items={list} />
     </div>
   );
 }

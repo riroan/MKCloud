@@ -12,12 +12,13 @@ const notFound = () => Response.json({ error: "not_found" }, { status: 404 });
 
 // GET /s/:token/download — 공유 링크로 내려받기 (로그인 없이). 휴지통에 있거나 만료됐으면 404.
 // 비밀번호가 걸린 공유는 GET 으로 받을 수 없다 → 공유 페이지의 비밀번호 칸으로 보낸다.
+// ?inline=1 — 공유 페이지의 미리보기용. 안전한 형식(사진·영상·음악 등)만 inline, 나머지는 그대로 내려받기.
 export async function GET(req: Request, ctx: Ctx) {
   const { token } = await ctx.params;
   const file = await findShared(token);
   if (!file) return notFound();
   if (file.sharePassword) return NextResponse.redirect(new URL(`/s/${token}`, req.url), 303);
-  return fileResponse(req, file, false);
+  return fileResponse(req, file, new URL(req.url).searchParams.get("inline") === "1");
 }
 
 // POST /s/:token/download — 비밀번호가 걸린 공유: 폼으로 비밀번호를 보내면 내려준다.

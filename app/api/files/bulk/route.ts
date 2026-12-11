@@ -3,10 +3,12 @@ import { z } from "zod";
 import { parseBody, withUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { ownedFolderId } from "@/lib/files";
+import { purgeFiles } from "@/lib/purge";
 
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("trash"), ids: z.array(z.number().int()).min(1).max(500) }),
   z.object({ action: z.literal("restore"), ids: z.array(z.number().int()).min(1).max(500) }),
+  z.object({ action: z.literal("purge"), ids: z.array(z.number().int()).min(1).max(500) }),
   z.object({
     action: z.literal("move"),
     ids: z.array(z.number().int()).min(1).max(500),
@@ -14,7 +16,7 @@ const schema = z.discriminatedUnion("action", [
   }),
 ]);
 
-// POST /api/files/bulk — 여러 항목을 한 번에 휴지통으로 · 복원 · 폴더로 옮기기
+// POST /api/files/bulk — 여러 항목을 한 번에 휴지통으로 · 복원 · 완전 삭제(휴지통에 있는 것만) · 폴더로 옮기기
 export const POST = withUser(async (req, userId) => {
   const input = await parseBody(req, schema);
   const where = { userId, id: { in: input.ids } };
@@ -26,6 +28,12 @@ export const POST = withUser(async (req, userId) => {
     }));
   } else if (input.action === "restore") {
     ({ count } = await prisma.file.updateMany({ where, data: { deletedAt: null } }));
+  } else if (input.action === "purge") {
+    const targets = await prisma.file.findMany({
+      where: { ...where, deletedAt: { not: null } },
+      select: { id: true, storeName: true, text: true },
+    });
+    count = await purgeFiles(userId, targets);
   } else {
     const folderId = await ownedFolderId(userId, input.folderId);
     ({ count } = await prisma.file.updateMany({ where, data: { folderId } }));

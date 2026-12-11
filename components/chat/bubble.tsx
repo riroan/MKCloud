@@ -2,9 +2,12 @@
 
 import { useState } from "react";
 import { Copy, Download, Folder, Laptop, Link2, Play, Smartphone, Star } from "lucide-react";
+import { Highlight } from "@/components/highlight";
 import { KindIcon } from "@/components/kind-icon";
-import { brokenImageRef, downloadUrl } from "@/components/items/api";
-import { ItemMenu } from "@/components/items/item-menu";
+import { brokenImageRef, downloadUrl, setDownloadDrag } from "@/components/items/api";
+import { SaveToPhone } from "@/components/items/dialogs";
+import { ItemMenu, useContextMenu } from "@/components/items/item-menu";
+import { VideoFrame } from "@/components/items/video-frame";
 import type { ItemActions } from "@/components/items/use-item-actions";
 import { iconButtonClass } from "@/components/ui/button";
 import { previewKind } from "@/lib/file-kind";
@@ -19,6 +22,7 @@ export function Bubble({
   fresh,
   actions,
   folderName,
+  query,
 }: {
   item: FileItem;
   mine: boolean;
@@ -26,25 +30,51 @@ export function Bubble({
   actions: ItemActions;
   /** 담긴 폴더 이름 (없으면 표시 안 함) */
   folderName?: string;
+  /** 검색어 — 글·이름에서 맞는 부분을 칠한다 */
+  query?: string;
 }) {
   const isNote = item.text !== null;
   const preview = isNote ? null : previewKind(item.name);
   const [thumbFailed, setThumbFailed] = useState(false);
+  // 긴 메모는 접어 두고 "더 보기" 로 펼친다 — 타임라인이 한 메모로 길게 늘어지지 않게
+  const long = isNote && (item.text!.length > 600 || item.text!.split("\n").length > 12);
+  const [expanded, setExpanded] = useState(false);
   const showThumb = item.kind === "image" && !thumbFailed;
+  // 재생할 수 있는 영상은 앞부분 장면을 사진처럼 보여준다
+  const showFrame = preview === "video" && !thumbFailed;
   const DeviceIcon = item.device === "mobile" ? Smartphone : Laptop;
+  const { menu, onContextMenu } = useContextMenu();
 
   const body = isNote ? (
-    <p className="whitespace-pre-wrap break-words px-3.5 py-2.5 text-body-s leading-relaxed [overflow-wrap:anywhere]">
-      {splitLinks(item.text!).map((part, i) =>
-        part.type === "link" ? (
-          <a key={i} href={part.value} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">
-            {part.value}
-          </a>
-        ) : (
-          part.value
-        ),
+    // 여백은 감싸는 칸에 — 글 칸에 여백이 있으면 접었을 때 다음 줄이 여백에 비쳐 보인다
+    <div className="px-3.5 py-2.5">
+      <p
+        className={cn(
+          "whitespace-pre-wrap break-words text-body-s leading-relaxed [overflow-wrap:anywhere]",
+          long && !expanded && "line-clamp-[12]",
+        )}
+      >
+        {splitLinks(item.text!).map((part, i) =>
+          part.type === "link" ? (
+            <a key={i} href={part.value} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">
+              {part.value}
+            </a>
+          ) : (
+            <Highlight key={i} text={part.value} query={query} />
+          ),
+        )}
+      </p>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+          className="mt-1 block text-caption font-semibold text-accent"
+        >
+          {expanded ? "접기" : "더 보기"}
+        </button>
       )}
-    </p>
+    </div>
   ) : showThumb ? (
     <button type="button" onClick={() => actions.preview(item)} aria-label={`${item.name} 크게 보기`} className="block">
       {/* 크기를 고정해 사진이 늦게 떠도 목록이 밀리지 않게 */}
@@ -58,25 +88,38 @@ export function Bubble({
         className="h-56 w-56 rounded-[inherit] object-cover sm:h-64 sm:w-64"
       />
     </button>
-  ) : preview === "image" || preview === "video" || preview === "audio" ? (
+  ) : showFrame ? (
+    <button type="button" onClick={() => actions.preview(item)} aria-label={`${item.name} 재생`} className="relative block">
+      <VideoFrame id={item.id} className="h-56 w-56 rounded-[inherit] sm:h-64 sm:w-64" onError={() => setThumbFailed(true)} />
+      <span className="absolute inset-0 m-auto flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white">
+        <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden />
+      </span>
+    </button>
+  ) : preview && preview !== "tab" ? (
     <button type="button" onClick={() => actions.preview(item)} className="block w-full text-left">
-      <FileRow item={item} playable={preview !== "image"} />
+      <FileRow item={item} playable={preview === "video" || preview === "audio"} query={query} />
     </button>
   ) : (
-    // 그 외 파일은 누르면 바로 내려받기 (PDF·텍스트는 새 탭에서 열림)
+    // 그 외 파일은 누르면 바로 내려받기 (PDF 는 새 탭에서 열림)
     <a
       href={downloadUrl(item.id, preview === "tab")}
       {...(preview === "tab" ? { target: "_blank", rel: "noopener" } : { download: item.name })}
       className="block"
     >
-      <FileRow item={item} />
+      <FileRow item={item} query={query} />
     </a>
   );
 
   return (
-    <div className={cn("group flex items-end gap-1.5", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}>
+    <div
+      onContextMenu={onContextMenu}
+      className={cn("group flex items-end gap-1.5", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}
+    >
       <div className={cn("flex min-w-0 max-w-[82%] flex-col sm:max-w-md", mine ? "items-end" : "items-start")}>
         <div
+          // 파일은 끌어서 바탕화면·파인더에 놓으면 원본이 받아진다 (사진도 썸네일이 아니라 원본)
+          draggable={!isNote}
+          onDragStart={isNote ? undefined : (e) => setDownloadDrag(e, item)}
           className={cn(
             "min-w-0 max-w-full overflow-hidden rounded-[1.125rem] border",
             mine ? "rounded-br-md border-transparent bg-bubble" : "rounded-bl-md border-line bg-surface",
@@ -87,7 +130,7 @@ export function Bubble({
         <p className="mt-1 flex items-center gap-1.5 px-1 font-mono text-micro text-text-4" suppressHydrationWarning>
           <DeviceIcon className="w-3 h-3" aria-label={item.device === "mobile" ? "폰에서" : "컴퓨터에서"} />
           {timeLabel(item.createdAt)}
-          {showThumb && <span>· {formatBytes(item.size)}</span>}
+          {(showThumb || showFrame) && <span>· {formatBytes(item.size)}</span>}
           {item.starred && <Star className="w-3 h-3 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           {folderName && (
             <span className="inline-flex min-w-0 items-center gap-1">
@@ -111,17 +154,21 @@ export function Bubble({
             <Copy className="w-4 h-4" aria-hidden />
           </button>
         ) : (
-          <a href={downloadUrl(item.id)} download={item.name} aria-label="내려받기" title="내려받기" className={iconButtonClass}>
-            <Download className="w-4 h-4" aria-hidden />
-          </a>
+          <>
+            {/* 폰에서는 사진 앱에 바로 저장 (내려받기는 '파일' 앱으로 간다) */}
+            {(item.kind === "image" || item.kind === "video") && <SaveToPhone items={[item]} />}
+            <a href={downloadUrl(item.id)} download={item.name} aria-label="내려받기" title="내려받기" className={iconButtonClass}>
+              <Download className="w-4 h-4" aria-hidden />
+            </a>
+          </>
         )}
-        <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} />
+        <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} showLocation {...menu} />
       </div>
     </div>
   );
 }
 
-function FileRow({ item, playable }: { item: FileItem; playable?: boolean }) {
+function FileRow({ item, playable, query }: { item: FileItem; playable?: boolean; query?: string }) {
   return (
     <span className="flex items-center gap-3 py-2.5 pl-2.5 pr-4">
       <span className="relative">
@@ -133,7 +180,9 @@ function FileRow({ item, playable }: { item: FileItem; playable?: boolean }) {
         )}
       </span>
       <span className="min-w-0">
-        <span className="line-clamp-2 break-all text-body-s font-medium leading-snug text-text">{item.name}</span>
+        <span className="line-clamp-2 break-all text-body-s font-medium leading-snug text-text">
+          <Highlight text={item.name} query={query} />
+        </span>
         <span className="mt-0.5 block font-mono text-micro text-text-3">{formatBytes(item.size)}</span>
       </span>
     </span>

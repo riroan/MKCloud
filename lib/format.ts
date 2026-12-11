@@ -15,6 +15,16 @@ export function formatBytes(bytes: number): string {
   return `${text} ${UNITS[unit]}`;
 }
 
+/** 남은 시간(초) → "5초" · "2분" · "1시간 3분" (올림) */
+export function formatEta(seconds: number): string {
+  const s = Math.ceil(seconds);
+  if (s < 60) return `${s}초`;
+  const m = Math.ceil(s / 60);
+  if (m < 60) return `${m}분`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h}시간 ${m % 60}분` : `${h}시간`;
+}
+
 /** "오늘 14:05" · "어제" · "3월 2일" · "2023. 3. 2." (Asia/Seoul 기준) */
 export function formatDate(iso: string, now = new Date()): string {
   const d = new Date(iso);
@@ -36,6 +46,18 @@ const SEOUL = "Asia/Seoul";
 /** 날짜 구분선용 키 ("2026-12-10", Asia/Seoul 기준) */
 export function dayKey(iso: string): string {
   return new Date(iso).toLocaleDateString("sv-SE", { timeZone: SEOUL });
+}
+
+/** 시간순 목록을 날짜(서울)별 묶음으로 — 순서는 그대로 */
+export function groupByDay<T extends { createdAt: string }>(items: T[]): { key: string; items: T[] }[] {
+  const days: { key: string; items: T[] }[] = [];
+  for (const item of items) {
+    const key = dayKey(item.createdAt);
+    const last = days[days.length - 1];
+    if (last?.key === key) last.items.push(item);
+    else days.push({ key, items: [item] });
+  }
+  return days;
 }
 
 /** 날짜 구분선 문구: "오늘" · "어제" · "12월 3일 목요일" · "2023년 3월 2일" */

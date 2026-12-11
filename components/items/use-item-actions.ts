@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem } from "@/lib/files";
-import { api } from "./api";
-import { copyText } from "./clipboard";
+import { api, imageSrc } from "./api";
+import { copyImage, copyText } from "./clipboard";
 
 export type ItemActions = {
   copy: (item: FileItem) => void;
+  /** 사진을 클립보드에 (다른 앱에 바로 붙여넣게) */
+  copyImage: (item: FileItem) => void;
   preview: (item: FileItem) => void;
   rename: (item: FileItem) => void;
   move: (items: FileItem[]) => void;
@@ -17,6 +19,8 @@ export type ItemActions = {
   /** 메모 고치기 열기 */
   edit: (item: FileItem) => void;
   star: (item: FileItem) => void;
+  /** 정보(종류·크기·날짜·위치·공유) 보기 */
+  info: (item: FileItem) => void;
   trash: (items: FileItem[]) => void;
 };
 
@@ -33,6 +37,7 @@ export function useItemActions(refresh: () => void) {
   const [moving, setMoving] = useState<FileItem[] | null>(null);
   const [sharing, setSharing] = useState<FileItem | null>(null);
   const [editing, setEditing] = useState<FileItem | null>(null);
+  const [inspecting, setInspecting] = useState<FileItem | null>(null);
 
   const failed = () => toast("하지 못했어 — 연결을 확인해줘", "error");
   const patch = (id: number, body: object) => api<Patched>(`/api/files/${id}`, "PATCH", body);
@@ -51,6 +56,10 @@ export function useItemActions(refresh: () => void) {
       const ok = await copyText(item.text ?? "");
       toast(ok ? "복사했어" : "복사하지 못했어", ok ? "ok" : "error");
     },
+    copyImage: async (item) => {
+      const ok = await copyImage(imageSrc(item));
+      toast(ok ? "사진을 복사했어" : "사진을 복사하지 못했어", ok ? "ok" : "error");
+    },
     preview: setPreviewing,
     rename: setRenaming,
     move: setMoving,
@@ -64,6 +73,7 @@ export function useItemActions(refresh: () => void) {
     },
     shareSettings: setSharing,
     edit: setEditing,
+    info: setInspecting,
     star: async (item) => {
       try {
         await patch(item.id, { starred: !item.starred });
@@ -129,8 +139,22 @@ export function useItemActions(refresh: () => void) {
   const moveTo = async (items: FileItem[], folderId: number | null, folderName: string) => {
     try {
       await api("/api/files/bulk", "POST", { action: "move", ids: items.map((i) => i.id), folderId });
-      toast(folderId === null ? "폴더에서 꺼냈어" : `"${folderName}" 폴더로 옮겼어`);
       refresh();
+      toast(folderId === null ? "폴더에서 꺼냈어" : `"${folderName}" 폴더로 옮겼어`, "ok", {
+        label: "되돌리기",
+        // 원래 있던 폴더별로 나눠 되돌린다
+        onClick: async () => {
+          try {
+            for (const from of new Set(items.map((i) => i.folderId))) {
+              const ids = items.filter((i) => i.folderId === from).map((i) => i.id);
+              await api("/api/files/bulk", "POST", { action: "move", ids, folderId: from });
+            }
+            refresh();
+          } catch {
+            failed();
+          }
+        },
+      });
     } catch {
       failed();
     }
@@ -147,6 +171,8 @@ export function useItemActions(refresh: () => void) {
     editing,
     closeShare: () => setSharing(null),
     closeEdit: () => setEditing(null),
+    inspecting,
+    closeInfo: () => setInspecting(null),
     previewing,
     renaming,
     moving,

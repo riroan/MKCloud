@@ -11,11 +11,14 @@ export function Composer({
   onSendText,
   onFiles,
   inputRef,
+  onEditLast,
 }: {
   device: string;
   onSendText: (text: string) => Promise<boolean>;
   onFiles: (files: File[]) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  /** 빈 칸에서 ↑ — 방금 보낸 메모 고치기 (슬랙처럼) */
+  onEditLast: () => void;
 }) {
   const [text, setText] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -88,6 +91,9 @@ export function Composer({
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && device !== "mobile") {
                 e.preventDefault();
                 void send();
+              } else if (e.key === "ArrowUp" && text === "" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                onEditLast();
               }
             }}
             className="composer-input max-h-40 min-w-0 flex-1 resize-none bg-transparent px-4 py-2.5 text-body-s leading-snug text-text placeholder:text-text-4 outline-none"

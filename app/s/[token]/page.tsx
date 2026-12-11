@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { Download, Lock } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { KindIcon } from "@/components/kind-icon";
+import { isHeic, previewKind } from "@/lib/file-kind";
 import { findShared } from "@/lib/files";
 import { formatBytes, formatDate } from "@/lib/format";
 
@@ -29,10 +30,14 @@ export default async function SharedPage({
   const file = await findShared(token);
   if (!file) notFound();
   const locked = file.sharePassword !== null;
+  // 사진·영상·음악은 받기 전에 바로 볼 수 있게 (비밀번호가 걸려 있으면 보여주지 않는다)
+  const preview = !locked && file.text === null && !isHeic(file.name) ? previewKind(file.name) : null;
+  const media = preview === "image" || preview === "video" || preview === "audio" ? preview : null;
+  const src = `/s/${token}/download?inline=1`;
 
   return (
     <main className="flex-1 flex flex-col items-center justify-center px-6 py-12">
-      <div className="w-full max-w-sm rounded-xl border border-line bg-surface p-6">
+      <div className={`w-full rounded-xl border border-line bg-surface p-6 ${media === "image" || media === "video" ? "max-w-lg" : "max-w-sm"}`}>
         <KindIcon kind={file.kind} className="w-12 h-12" />
         <h1 className="mt-4 text-title font-semibold break-all">{file.name}</h1>
         <p className="mt-1 font-mono text-caption text-text-3">
@@ -41,6 +46,12 @@ export default async function SharedPage({
         {file.shareExpiresAt && (
           <p className="mt-1 text-caption text-text-3">{formatDate(file.shareExpiresAt.toISOString())}까지 받을 수 있어</p>
         )}
+        {media === "image" && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={src} alt={file.name} className="mt-4 max-h-[60vh] w-full rounded-md bg-elevated object-contain" />
+        )}
+        {media === "video" && <video src={src} controls playsInline preload="metadata" className="mt-4 max-h-[60vh] w-full rounded-md bg-black" />}
+        {media === "audio" && <audio src={src} controls preload="metadata" className="mt-4 w-full" />}
         {/* 비밀번호가 걸려 있으면 내용도 미리 보여주지 않는다 */}
         {file.text !== null && !locked && (
           <p className="mt-4 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-elevated p-3 text-body-s text-text-2">

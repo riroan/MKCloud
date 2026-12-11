@@ -120,6 +120,11 @@ export async function findShared(token: string) {
 // 휴지통에 들어간 지 이만큼 지난 항목은 자동으로 완전 삭제
 export const TRASH_KEEP_DAYS = 30;
 
+/** 휴지통 항목이 완전히 지워지기까지 남은 날 */
+export function trashDaysLeft(deletedAt: Date, now = new Date()): number {
+  return Math.max(0, Math.ceil((deletedAt.getTime() + TRASH_KEEP_DAYS * 86_400_000 - now.getTime()) / 86_400_000));
+}
+
 export function deviceOf(value: unknown): "mobile" | "desktop" {
   return value === "mobile" ? "mobile" : "desktop";
 }

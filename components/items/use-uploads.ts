@@ -12,6 +12,8 @@ export type Upload = {
   progress: number;
   status: "queued" | "uploading" | "waiting" | "error";
   error?: string;
+  /** 다 올리기까지 남은 시간(초) 추정 — 아직 모르면 없음 */
+  eta?: number;
 };
 
 export type UploadDone = { item: FileItem; duplicate: boolean };
@@ -74,8 +76,25 @@ class UploadQueue {
     this.set(this.uploads.map((u) => (u.key === key ? { ...u, ...data } : u)));
   }
 
+  // 남은 시간 추정: 1초마다 진행 속도를 재서 부드럽게 섞는다 (순간 속도는 들쭉날쭉해서)
+  private rates = new Map<number, { at: number; progress: number; rate: number }>();
+  private progress(key: number, progress: number) {
+    const now = performance.now();
+    const last = this.rates.get(key);
+    if (!last || progress < last.progress) {
+      this.rates.set(key, { at: now, progress, rate: 0 });
+      return this.patch(key, { progress });
+    }
+    if (now - last.at < 1000) return this.patch(key, { progress });
+    const measured = (progress - last.progress) / ((now - last.at) / 1000);
+    const rate = last.rate ? last.rate * 0.7 + measured * 0.3 : measured;
+    this.rates.set(key, { at: now, progress, rate });
+    this.patch(key, { progress, eta: rate > 0 ? (1 - progress) / rate : undefined });
+  }
+
   private drop(key: number) {
     this.jobs.delete(key);
+    this.rates.delete(key);
     this.set(this.uploads.filter((u) => u.key !== key));
   }
 
@@ -138,7 +157,8 @@ class UploadQueue {
           if (abort.signal.aborted) return; // 취소됨 — cancel() 이 정리했다
           if (e instanceof Fatal || job.attempts >= RETRY_DELAYS.length) throw e;
           // 연결 문제 — 잠깐 기다렸다가 받은 데서 이어 올린다 (연결이 돌아오면 바로)
-          this.patch(key, { status: "waiting" });
+          this.rates.delete(key); // 끊긴 동안은 속도에 넣지 않는다
+          this.patch(key, { status: "waiting", eta: undefined });
           await waitForRetry(RETRY_DELAYS[job.attempts++], abort.signal);
           if (abort.signal.aborted) return;
           this.patch(key, { status: "uploading" });
@@ -146,7 +166,7 @@ class UploadQueue {
       }
     } catch (e) {
       this.active.delete(key);
-      this.patch(key, { status: "error", error: e instanceof Fatal ? e.message : "연결이 끊겼어" });
+      this.patch(key, { status: "error", eta: undefined, error: e instanceof Fatal ? e.message : "연결이 끊겼어" });
     }
     this.pump();
   }
@@ -181,7 +201,7 @@ class UploadQueue {
     const params = new URLSearchParams({ name: job.file.name, type: job.file.type, device: this.device });
     if (job.folderId !== null) params.set("folderId", String(job.folderId));
     const res = await this.send("POST", `/api/files/upload?${params}`, job.file, signal, (loaded) =>
-      this.patch(key, { progress: job.file.size ? loaded / job.file.size : 1 }),
+      this.progress(key, job.file.size ? loaded / job.file.size : 1),
     );
     if (res.status !== 201 || !res.body?.item) this.fail(res.status, res.body);
     return res.body as unknown as UploadDone;
@@ -219,7 +239,7 @@ class UploadQueue {
       const chunk = file.slice(offset, offset + chunkSize);
       const base = offset;
       const res = await this.send("PATCH", `/api/uploads/${job.uploadId}?offset=${offset}`, chunk, signal, (loaded) =>
-        this.patch(key, { progress: (base + loaded) / file.size }),
+        this.progress(key, (base + loaded) / file.size),
       );
       if (res.status === 201 && res.body?.item) return res.body as unknown as UploadDone;
       if (res.status === 409 && typeof res.body?.offset === "number") {
@@ -229,7 +249,7 @@ class UploadQueue {
       if (res.status !== 200 || typeof res.body?.offset !== "number") this.fail(res.status, res.body);
       job.attempts = 0; // 진행이 있었으니 재시도 횟수 초기화
       offset = res.body.offset as number;
-      this.patch(key, { progress: offset / file.size });
+      this.progress(key, offset / file.size);
     }
   }
 }

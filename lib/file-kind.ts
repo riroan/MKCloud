@@ -2,6 +2,17 @@
 
 export type FileKind = "image" | "video" | "audio" | "doc" | "archive" | "code" | "other" | "note";
 
+export const KIND_LABELS: Record<string, string> = {
+  note: "메모",
+  image: "사진",
+  video: "영상",
+  audio: "음악",
+  doc: "문서",
+  archive: "압축",
+  code: "코드",
+  other: "기타",
+};
+
 const EXT: Record<string, FileKind> = {};
 const add = (kind: FileKind, exts: string) => exts.split(" ").forEach((e) => (EXT[e] = kind));
 add("image", "png jpg jpeg gif webp avif bmp svg heic heif ico tiff");
@@ -54,16 +65,23 @@ export function isHeic(name: string): boolean {
   return ext === "heic" || ext === "heif";
 }
 
-export type PreviewKind = "image" | "video" | "audio" | "tab";
+export type PreviewKind = "image" | "video" | "audio" | "text" | "tab";
 
-/** 미리보기 방식: 이미지·영상·음악은 앱 안에서, PDF·텍스트는 새 탭, 나머지는 null(다운로드만) */
+/** 미리보기 방식: 이미지·영상·음악·글·코드는 앱 안에서, PDF 는 새 탭, 나머지는 null(다운로드만).
+ *  글·코드는 앱이 내용을 받아 글자로만 그리므로 HTML·SVG 도 실행되지 않는다. */
 export function previewKind(name: string): PreviewKind | null {
   // 아이폰 원본 사진 — 서버가 풀어준 이미지(/thumb?size=lg)로 본다
   if (isHeic(name)) return "image";
   const type = inlineType(name);
-  if (!type) return null;
-  if (type.startsWith("image/")) return "image";
-  if (type.startsWith("video/")) return "video";
-  if (type.startsWith("audio/")) return "audio";
-  return "tab";
+  if (type?.startsWith("image/")) return "image";
+  if (type?.startsWith("video/")) return "video";
+  if (type?.startsWith("audio/")) return "audio";
+  if (type?.startsWith("text/") || fileKind(name) === "code") return "text";
+  return type ? "tab" : null;
+}
+
+/** 눌렀을 때 앱 안의 미리보기 창으로 여는지 (PDF 는 새 탭, 그 외는 내려받기) */
+export function opensInApp(name: string): boolean {
+  const kind = previewKind(name);
+  return kind !== null && kind !== "tab";
 }

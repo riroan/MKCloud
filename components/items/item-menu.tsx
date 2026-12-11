@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { ExternalLink, FolderInput, Link2, MoreHorizontal, Pencil, Settings2, Star, StarOff, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { Copy, ExternalLink, FolderInput, FolderOpen, Info, Link2, MoreHorizontal, Pencil, Settings2, Star, StarOff, Trash2 } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
-import { previewKind } from "@/lib/file-kind";
+import { inlineType, previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { cn } from "@/lib/utils";
 import { downloadUrl } from "./api";
@@ -19,31 +21,54 @@ export function ItemMenu({
   actions,
   align = "end",
   className,
+  open,
+  onOpenChange,
+  showLocation,
 }: {
   item: FileItem;
   actions: ItemActions;
   align?: "start" | "end";
   className?: string;
+  /** 오른쪽 클릭으로 열 때처럼 밖에서 열고 닫을 때 */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** "폴더에서 보기" — 채팅·검색 결과처럼 담긴 폴더 밖에서 볼 때 */
+  showLocation?: boolean;
 }) {
   const isNote = item.text !== null;
   return (
-    <Menu.Root>
+    <Menu.Root open={open} onOpenChange={onOpenChange}>
       <Menu.Trigger aria-label="더 보기" title="더 보기" className={cn(iconButtonClass, className)}>
         <MoreHorizontal className="w-4 h-4" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content align={align} sideOffset={4} className={menuContentClass}>
-          {!isNote && previewKind(item.name) === "tab" && (
+          {/* PDF, 그리고 브라우저가 바로 보여주는 글(txt·md·csv·json) */}
+          {!isNote && (previewKind(item.name) === "tab" || (previewKind(item.name) === "text" && inlineType(item.name))) && (
             <Menu.Item asChild className={menuItemClass}>
               <a href={downloadUrl(item.id, true)} target="_blank" rel="noopener">
                 <ExternalLink className="w-4 h-4" aria-hidden />새 탭에서 열기
               </a>
             </Menu.Item>
           )}
+          {item.kind === "image" && (
+            <Menu.Item className={menuItemClass} onSelect={() => actions.copyImage(item)}>
+              <Copy className="w-4 h-4" aria-hidden />
+              이미지 복사
+            </Menu.Item>
+          )}
           <Menu.Item className={menuItemClass} onSelect={() => actions.star(item)}>
             {item.starred ? <StarOff className="w-4 h-4" aria-hidden /> : <Star className="w-4 h-4" aria-hidden />}
             {item.starred ? "즐겨찾기 해제" : "즐겨찾기"}
           </Menu.Item>
+          {showLocation && (
+            <Menu.Item asChild className={menuItemClass}>
+              <Link href={item.folderId === null ? "/files" : `/files?folder=${item.folderId}`}>
+                <FolderOpen className="w-4 h-4" aria-hidden />
+                폴더에서 보기
+              </Link>
+            </Menu.Item>
+          )}
           <Menu.Item className={menuItemClass} onSelect={() => actions.move([item])}>
             <FolderInput className="w-4 h-4" aria-hidden />
             폴더로 옮기기
@@ -67,6 +92,10 @@ export function ItemMenu({
             <Settings2 className="w-4 h-4" aria-hidden />
             공유 설정
           </Menu.Item>
+          <Menu.Item className={menuItemClass} onSelect={() => actions.info(item)}>
+            <Info className="w-4 h-4" aria-hidden />
+            정보
+          </Menu.Item>
           <Menu.Separator className="my-1 h-px bg-line" />
           <Menu.Item className={cn(menuItemClass, "text-danger data-[highlighted]:text-danger")} onSelect={() => actions.trash([item])}>
             <Trash2 className="w-4 h-4" aria-hidden />
@@ -76,4 +105,18 @@ export function ItemMenu({
       </Menu.Portal>
     </Menu.Root>
   );
+}
+
+/** 항목을 오른쪽 클릭(길게 누르기 아님)하면 ⋯ 메뉴를 연다 — 파인더·드라이브처럼 */
+export function useContextMenu() {
+  const [open, setOpen] = useState(false);
+  return {
+    menu: { open, onOpenChange: setOpen },
+    onContextMenu: (e: React.MouseEvent) => {
+      // 링크·글 선택 등 브라우저 메뉴가 필요한 곳은 그대로
+      if ((e.target as HTMLElement).closest("a[href^='http'], input, textarea") || window.getSelection()?.toString()) return;
+      e.preventDefault();
+      setOpen(true);
+    },
+  };
 }

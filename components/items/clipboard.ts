@@ -19,6 +19,27 @@ function legacyCopy(text: string): boolean {
   return ok;
 }
 
+/** 사진을 클립보드에 — 브라우저가 받아 주는 그림 형식은 PNG 뿐이라 PNG 로 바꿔 넣는다 */
+export async function copyImage(url: string): Promise<boolean> {
+  try {
+    // 사파리는 클릭 직후에 write 를 불러야 해서, 내용은 Promise 로 넘긴다
+    const png = fetch(url)
+      .then((r) => r.blob())
+      .then(createImageBitmap)
+      .then((bitmap) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+        return new Promise<Blob>((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("toBlob"))), "image/png"));
+      });
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function copyText(text: string | Promise<string>): Promise<boolean> {
   try {
     if (typeof text === "string") {

@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { Upload as UploadIcon } from "lucide-react";
+import { Upload as UploadIcon, WifiOff } from "lucide-react";
 import { goLogin } from "@/lib/go-login";
 
 // 서버 푸시가 막힌 환경(응답을 모아 두는 프록시 등)에 대비한 느린 확인 주기
@@ -89,7 +89,8 @@ async function readDropped(data: DataTransfer): Promise<DroppedFile[]> {
 }
 
 /** 화면 어디에든 파일·폴더를 끌어다 놓으면 onFiles 로. 끄는 중인지(dragging)를 돌려준다. */
-export function useFileDrop(onFiles: (files: DroppedFile[]) => void): boolean {
+/** 컴퓨터의 파일을 창에 끌어 넣기. onFiles 의 target 은 놓은 자리의 요소 (폴더 위에 놓았는지 알 수 있게) */
+export function useFileDrop(onFiles: (files: DroppedFile[], target: EventTarget | null) => void): boolean {
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
     let depth = 0;
@@ -114,7 +115,7 @@ export function useFileDrop(onFiles: (files: DroppedFile[]) => void): boolean {
       depth = 0;
       setDragging(false);
       // dataTransfer 는 이벤트가 끝나면 비워지므로 항목 읽기를 바로 시작한다
-      if (e.dataTransfer) void readDropped(e.dataTransfer).then(onFiles);
+      if (e.dataTransfer) void readDropped(e.dataTransfer).then((files) => onFiles(files, e.target));
     };
     window.addEventListener("dragenter", onEnter);
     window.addEventListener("dragover", onOver);
@@ -128,6 +129,30 @@ export function useFileDrop(onFiles: (files: DroppedFile[]) => void): boolean {
     };
   }, [onFiles]);
   return dragging;
+}
+
+const subscribeOnline = (onChange: () => void) => {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+};
+
+/** 인터넷이 끊기면 화면 아래에 알린다 — 다시 붙으면 저절로 사라지고 올리던 건 이어서 */
+export function OfflineBanner() {
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+  if (online) return null;
+  return (
+    <div
+      role="status"
+      className="pointer-events-none fixed inset-x-0 bottom-24 z-40 mx-auto flex w-fit items-center gap-2 rounded-full bg-text px-4 py-2 text-caption font-semibold text-app shadow-float"
+    >
+      <WifiOff className="w-4 h-4" aria-hidden />
+      오프라인 — 다시 연결되면 이어서 할게
+    </div>
+  );
 }
 
 export function DropOverlay({ label }: { label: string }) {

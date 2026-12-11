@@ -2,7 +2,7 @@ import { AppHeader } from "@/components/app-header";
 import { TrashList } from "./trash-list";
 import { requireUserIdOrLogin } from "@/lib/auth-server";
 import { prisma } from "@/lib/db";
-import { FILE_SELECT, toFileItem } from "@/lib/files";
+import { FILE_SELECT, toFileItem, trashDaysLeft } from "@/lib/files";
 import { purgeExpiredTrash } from "@/lib/purge";
 
 export const metadata = { title: "휴지통 · MKCloud" };
@@ -19,7 +19,10 @@ export default async function TrashPage() {
   return (
     <>
       <AppHeader title="휴지통" />
-      <TrashList items={rows.map(toFileItem)} />
+      <TrashList
+        items={rows.map(toFileItem)}
+        daysLeft={Object.fromEntries(rows.map((r) => [r.id, trashDaysLeft(r.deletedAt!)]))}
+      />
     </>
   );
 }
