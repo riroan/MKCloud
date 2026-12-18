@@ -1,5 +1,5 @@
 // 인증 프록시 (Next.js 16: middleware → proxy).
-// - /login, 공유 페이지(/s/…), 정적 자산은 통과
+// - /login(·/login/gate: Google 입구 자동 로그인), 공유 페이지(/s/…), 정적 자산은 통과
 // - 그 외는 세션 쿠키 검증. 없거나 무효면 페이지는 /login 으로, API 는 401 JSON.
 // 여기서는 서명만 확인하고, 세션 버전(DB) 확인과 사용자 식별은 각 서버 코드가 다시 한다 (lib/auth-server.ts).
 import { NextResponse, type NextRequest } from "next/server";
@@ -15,7 +15,7 @@ import {
 export async function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
 
-  if (pathname === "/login") return NextResponse.next();
+  if (pathname === "/login" || pathname === "/login/gate") return NextResponse.next();
 
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
   const session = token ? await verifySession(token) : null;

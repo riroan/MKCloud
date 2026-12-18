@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { signSession, verifyPassword, getDummyPasswordHash } from "@/lib/auth";
 import { rateLimitHit, rateLimitReset, rateLimitStatus } from "@/lib/rate-limit";
 import { setSessionCookie } from "@/lib/session-cookie";
+import { isSafeInternalPath } from "@/lib/gate";
 import { clientIp, LOGIN_FAIL_LIMIT, LOGIN_WINDOW_MS, loginRateKey } from "@/lib/client-ip";
 
 export type LoginState = { error: string | null };
@@ -45,17 +46,4 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
 
   await setSessionCookie(await signSession({ sub: String(user.id), email: user.email, ver: user.sessionVersion }));
   redirect(isSafeInternalPath(next) ? next! : "/");
-}
-
-// open-redirect 방지: 내부 경로만. 브라우저는 "/\evil.com" 의 백슬래시를 슬래시로 바꿔
-// "//evil.com" 으로 해석하므로 백슬래시·제어문자도 거부하고, 실제 파싱 결과의 origin 을 확인.
-function isSafeInternalPath(p: string | undefined): boolean {
-  if (!p || !p.startsWith("/") || p.startsWith("//") || p.includes("\\")) return false;
-  if (/[\u0000-\u001f\u007f]/.test(p)) return false;
-  try {
-    const base = "http://mkcloud.internal";
-    return new URL(p, base).origin === base;
-  } catch {
-    return false;
-  }
 }
