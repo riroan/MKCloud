@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { redirectTo } from "@/lib/redirect";
 import { verifyPassword } from "@/lib/auth";
 import { clientIp } from "@/lib/client-ip";
 import { fileResponse, findShared } from "@/lib/files";
@@ -17,7 +17,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const { token } = await ctx.params;
   const file = await findShared(token);
   if (!file) return notFound();
-  if (file.sharePassword) return NextResponse.redirect(new URL(`/s/${token}`, req.url), 303);
+  if (file.sharePassword) return redirectTo(`/s/${token}`, 303);
   return fileResponse(req, file, new URL(req.url).searchParams.get("inline") === "1");
 }
 
@@ -30,7 +30,7 @@ export async function POST(req: Request, ctx: Ctx) {
   if (!file.sharePassword) return fileResponse(req, file, false);
 
   const key = `share:${await clientIp()}`;
-  const back = (error: string) => NextResponse.redirect(new URL(`/s/${token}?error=${error}`, req.url), 303);
+  const back = (error: string) => redirectTo(`/s/${token}?error=${error}`, 303);
   if (rateLimitStatus(key, 10).limited) return back("limit");
 
   const form = await req.formData().catch(() => null);
