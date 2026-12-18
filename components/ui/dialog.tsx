@@ -35,7 +35,8 @@ export function Dialog({
           tabIndex={-1}
           className={cn(
             "dialog-content fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2",
-            "rounded-xl bg-overlay border border-line-2 p-5 shadow-float focus:outline-none",
+            // 글자를 크게 쓰면 내용이 화면보다 길어질 수 있다 — 화면 안에 두고 안에서 스크롤
+            "max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl bg-overlay border border-line-2 p-5 shadow-float focus:outline-none",
             className,
           )}
         >

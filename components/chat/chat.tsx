@@ -248,7 +248,7 @@ export function Chat({
         className="sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
         style={{ top: "var(--header-h)" }}
       >
-        <div className="mx-auto flex h-11 w-full max-w-3xl items-center gap-1.5 px-3">
+        <div className="mx-auto flex min-h-11 w-full max-w-3xl items-center gap-1.5 px-3 py-1">
           {searchOpen ? (
             <div className="flex flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5 focus-within:border-accent">
               <Search className="w-4 h-4 shrink-0 text-text-3" aria-hidden />
@@ -265,7 +265,7 @@ export function Chat({
                   if (search) onSearch("");
                   inputRef.current?.focus();
                 }}
-                className="composer-input h-8 min-w-0 flex-1 bg-transparent text-body-s outline-none placeholder:text-text-4"
+                className="composer-input min-h-8 min-w-0 flex-1 bg-transparent text-body-s outline-none placeholder:text-text-4"
               />
               <button
                 type="button"

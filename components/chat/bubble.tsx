@@ -127,13 +127,13 @@ export function Bubble({
         >
           {body}
         </div>
-        <p className="mt-1 flex items-center gap-1.5 px-1 font-mono text-micro text-text-4" suppressHydrationWarning>
+        <p className="mt-1 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 font-mono text-micro text-text-4" suppressHydrationWarning>
           <DeviceIcon className="w-3 h-3" aria-label={item.device === "mobile" ? "폰에서" : "컴퓨터에서"} />
           {timeLabel(item.createdAt)}
           {(showThumb || showFrame) && <span>· {formatBytes(item.size)}</span>}
           {item.starred && <Star className="w-3 h-3 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           {folderName && (
-            <span className="inline-flex min-w-0 items-center gap-1">
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1">
               <Folder className="w-3 h-3 shrink-0" aria-hidden />
               <span className="truncate">{folderName}</span>
             </span>

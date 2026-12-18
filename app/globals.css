@@ -103,9 +103,9 @@
 html {
   background: var(--color-app);
   color-scheme: dark light;
-  /* 폰에서 글자 크기를 키워도 글자만 제멋대로 부풀지 않게 */
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
+  /* text-size-adjust 는 일부러 고정하지 않는다 — 100% 로 못박으면 아이폰의 "더 큰 텍스트" 설정이
+     이 앱에서만 먹지 않는다. 대신 글자가 커져도 깨지지 않게 글자가 든 상자는 고정 높이(h-*)가 아니라
+     최소 높이(min-h-*)로 잡는다. */
 }
 
 /* 어떤 요소가 화면보다 넓어져도 페이지가 좌우로 밀리지 않게 한다.

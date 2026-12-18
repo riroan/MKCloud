@@ -108,18 +108,19 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
       )}
 
       <form
-        className="flex gap-2"
+        // 폰에서는 이름 칸이 한 줄을 다 쓰고 권한·버튼이 아랫줄로 — 글자가 커도 칸이 찌그러지지 않게
+        className="flex flex-wrap gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           void create();
         }}
       >
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="이름 (예: 아이폰 단축어)" aria-label="토큰 이름" maxLength={100} />
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="이름 (예: 아이폰 단축어)" aria-label="토큰 이름" maxLength={100} className="sm:w-auto sm:flex-1" />
         <select
           value={scope}
           onChange={(e) => setScope(e.target.value)}
           aria-label="권한"
-          className="h-11 shrink-0 rounded-md border border-line bg-app px-2 text-body-s focus:border-accent"
+          className="min-h-11 shrink-0 rounded-md border border-line bg-app px-2 py-2 text-body-s focus:border-accent"
         >
           {Object.entries(SCOPE_LABELS).map(([value, label]) => (
             <option key={value} value={value}>
@@ -127,7 +128,7 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
             </option>
           ))}
         </select>
-        <Button type="submit" variant="tonal" className="h-11" disabled={busy}>
+        <Button type="submit" variant="tonal" className="min-h-11 shrink-0" disabled={busy}>
           토큰 만들기
         </Button>
       </form>

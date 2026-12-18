@@ -370,7 +370,7 @@ export function Browser({
       >
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-2 px-3 py-2">
           <div className="flex items-center gap-2">
-            <div className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5 focus-within:border-accent">
+            <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5 focus-within:border-accent">
               <Search className="w-4 h-4 shrink-0 text-text-3" aria-hidden />
               <input
                 ref={searchInput}
@@ -392,7 +392,7 @@ export function Browser({
               aria-label="새 폴더"
               title="새 폴더"
               onClick={() => setFolderDialog({ mode: "create" })}
-              className="pressable flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line bg-elevated px-2.5 text-caption font-medium hover:border-line-2"
+              className="pressable flex min-h-9 shrink-0 items-center gap-1.5 rounded-md py-1 border border-line bg-elevated px-2.5 text-caption font-medium hover:border-line-2"
             >
               <FolderPlus className="w-4 h-4" aria-hidden />
               <span className="hidden sm:inline">새 폴더</span>
@@ -414,7 +414,7 @@ export function Browser({
               aria-label="폴더 올리기"
               title="폴더 올리기"
               onClick={() => folderInput.current?.click()}
-              className="pressable flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line bg-elevated px-2.5 text-caption font-medium hover:border-line-2"
+              className="pressable flex min-h-9 shrink-0 items-center gap-1.5 rounded-md py-1 border border-line bg-elevated px-2.5 text-caption font-medium hover:border-line-2"
             >
               <FolderUp className="w-4 h-4" aria-hidden />
               <span className="hidden lg:inline">폴더 올리기</span>
@@ -434,7 +434,7 @@ export function Browser({
               aria-label="파일 추가"
               title="파일 추가"
               onClick={() => fileInput.current?.click()}
-              className="pressable flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-accent px-2.5 text-caption font-semibold text-accent-ink hover:brightness-110"
+              className="pressable flex min-h-9 shrink-0 items-center gap-1.5 rounded-md py-1 bg-accent px-2.5 text-caption font-semibold text-accent-ink hover:brightness-110"
             >
               <Plus className="w-4 h-4" aria-hidden />
               <span className="hidden sm:inline">파일 추가</span>
@@ -505,7 +505,7 @@ export function Browser({
             <Menu.Root>
               <Menu.Trigger
                 aria-label={`정렬: ${SORT_LABELS[sort]}`}
-                className="pressable flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-caption font-medium text-text-2 hover:bg-elevated hover:text-text data-[state=open]:bg-elevated data-[state=open]:text-text"
+                className="pressable flex min-h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-caption font-medium text-text-2 hover:bg-elevated hover:text-text data-[state=open]:bg-elevated data-[state=open]:text-text"
               >
                 <ArrowDownUp className="w-3.5 h-3.5" aria-hidden />
                 {SORT_LABELS[sort]}
@@ -713,7 +713,7 @@ export function Browser({
             download
             aria-label="받기"
             title="받기"
-            className="pressable tap-target inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-caption font-semibold text-text-2 hover:bg-elevated hover:text-text"
+            className="pressable tap-target inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-caption font-semibold text-text-2 hover:bg-elevated hover:text-text"
           >
             <Download className="w-4 h-4" aria-hidden />
             <span className="hidden sm:inline">받기</span>

@@ -163,7 +163,7 @@ export function PreviewDialog({
                   download={item.name}
                   aria-label="내려받기"
                   title="내려받기"
-                  className="pressable inline-flex h-9 items-center gap-1.5 rounded-md bg-white px-3 text-caption font-semibold text-black"
+                  className="pressable inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-white px-3 py-1 text-caption font-semibold text-black"
                 >
                   <Download className="w-4 h-4" aria-hidden />
                   <span className="hidden sm:inline">내려받기</span>
@@ -532,7 +532,7 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
       </p>
       {link && (
         <div className="flex items-center gap-1.5">
-          <Input readOnly value={link} aria-label="공유 링크" onFocus={(e) => e.target.select()} className="h-9 min-w-0 font-mono text-caption" />
+          <Input readOnly value={link} aria-label="공유 링크" onFocus={(e) => e.target.select()} className="min-h-9 min-w-0 py-1 font-mono text-caption" />
           <Button
             type="button"
             variant="ghost"

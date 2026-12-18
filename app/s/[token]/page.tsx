@@ -15,7 +15,7 @@ const ERRORS: Record<string, string> = {
 };
 
 const buttonClass =
-  "pressable mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-md bg-accent font-semibold text-accent-ink hover:brightness-110";
+  "pressable mt-6 flex min-h-12 w-full items-center py-2 justify-center gap-2 rounded-md bg-accent font-semibold text-accent-ink hover:brightness-110";
 
 // 공유 링크 페이지 (로그인 없이 열림). 토큰을 아는 사람만 이 파일 하나를 받을 수 있다.
 export default async function SharedPage({
@@ -70,7 +70,7 @@ export default async function SharedPage({
               type="password"
               required
               autoComplete="off"
-              className="h-11 w-full rounded-md border border-line bg-app px-3 text-body-s focus:border-accent"
+              className="min-h-11 w-full rounded-md border border-line bg-app px-3 py-2 text-body-s focus:border-accent"
             />
             {error && ERRORS[error] && (
               <p role="alert" className="mt-2 text-body-s text-danger">

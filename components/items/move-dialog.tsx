@@ -121,7 +121,7 @@ function MoveForm({
           }}
         >
           <Input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="폴더 이름" aria-label="새 폴더 이름" maxLength={255} />
-          <Button type="submit" variant="tonal" className="h-11">
+          <Button type="submit" variant="tonal" className="min-h-11 shrink-0">
             만들기
           </Button>
         </form>
