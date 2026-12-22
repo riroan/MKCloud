@@ -1,4 +1,5 @@
 import { OfflineBanner } from "@/components/items/live";
+import { ServiceWorker } from "@/components/service-worker";
 import { ToastProvider } from "@/components/ui/toast";
 import { requireUserIdOrLogin } from "@/lib/auth-server";
 
@@ -9,6 +10,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <ToastProvider>
       {children}
       <OfflineBanner />
+      <ServiceWorker />
     </ToastProvider>
   );
 }

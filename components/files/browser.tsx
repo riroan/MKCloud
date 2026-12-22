@@ -559,7 +559,7 @@ export function Browser({
                 go({ starred: !starred });
               }}
               aria-label="즐겨찾기만 보기"
-              aria-pressed={active.starred}
+              aria-current={active.starred || undefined}
               title="즐겨찾기만 보기"
               className={cn(iconButtonClass, "shrink-0", active.starred && "bg-kind-doc/15 text-kind-doc hover:text-kind-doc")}
             >
@@ -575,7 +575,7 @@ export function Browser({
                 go({ shared: !shared });
               }}
               aria-label="공유 중인 것만 보기"
-              aria-pressed={active.shared}
+              aria-current={active.shared || undefined}
               title="공유 중인 것만 보기"
               className={cn(iconButtonClass, "shrink-0", active.shared && "bg-accent/15 text-accent hover:text-accent")}
             >

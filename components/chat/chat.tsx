@@ -340,7 +340,7 @@ export function Chat({
       </div>
 
       {/* 타임라인 */}
-      <div
+      <main
         aria-busy={switching}
         className={cn(
           "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-end gap-2.5 px-3 py-4 [overflow-anchor:none] transition-opacity duration-200",
@@ -417,7 +417,7 @@ export function Chat({
           <PendingBubble key={note.key} note={note} onRetry={() => retryNote(note.key)} onDiscard={() => discard(note.key)} />
         ))}
         <OutgoingUploads uploads={uploads} onRetry={retry} onCancel={cancel} />
-      </div>
+      </main>
 
       {showJump && (
         <button
