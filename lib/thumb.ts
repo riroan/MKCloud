@@ -1,21 +1,33 @@
-// 사진 썸네일 — 처음 볼 때 sharp 로 만들어 STORAGE_DIR/<userId>/thumbs/ 에 캐시.
+// 사진 썸네일 — 올릴 때(또는 처음 볼 때) sharp 로 만들어 STORAGE_DIR/<userId>/thumbs/ 에 캐시.
 // 아이폰 원본(HEIC)은 sharp 가 읽지 못해 먼저 JPEG 로 풀어서 넘긴다.
-import { access, mkdir, readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { access, mkdir, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { storagePath } from "@/lib/storage";
 
-export type ThumbSize = "sm" | "lg";
+// 긴 변 픽셀. 화면에 놓이는 크기의 3배(아이폰 레티나)까지만 — 크면 받는 시간만 늘어난다.
+// xs: 목록 줄(40px) · md: 바둑판·앨범 칸 · sm: 말풍선(224px) · lg: 크게 보기
+const PIXELS = { xs: 160, md: 420, sm: 700, lg: 2400 } as const;
+export type ThumbSize = keyof typeof PIXELS;
+export const isThumbSize = (v: string | null): v is ThumbSize => v !== null && v in PIXELS;
 
-// sm: 목록·말풍선 (말풍선 최대 폭 320px 의 2배 — 레티나 대응) · lg: 크게 보기 (브라우저가 못 여는 HEIC 용)
-const PIXELS: Record<ThumbSize, number> = { sm: 640, lg: 2400 };
+// sm 은 예전부터 접미사 없이 저장해 왔다
+const suffix = (size: ThumbSize) => (size === "sm" ? "" : `.${size}`);
+
 // HEIC 를 푸는 동안 원본을 메모리에 올리므로 상한을 둔다
 const HEIC_MAX_BYTES = 80 * 1024 * 1024;
 
 function thumbPath(userId: number, storeName: string, size: ThumbSize): string {
   const original = storagePath(userId, storeName);
-  return path.join(path.dirname(original), "thumbs", `${storeName}${size === "lg" ? ".lg" : ""}.webp`);
+  return path.join(path.dirname(original), "thumbs", `${storeName}${suffix(size)}.webp`);
 }
+
+const exists = (file: string) =>
+  access(/*turbopackIgnore: true*/ file).then(
+    () => true,
+    () => false,
+  );
 
 async function heicToJpeg(file: string): Promise<Buffer> {
   const input = await readFile(/*turbopackIgnore: true*/ file);
@@ -24,31 +36,66 @@ async function heicToJpeg(file: string): Promise<Buffer> {
   return Buffer.from(await convert({ buffer: input, format: "JPEG", quality: 0.9 }));
 }
 
+// 큰 사진을 한꺼번에 여러 장 풀면 메모리가 치솟는다 — 동시에 2장까지만, 나머지는 줄 세운다
+const MAX_PARALLEL = 2;
+let running = 0;
+const queue: (() => void)[] = [];
+async function limited<T>(job: () => Promise<T>): Promise<T> {
+  if (running >= MAX_PARALLEL) await new Promise<void>((resolve) => queue.push(resolve));
+  running++;
+  try {
+    return await job();
+  } finally {
+    running--;
+    queue.shift()?.();
+  }
+}
+
+// 같은 썸네일을 동시에 여러 번 만들지 않게 — 만드는 중이면 그걸 같이 기다린다
+const inflight = new Map<string, Promise<string | null>>();
+
 /** 썸네일 경로. 만들 수 없는 형식이면 null. */
 export async function thumbnail(userId: number, storeName: string, size: ThumbSize, heic: boolean): Promise<string | null> {
   const target = thumbPath(userId, storeName, size);
-  try {
-    await access(/*turbopackIgnore: true*/ target);
-    return target;
-  } catch {
-    // 아직 없음 → 생성
+  const pending = inflight.get(target);
+  if (pending) return pending;
+  if (await exists(target)) return target;
+  const job = inflight.get(target) ?? create(userId, storeName, size, heic, target).finally(() => inflight.delete(target));
+  inflight.set(target, job);
+  return job;
+}
+
+async function create(userId: number, storeName: string, size: ThumbSize, heic: boolean, target: string): Promise<string | null> {
+  // 작은 것은 원본이 아니라 sm 에서 줄인다 — 1200만 화소를 다시 푸는 것보다 훨씬 빠르다
+  let source = storagePath(userId, storeName);
+  let decode = heic;
+  if (size === "xs" || size === "md") {
+    const sm = await thumbnail(userId, storeName, "sm", heic);
+    if (!sm) return null;
+    source = sm;
+    decode = false;
   }
+  // 다 쓴 다음 이름을 바꿔 넣는다 — 반쯤 쓴 파일을 다른 요청이 읽어 오래 캐시하지 않게
+  const tmp = `${target}.${randomUUID()}.tmp`;
   try {
     await mkdir(/*turbopackIgnore: true*/ path.dirname(target), { recursive: true });
-    const original = storagePath(userId, storeName);
-    await sharp(heic ? await heicToJpeg(original) : original)
-      .rotate() // EXIF 방향 반영 (폰 사진)
-      .resize(PIXELS[size], PIXELS[size], { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: size === "lg" ? 84 : 74 })
-      .toFile(target);
+    await limited(async () =>
+      sharp(decode ? await heicToJpeg(source) : source)
+        .rotate() // EXIF 방향 반영 (폰 사진)
+        .resize(PIXELS[size], PIXELS[size], { fit: "inside", withoutEnlargement: true })
+        .webp({ quality: size === "lg" ? 84 : 74 })
+        .toFile(tmp),
+    );
+    await rename(/*turbopackIgnore: true*/ tmp, /*turbopackIgnore: true*/ target);
     return target;
   } catch {
-    await rm(/*turbopackIgnore: true*/ target, { force: true });
+    await rm(/*turbopackIgnore: true*/ tmp, { force: true });
     return null;
   }
 }
 
 export async function removeThumbnail(userId: number, storeName: string): Promise<void> {
-  await rm(/*turbopackIgnore: true*/ thumbPath(userId, storeName, "sm"), { force: true });
-  await rm(/*turbopackIgnore: true*/ thumbPath(userId, storeName, "lg"), { force: true });
+  for (const size of Object.keys(PIXELS) as ThumbSize[]) {
+    await rm(/*turbopackIgnore: true*/ thumbPath(userId, storeName, size), { force: true });
+  }
 }

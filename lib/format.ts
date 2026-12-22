@@ -25,27 +25,32 @@ export function formatEta(seconds: number): string {
   return m % 60 ? `${h}시간 ${m % 60}분` : `${h}시간`;
 }
 
+const SEOUL = "Asia/Seoul";
+// toLocaleString 은 부를 때마다 포맷터를 새로 만들어 수십 배 느리다 — 목록에서 수백 번 부르므로 하나씩만 만들어 쓴다
+const lazy = (locale: string, options: Intl.DateTimeFormatOptions) => {
+  let f: Intl.DateTimeFormat | undefined;
+  return (d: Date) => (f ??= new Intl.DateTimeFormat(locale, { timeZone: SEOUL, ...options })).format(d);
+};
+const ymd = lazy("sv-SE", { year: "numeric", month: "2-digit", day: "2-digit" });
+const hm = lazy("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+const monthDay = lazy("ko-KR", { month: "long", day: "numeric" });
+const shortYmd = lazy("ko-KR", { year: "numeric", month: "numeric", day: "numeric" });
+const monthDayWeekday = lazy("ko-KR", { month: "long", day: "numeric", weekday: "long" });
+const longYmd = lazy("ko-KR", { year: "numeric", month: "long", day: "numeric" });
+
 /** "오늘 14:05" · "어제" · "3월 2일" · "2023. 3. 2." (Asia/Seoul 기준) */
 export function formatDate(iso: string, now = new Date()): string {
   const d = new Date(iso);
-  const day = (x: Date) => x.toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
-  const today = day(now);
-  if (day(d) === today) {
-    return `오늘 ${d.toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false })}`;
-  }
-  if (day(d) === day(new Date(now.getTime() - 86_400_000))) return "어제";
-  const sameYear = day(d).slice(0, 4) === today.slice(0, 4);
-  return d.toLocaleDateString("ko-KR", {
-    timeZone: "Asia/Seoul",
-    ...(sameYear ? { month: "long", day: "numeric" } : { year: "numeric", month: "numeric", day: "numeric" }),
-  });
+  const key = ymd(d);
+  const today = ymd(now);
+  if (key === today) return `오늘 ${hm(d)}`;
+  if (key === ymd(new Date(now.getTime() - 86_400_000))) return "어제";
+  return key.slice(0, 4) === today.slice(0, 4) ? monthDay(d) : shortYmd(d);
 }
-
-const SEOUL = "Asia/Seoul";
 
 /** 날짜 구분선용 키 ("2026-12-10", Asia/Seoul 기준) */
 export function dayKey(iso: string): string {
-  return new Date(iso).toLocaleDateString("sv-SE", { timeZone: SEOUL });
+  return ymd(new Date(iso));
 }
 
 /** 시간순 목록을 날짜(서울)별 묶음으로 — 순서는 그대로 */
@@ -66,16 +71,12 @@ export function dayLabel(iso: string, now = new Date()): string {
   const today = dayKey(now.toISOString());
   if (key === today) return "오늘";
   if (key === dayKey(new Date(now.getTime() - 86_400_000).toISOString())) return "어제";
-  const sameYear = key.slice(0, 4) === today.slice(0, 4);
-  return new Date(iso).toLocaleDateString("ko-KR", {
-    timeZone: SEOUL,
-    ...(sameYear ? { month: "long", day: "numeric", weekday: "long" } : { year: "numeric", month: "long", day: "numeric" }),
-  });
+  return key.slice(0, 4) === today.slice(0, 4) ? monthDayWeekday(new Date(iso)) : longYmd(new Date(iso));
 }
 
 /** "14:05" */
 export function timeLabel(iso: string): string {
-  return new Date(iso).toLocaleTimeString("ko-KR", { timeZone: SEOUL, hour: "2-digit", minute: "2-digit", hour12: false });
+  return hm(new Date(iso));
 }
 
 export type TextPart = { type: "text" | "link"; value: string };

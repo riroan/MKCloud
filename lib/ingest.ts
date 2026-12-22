@@ -3,7 +3,8 @@
 import { randomUUID } from "node:crypto";
 import { ApiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
-import { fileKind } from "@/lib/file-kind";
+import { fileKind, isHeic } from "@/lib/file-kind";
+import { thumbnail } from "@/lib/thumb";
 import { FILE_SELECT, getUsage, toFileItem, type FileItem } from "@/lib/files";
 import { numberedName } from "@/lib/names";
 import { removeStored, saveStream, TooLargeError } from "@/lib/storage";
@@ -74,6 +75,8 @@ export async function registerStored(input: {
       },
       select: FILE_SELECT,
     });
+    // 사진은 미리 썸네일을 만들어 둔다 — 다른 기기에서 열었을 때 바로 뜨게 (응답은 기다리지 않는다)
+    if (file.kind === "image") void thumbnail(userId, storeName, "sm", isHeic(name));
     return { item: toFileItem(file), duplicate: false };
   } catch (e) {
     await removeStored(userId, storeName);

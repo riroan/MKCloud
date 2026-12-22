@@ -3,7 +3,7 @@
 import { useState } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import Link from "next/link";
-import { Copy, ExternalLink, FolderInput, FolderOpen, Info, Link2, MoreHorizontal, Pencil, Settings2, Star, StarOff, Trash2 } from "lucide-react";
+import { CircleCheck, Copy, ExternalLink, FolderInput, FolderOpen, Info, Link2, MoreHorizontal, Pencil, Settings2, Star, StarOff, Trash2 } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { inlineType, previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
@@ -15,8 +15,44 @@ export const menuContentClass = "menu-content z-40 min-w-44 rounded-lg border bo
 export const menuItemClass =
   "flex cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 py-2 text-body-s text-text-2 outline-none transition-colors data-[highlighted]:bg-elevated data-[highlighted]:text-text";
 
+type ItemMenuProps = {
+  item: FileItem;
+  actions: ItemActions;
+  align?: "start" | "end";
+  className?: string;
+  /** 오른쪽 클릭으로 열 때처럼 밖에서 열고 닫는다 (useContextMenu) */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** "폴더에서 보기" — 채팅·검색 결과처럼 담긴 폴더 밖에서 볼 때 */
+  showLocation?: boolean;
+  /** "선택" — 여러 개 고르기 시작 (폰에서는 길게 누르기와 같다) */
+  onPick?: () => void;
+};
+
 // 항목의 ⋯ 메뉴 — 채팅 말풍선과 폴더 보기의 줄·카드가 같이 쓴다.
-export function ItemMenu({
+// 목록에는 수백 개가 놓이므로 처음 열기 전까지는 그냥 버튼만 둔다 (메뉴를 다 붙여 두면 목록이 몇 배 무거워진다).
+export function ItemMenu(props: ItemMenuProps) {
+  const [mounted, setMounted] = useState(false);
+  if (mounted || props.open) return <FullMenu {...props} />;
+  return (
+    <button
+      type="button"
+      aria-label="더 보기"
+      title="더 보기"
+      aria-haspopup="menu"
+      aria-expanded={false}
+      className={cn(iconButtonClass, props.className)}
+      onClick={() => {
+        setMounted(true);
+        props.onOpenChange(true);
+      }}
+    >
+      <MoreHorizontal className="w-4 h-4" aria-hidden />
+    </button>
+  );
+}
+
+function FullMenu({
   item,
   actions,
   align = "end",
@@ -24,17 +60,8 @@ export function ItemMenu({
   open,
   onOpenChange,
   showLocation,
-}: {
-  item: FileItem;
-  actions: ItemActions;
-  align?: "start" | "end";
-  className?: string;
-  /** 오른쪽 클릭으로 열 때처럼 밖에서 열고 닫을 때 */
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  /** "폴더에서 보기" — 채팅·검색 결과처럼 담긴 폴더 밖에서 볼 때 */
-  showLocation?: boolean;
-}) {
+  onPick,
+}: ItemMenuProps) {
   const isNote = item.text !== null;
   return (
     <Menu.Root open={open} onOpenChange={onOpenChange}>
@@ -43,6 +70,12 @@ export function ItemMenu({
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content align={align} sideOffset={4} className={menuContentClass}>
+          {onPick && (
+            <Menu.Item className={menuItemClass} onSelect={onPick}>
+              <CircleCheck className="w-4 h-4" aria-hidden />
+              선택
+            </Menu.Item>
+          )}
           {/* PDF, 그리고 브라우저가 바로 보여주는 글(txt·md·csv·json) */}
           {!isNote && (previewKind(item.name) === "tab" || (previewKind(item.name) === "text" && inlineType(item.name))) && (
             <Menu.Item asChild className={menuItemClass}>

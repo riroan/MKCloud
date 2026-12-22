@@ -22,6 +22,14 @@ export const downloadUrl = (id: number, inline = false) => `/api/files/${id}/dow
 export const imageSrc = (item: { id: number; name: string }) =>
   isHeic(item.name) ? `/api/files/${item.id}/thumb?size=lg` : downloadUrl(item.id, true);
 
+// 이보다 큰 사진은 크게 볼 때 원본 대신 화면에 맞춘 것(lg, 긴 변 2400px)을 받는다 — 폰 사진 한 장이 수 MB 라서
+const VIEW_ORIGINAL_UNDER = 1024 * 1024;
+const RESIZABLE = /\.(jpe?g|png|webp|avif)$/i;
+
+/** 크게 보기에 쓸 사진 주소. 두 번 눌러 키우면 그때 원본(imageSrc)을 받는다. 움직이는 GIF 는 늘 원본. */
+export const viewSrc = (item: { id: number; name: string; size: number }) =>
+  item.size > VIEW_ORIGINAL_UNDER && RESIZABLE.test(item.name) ? `/api/files/${item.id}/thumb?size=lg` : imageSrc(item);
+
 /** 끌어서 바탕화면·파인더에 놓으면 원본이 내려받아지게 (크롬) */
 export function setDownloadDrag(e: React.DragEvent, item: { id: number; name: string }) {
   e.dataTransfer.setData("DownloadURL", `application/octet-stream:${item.name}:${window.location.origin}${downloadUrl(item.id)}`);

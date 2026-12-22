@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -30,7 +30,8 @@ import {
   X,
 } from "lucide-react";
 import { api, downloadUrl, setDownloadDrag } from "@/components/items/api";
-import { ItemDialogs, SaveToPhone } from "@/components/items/dialogs";
+import { ItemDialogs } from "@/components/items/lazy-dialogs";
+import { SaveToPhone } from "@/components/items/save-to-phone";
 import { placeDropped } from "@/components/items/drop-upload";
 import { ItemMenu, menuContentClass, menuItemClass, useContextMenu } from "@/components/items/item-menu";
 import { ItemOpen } from "@/components/items/item-open";
@@ -51,6 +52,9 @@ import type { FileItem } from "@/lib/files";
 import { folderPathLabel, folderTrail, type FolderItem } from "@/lib/folders";
 import { formatBytes, formatDate, formatEta } from "@/lib/format";
 import { cn } from "@/lib/utils";
+
+import { useGrow } from "@/components/items/use-grow";
+import { sameItemProps } from "@/lib/same-item";
 
 type View = "list" | "grid";
 type FolderDialog =
@@ -98,6 +102,7 @@ export function Browser({
   shared,
   sort,
   initialView,
+  hasMore,
 }: {
   folders: FolderItem[];
   folderId: number | null;
@@ -110,6 +115,8 @@ export function Browser({
   shared: boolean;
   sort: keyof typeof SORT_LABELS;
   initialView: View;
+  /** 이 화면에 다 싣지 못한 항목이 서버에 더 있는지 */
+  hasMore: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -144,8 +151,13 @@ export function Browser({
       ? folders.filter((f) => f.name.toLowerCase().includes(query.toLowerCase()))
       : []
     : folders.filter((f) => f.parentId === folderId);
-  const list = files.filter((f) => !hidden.has(f.id));
-  const picked = list.filter((f) => selected.has(f.id));
+  const list = useMemo(() => files.filter((f) => !hidden.has(f.id)), [files, hidden]);
+  const picked = useMemo(() => (selected.size === 0 ? [] : list.filter((f) => selected.has(f.id))), [list, selected]);
+  // 줄(memo)에 넘기는 함수들이 최신 값을 읽는 통로 — 값을 직접 넘기면 하나 고를 때마다 모든 줄이 다시 그려진다
+  const latest = useRef({ list, picked, selected });
+  useEffect(() => {
+    latest.current = { list, picked, selected };
+  });
 
   const addFiles = useCallback((picked: File[]) => add(nameClipboardFiles(picked)), [add]);
   // 끌어 넣기 — 폴더째 넣으면 지금 폴더 아래에 같은 구조의 폴더를 만들어 담는다
@@ -195,13 +207,34 @@ export function Browser({
     const qs = params.toString();
     return qs ? `/files?${qs}` : "/files";
   };
+  // 누른 즉시 반응하고, 목록은 새 결과가 올 때까지 흐려진다
+  const [switching, startSwitch] = useTransition();
+  const [active, setActive] = useOptimistic({ starred, shared, sort });
+  const go = (next: Parameters<typeof hrefFor>[0]) =>
+    startSwitch(() => {
+      setActive({ starred: next.starred ?? starred, shared: next.shared ?? shared, sort: (next.sort as typeof sort) ?? sort });
+      router.replace(hrefFor(next), { scroll: false });
+    });
+  const [loadingMore, startMore] = useTransition();
+  const viewKey = [folderId, query, starred, shared, sort].join("|");
+  const { count, sentinel } = useGrow(
+    list.length,
+    viewKey,
+    hasMore && !loadingMore
+      ? () =>
+          startMore(() => {
+            const href = hrefFor({});
+            router.replace(`${href}${href.includes("?") ? "&" : "?"}n=${files.length + 1000}`, { scroll: false });
+          })
+      : null,
+  );
   const folderHref = (id: number | null) => hrefFor({ folder: id, q: "", starred: false, shared: false });
 
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const onSearch = (value: string) => {
     setSearch(value);
     clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(() => router.replace(hrefFor({ q: value.trim() })), 300);
+    searchTimer.current = setTimeout(() => go({ q: value.trim() }), 250);
   };
 
   const changeView = (next: View) => {
@@ -211,7 +244,8 @@ export function Browser({
 
   // ─── 선택 ───
   // Shift 를 누르고 고르면 마지막으로 고른 항목부터 여기까지 전부 선택 (파인더·드라이브처럼)
-  const toggle = (id: number, range = false) => {
+  const toggle = useCallback((id: number, range: boolean) => {
+    const { list } = latest.current;
     const from = range && anchor.current !== null ? list.findIndex((f) => f.id === anchor.current) : -1;
     const to = list.findIndex((f) => f.id === id);
     anchor.current = id;
@@ -223,7 +257,8 @@ export function Browser({
       else next.add(id);
       return next;
     });
-  };
+  }, []);
+  const isSelecting = useCallback(() => latest.current.picked.length > 0, []);
   const selectAll = () => setSelected(new Set(list.map((f) => f.id)));
   const clearSelection = () => setSelected(new Set());
 
@@ -277,19 +312,15 @@ export function Browser({
   });
 
   // ─── 끌어서 폴더로 옮기기 ───
-  const dragProps = (item: FileItem) => ({
-    draggable: true,
-    onDragStart: (e: React.DragEvent) => {
-      // 선택된 항목을 끌면 선택한 것 전부, 아니면 그 항목만
-      const ids = selected.has(item.id) ? picked.map((p) => p.id) : [item.id];
-      e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids));
-      // 파일 하나는 바탕화면·파인더로 끌어내면 내려받아진다 (크롬)
-      if (ids.length === 1 && item.text === null) {
-        setDownloadDrag(e, item);
-      }
-      e.dataTransfer.effectAllowed = "copyMove";
-    },
-  });
+  const onDragItem = useCallback((e: React.DragEvent, item: FileItem) => {
+    // 선택된 항목을 끌면 선택한 것 전부, 아니면 그 항목만
+    const { selected, picked } = latest.current;
+    const ids = selected.has(item.id) ? picked.map((p) => p.id) : [item.id];
+    e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids));
+    // 파일 하나는 바탕화면·파인더로 끌어내면 내려받아진다 (크롬)
+    if (ids.length === 1 && item.text === null) setDownloadDrag(e, item);
+    e.dataTransfer.effectAllowed = "copyMove";
+  }, []);
   const dropProps = (target: number | null) => ({
     "data-drop-folder": target ?? "root",
     onDragOver: (e: React.DragEvent) => {
@@ -351,24 +382,25 @@ export function Browser({
     item,
     actions,
     selected: selected.has(item.id),
-    onToggle: (range: boolean) => toggle(item.id, range),
+    onToggle: toggle,
     // 검색·즐겨찾기 결과는 여러 폴더에 걸쳐 있으니 어디 있는지 보여준다
     where: everywhere ? folderPathLabel(folders, item.folderId) || "최상위" : undefined,
     query,
-    selecting: picked.length > 0,
-    drag: dragProps(item),
+    isSelecting,
+    onDragItem,
   });
 
   const empty = subfolders.length === 0 && list.length === 0 && uploads.length === 0;
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    // data-selecting: 폰에서는 고르는 중일 때만 체크박스가 보인다 (globals.css .select-box)
+    <div className="flex min-w-0 flex-1 flex-col" data-selecting={picked.length > 0 ? "" : undefined}>
       {/* 도구 줄 */}
       <div
         className="sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
         style={{ top: "var(--header-h)" }}
       >
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-2 px-3 py-2">
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-1.5 px-3 pb-2">
           <div className="flex items-center gap-2">
             <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5 focus-within:border-accent">
               <Search className="w-4 h-4 shrink-0 text-text-3" aria-hidden />
@@ -392,7 +424,7 @@ export function Browser({
               aria-label="새 폴더"
               title="새 폴더"
               onClick={() => setFolderDialog({ mode: "create" })}
-              className="pressable flex min-h-9 shrink-0 items-center gap-1.5 rounded-md py-1 border border-line bg-elevated px-2.5 text-caption font-medium hover:border-line-2"
+              className="pressable hidden min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-line bg-elevated px-2.5 py-1 text-caption font-medium hover:border-line-2 sm:flex"
             >
               <FolderPlus className="w-4 h-4" aria-hidden />
               <span className="hidden sm:inline">새 폴더</span>
@@ -414,7 +446,7 @@ export function Browser({
               aria-label="폴더 올리기"
               title="폴더 올리기"
               onClick={() => folderInput.current?.click()}
-              className="pressable flex min-h-9 shrink-0 items-center gap-1.5 rounded-md py-1 border border-line bg-elevated px-2.5 text-caption font-medium hover:border-line-2"
+              className="pressable hidden min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-line bg-elevated px-2.5 py-1 text-caption font-medium hover:border-line-2 sm:flex"
             >
               <FolderUp className="w-4 h-4" aria-hidden />
               <span className="hidden lg:inline">폴더 올리기</span>
@@ -434,17 +466,41 @@ export function Browser({
               aria-label="파일 추가"
               title="파일 추가"
               onClick={() => fileInput.current?.click()}
-              className="pressable flex min-h-9 shrink-0 items-center gap-1.5 rounded-md py-1 bg-accent px-2.5 text-caption font-semibold text-accent-ink hover:brightness-110"
+              className="pressable hidden min-h-9 shrink-0 items-center gap-1.5 rounded-md bg-accent px-3 py-1 text-caption font-semibold text-accent-ink hover:brightness-110 sm:flex"
             >
               <Plus className="w-4 h-4" aria-hidden />
-              <span className="hidden sm:inline">파일 추가</span>
+              파일 추가
             </button>
+            {/* 폰에서는 세 가지를 ＋ 하나로 */}
+            <Menu.Root>
+              <Menu.Trigger
+                aria-label="추가"
+                className="pressable flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent text-accent-ink sm:hidden"
+              >
+                <Plus className="w-5 h-5" aria-hidden />
+              </Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Content align="end" sideOffset={6} className={menuContentClass}>
+                  <Menu.Item className={menuItemClass} onSelect={() => fileInput.current?.click()}>
+                    <Plus className="w-4 h-4" aria-hidden />
+                    사진·파일 올리기
+                  </Menu.Item>
+                  <Menu.Item className={menuItemClass} onSelect={() => folderInput.current?.click()}>
+                    <FolderUp className="w-4 h-4" aria-hidden />
+                    폴더 올리기
+                  </Menu.Item>
+                  <Menu.Item className={menuItemClass} onSelect={() => setFolderDialog({ mode: "create" })}>
+                    <FolderPlus className="w-4 h-4" aria-hidden />새 폴더
+                  </Menu.Item>
+                </Menu.Content>
+              </Menu.Portal>
+            </Menu.Root>
           </div>
 
           {/* 자리가 모자라면 위치 줄과 보기 설정이 두 줄로 나뉜다 */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {/* 위치 */}
-            <nav aria-label="위치" className="scrollbar-hidden flex min-w-[9rem] flex-1 items-center gap-0.5 overflow-x-auto text-body-s">
+            <nav aria-label="위치" className="scrollbar-hidden flex min-w-[7rem] flex-1 items-center gap-0.5 overflow-x-auto text-body-s">
               <Link
                 href={folderHref(null)}
                 {...dropProps(null)}
@@ -485,40 +541,52 @@ export function Browser({
             <Link
               href={hrefFor({ starred: !starred })}
               replace
+              prefetch={false}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                e.preventDefault();
+                go({ starred: !starred });
+              }}
               aria-label="즐겨찾기만 보기"
-              aria-pressed={starred}
+              aria-pressed={active.starred}
               title="즐겨찾기만 보기"
-              className={cn(iconButtonClass, "shrink-0", starred && "bg-kind-doc/15 text-kind-doc hover:text-kind-doc")}
+              className={cn(iconButtonClass, "shrink-0", active.starred && "bg-kind-doc/15 text-kind-doc hover:text-kind-doc")}
             >
-              <Star className={cn("w-4 h-4", starred && "fill-current")} aria-hidden />
+              <Star className={cn("w-4 h-4", active.starred && "fill-current")} aria-hidden />
             </Link>
             <Link
               href={hrefFor({ shared: !shared })}
               replace
+              prefetch={false}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                e.preventDefault();
+                go({ shared: !shared });
+              }}
               aria-label="공유 중인 것만 보기"
-              aria-pressed={shared}
+              aria-pressed={active.shared}
               title="공유 중인 것만 보기"
-              className={cn(iconButtonClass, "shrink-0", shared && "bg-accent/15 text-accent hover:text-accent")}
+              className={cn(iconButtonClass, "shrink-0", active.shared && "bg-accent/15 text-accent hover:text-accent")}
             >
               <Link2 className="w-4 h-4" aria-hidden />
             </Link>
             <Menu.Root>
               <Menu.Trigger
-                aria-label={`정렬: ${SORT_LABELS[sort]}`}
+                aria-label={`정렬: ${SORT_LABELS[active.sort]}`}
                 className="pressable flex min-h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-caption font-medium text-text-2 hover:bg-elevated hover:text-text data-[state=open]:bg-elevated data-[state=open]:text-text"
               >
                 <ArrowDownUp className="w-3.5 h-3.5" aria-hidden />
-                {SORT_LABELS[sort]}
-                <ChevronDown className="w-3.5 h-3.5 text-text-4" aria-hidden />
+                <span className="hidden sm:inline">{SORT_LABELS[active.sort]}</span>
+                <ChevronDown className="hidden w-3.5 h-3.5 text-text-4 sm:block" aria-hidden />
               </Menu.Trigger>
               <Menu.Portal>
                 <Menu.Content align="end" sideOffset={4} className={cn(menuContentClass, "min-w-36")}>
                   <Menu.RadioGroup
-                    value={sort}
+                    value={active.sort}
                     onValueChange={(value) => {
                       // 다음에 열 때도 같은 정렬로
                       document.cookie = `mkcloud-sort=${value}; path=/; max-age=31536000; samesite=lax`;
-                      router.replace(hrefFor({ sort: value }));
+                      go({ sort: value });
                     }}
                   >
                     {Object.entries(SORT_LABELS).map(([value, label]) => (
@@ -560,7 +628,13 @@ export function Browser({
         </div>
       </div>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-3 py-3 pb-28">
+      <main
+        aria-busy={switching}
+        className={cn(
+          "mx-auto w-full max-w-5xl flex-1 px-3 py-3 pb-28 transition-opacity duration-200",
+          switching && "opacity-50 delay-150",
+        )}
+      >
         {empty ? (
           <div className="flex flex-col items-center justify-center gap-2 py-20 text-center">
             <p className="text-title font-semibold">{query ? "찾는 게 없어" : starred ? "즐겨찾기한 게 없어" : shared ? "공유 중인 게 없어" : "비어 있어"}</p>
@@ -603,7 +677,7 @@ export function Browser({
                 <FolderMenu folder={f} onAction={setFolderDialog} />
               </li>
             ))}
-            {list.map((item) => (
+            {list.slice(0, count).map((item) => (
               <ListRow key={item.id} {...itemProps(item)} />
             ))}
           </ul>
@@ -632,10 +706,17 @@ export function Browser({
             ))}
             {/* 폴더 줄이 끝나면 새 줄에서 파일 시작 */}
             {subfolders.length > 0 && list.length > 0 && <li className="col-span-full h-0" aria-hidden />}
-            {list.map((item) => (
+            {list.slice(0, count).map((item) => (
               <GridCard key={item.id} {...itemProps(item)} />
             ))}
           </ul>
+        )}
+        {/* 여기가 가까워지면 이어서 더 그린다 */}
+        <div ref={sentinel} aria-hidden className="h-px" />
+        {(hasMore || count < list.length) && (
+          <p role="status" className="py-3 text-center text-caption text-text-4">
+            더 불러오는 중…
+          </p>
         )}
       </main>
 
@@ -939,13 +1020,13 @@ type ItemProps = {
   actions: ItemActions;
   selected: boolean;
   /** range: Shift 를 누른 채 골랐는지 (범위 선택) */
-  onToggle: (range: boolean) => void;
+  onToggle: (id: number, range: boolean) => void;
   where?: string;
   /** 검색어 — 이름에서 맞는 부분을 칠한다 */
   query?: string;
   /** 하나라도 골라 둔 상태 — 이때는 항목을 누르면 열지 않고 고르기만 */
-  selecting: boolean;
-  drag: { draggable: boolean; onDragStart: (e: React.DragEvent) => void };
+  isSelecting: () => boolean;
+  onDragItem: (e: React.DragEvent, item: FileItem) => void;
 };
 
 function Checkbox({ item, selected, onToggle, className }: Pick<ItemProps, "item" | "selected" | "onToggle"> & { className?: string }) {
@@ -954,9 +1035,9 @@ function Checkbox({ item, selected, onToggle, className }: Pick<ItemProps, "item
       type="checkbox"
       checked={selected}
       // 체크박스의 change 는 click 이벤트라 Shift 여부를 알 수 있다
-      onChange={(e) => onToggle((e.nativeEvent as MouseEvent).shiftKey)}
+      onChange={(e) => onToggle(item.id, (e.nativeEvent as MouseEvent).shiftKey)}
       aria-label={`${item.name} 선택`}
-      className={cn("h-4 w-4 shrink-0 cursor-pointer accent-[var(--color-accent)]", className)}
+      className={cn("select-box check", className)}
     />
   );
 }
@@ -970,7 +1051,7 @@ const pressClass = "[-webkit-touch-callout:none] pointer-coarse:select-none";
  * - 이미 고른 게 있으면 항목을 눌러도 열지 않고 고르기/풀기만 (Shift 누르면 범위).
  * 내려받기·복사·⋯ 메뉴·체크박스는 그대로 동작한다.
  */
-function usePressSelect(selecting: boolean, onToggle: (range: boolean) => void, onContextMenu: (e: React.MouseEvent) => void) {
+function usePressSelect(isSelecting: () => boolean, onToggle: (range: boolean) => void, onContextMenu: (e: React.MouseEvent) => void) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const start = useRef<{ x: number; y: number } | null>(null);
   // 길게 눌러 골랐는지 — 손을 뗄 때 오는 click 으로 항목이 열리지 않게 막는다
@@ -1004,7 +1085,7 @@ function usePressSelect(selecting: boolean, onToggle: (range: boolean) => void, 
       const keep = outside || (e.target as HTMLElement).closest("input, [aria-haspopup], [data-keep-click]");
       const wasLongPress = fired.current;
       fired.current = false;
-      if (keep || (!wasLongPress && !selecting)) return;
+      if (keep || (!wasLongPress && !isSelecting())) return;
       e.preventDefault();
       e.stopPropagation();
       if (!wasLongPress) onToggle(e.shiftKey);
@@ -1012,9 +1093,10 @@ function usePressSelect(selecting: boolean, onToggle: (range: boolean) => void, 
   };
 }
 
-function QuickAction({ item, actions }: Pick<ItemProps, "item" | "actions">) {
+// 폰에서는 줄을 누르면 바로 열리거나 복사되므로 따로 두지 않는다 — 이름이 더 길게 보이게
+function QuickAction({ item, actions, className }: Pick<ItemProps, "item" | "actions"> & { className?: string }) {
   return item.text !== null ? (
-    <button type="button" data-keep-click aria-label="복사" title="복사" className={iconButtonClass} onClick={() => actions.copy(item)}>
+    <button type="button" data-keep-click aria-label="복사" title="복사" className={cn(iconButtonClass, "max-sm:hidden", className)} onClick={() => actions.copy(item)}>
       <Copy className="w-4 h-4" aria-hidden />
     </button>
   ) : (
@@ -1024,7 +1106,7 @@ function QuickAction({ item, actions }: Pick<ItemProps, "item" | "actions">) {
       data-keep-click
       aria-label="내려받기"
       title="내려받기"
-      className={iconButtonClass}
+      className={cn(iconButtonClass, "max-sm:hidden", className)}
       draggable={false}
     >
       <Download className="w-4 h-4" aria-hidden />
@@ -1032,11 +1114,16 @@ function QuickAction({ item, actions }: Pick<ItemProps, "item" | "actions">) {
   );
 }
 
-function ListRow({ item, actions, selected, onToggle, where, query, selecting, drag }: ItemProps) {
+const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where, query, isSelecting, onDragItem }: ItemProps) {
   const { menu, onContextMenu } = useContextMenu();
-  const press = usePressSelect(selecting, onToggle, onContextMenu);
+  const press = usePressSelect(isSelecting, (range) => onToggle(item.id, range), onContextMenu);
   return (
-    <li {...drag} {...press} className={cn("flex items-center gap-3 py-2 pl-3 pr-2", pressClass, selected && "bg-accent/10")}>
+    <li
+      draggable
+      onDragStart={(e) => onDragItem(e, item)}
+      {...press}
+      className={cn("flex items-center gap-3 py-2 pl-3 pr-2", pressClass, selected && "bg-accent/10")}
+    >
       <Checkbox item={item} selected={selected} onToggle={onToggle} />
       <ItemOpen item={item} actions={actions} className="nav-item flex min-w-0 flex-1 items-center gap-3 rounded-md text-left">
         <Thumb item={item} className="h-10 w-10" />
@@ -1055,25 +1142,26 @@ function ListRow({ item, actions, selected, onToggle, where, query, selecting, d
         </span>
       </ItemOpen>
       <QuickAction item={item} actions={actions} />
-      <ItemMenu item={item} actions={actions} showLocation={!!where} {...menu} />
+      <ItemMenu item={item} actions={actions} showLocation={!!where} onPick={() => onToggle(item.id, false)} {...menu} />
     </li>
   );
-}
+}, sameItemProps);
 
-function GridCard({ item, actions, selected, onToggle, where, query, selecting, drag }: ItemProps) {
+const GridCard = memo(function GridCard({ item, actions, selected, onToggle, where, query, isSelecting, onDragItem }: ItemProps) {
   const { menu, onContextMenu } = useContextMenu();
   const [frameFailed, setFrameFailed] = useState(false);
-  const press = usePressSelect(selecting, onToggle, onContextMenu);
+  const press = usePressSelect(isSelecting, (range) => onToggle(item.id, range), onContextMenu);
   return (
     <li
-      {...drag}
+      draggable
+      onDragStart={(e) => onDragItem(e, item)}
       {...press}
-      className={cn("group relative overflow-hidden rounded-lg border bg-surface", pressClass, selected ? "border-accent" : "border-line")}
+      className={cn("group relative overflow-hidden rounded-lg border bg-surface", pressClass, selected ? "border-accent ring-1 ring-accent" : "border-line")}
     >
       <ItemOpen item={item} actions={actions} className="nav-item block w-full text-left">
         <span className="flex aspect-square w-full items-center justify-center bg-elevated">
           {item.kind === "image" ? (
-            <Thumb item={item} className="h-full w-full rounded-none" />
+            <Thumb item={item} size="md" className="h-full w-full rounded-none" />
           ) : item.text !== null ? (
             <span className="line-clamp-6 h-full w-full overflow-hidden whitespace-pre-wrap break-words p-3 text-caption leading-snug text-text-2">
               {item.text}
@@ -1089,7 +1177,7 @@ function GridCard({ item, actions, selected, onToggle, where, query, selecting, 
             <KindIcon kind={item.kind} className="h-14 w-14" />
           )}
         </span>
-        <span className="block px-2.5 pt-2">
+        <span className="block py-2 pl-2.5 pr-10">
           <span className="flex items-center gap-1">
             <span className="truncate text-caption font-medium">
               <Highlight text={item.name} query={query} />
@@ -1102,13 +1190,15 @@ function GridCard({ item, actions, selected, onToggle, where, query, selecting, 
           </span>
         </span>
       </ItemOpen>
-      <div className="flex items-center justify-end px-1 pb-1">
-        <QuickAction item={item} actions={actions} />
-        <ItemMenu item={item} actions={actions} showLocation={!!where} {...menu} />
-      </div>
-      <span className="absolute left-2 top-2 flex rounded-sm bg-overlay/80 p-1">
+      <span className="absolute bottom-1.5 right-1">
+        <ItemMenu item={item} actions={actions} showLocation={!!where} onPick={() => onToggle(item.id, false)} {...menu} />
+      </span>
+      <span className="card-tool absolute right-2 top-2">
+        <QuickAction item={item} actions={actions} className="bg-overlay/90 text-text" />
+      </span>
+      <span className="card-tool select-tool absolute left-2 top-2 flex rounded-md bg-overlay/90 p-1.5">
         <Checkbox item={item} selected={selected} onToggle={onToggle} />
       </span>
     </li>
   );
-}
+}, sameItemProps);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowDown, RotateCw, Search, X } from "lucide-react";
@@ -12,7 +12,7 @@ import type { FileItem, Usage } from "@/lib/files";
 import { dayLabel, formatBytes, formatEta, groupByDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { api } from "@/components/items/api";
-import { ItemDialogs } from "@/components/items/dialogs";
+import { ItemDialogs } from "@/components/items/lazy-dialogs";
 import { placeDropped } from "@/components/items/drop-upload";
 import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
 import { notifyEnabled } from "@/components/items/notify";
@@ -20,9 +20,11 @@ import { useItemActions } from "@/components/items/use-item-actions";
 import { useUploads } from "@/components/items/use-uploads";
 import type { FolderItem } from "@/lib/folders";
 import { Bubble } from "./bubble";
-import { Album, batchPhotos } from "./album";
+import { Album, groupRuns } from "./album";
+import { FloatingDate } from "./floating-date";
 import { Composer } from "./composer";
 import { PhotoGrid } from "./photo-grid";
+import { useTimelineWindow } from "./use-timeline-window";
 
 const FILTERS = [
   { kind: "", label: "전체" },
@@ -85,10 +87,12 @@ export function Chat({
   const itemState = useItemActions(refresh);
   const { actions, hidden } = itemState;
 
-  const known = new Set(items.map((i) => i.id));
-  const list = [...items, ...sent.filter((s) => s.stamp === stamp && !known.has(s.item.id)).map((s) => s.item)].filter(
-    (i) => !hidden.has(i.id),
-  );
+  const list = useMemo(() => {
+    const known = new Set(items.map((i) => i.id));
+    return [...items, ...sent.filter((s) => s.stamp === stamp && !known.has(s.item.id)).map((s) => s.item)].filter(
+      (i) => !hidden.has(i.id),
+    );
+  }, [items, sent, stamp, hidden]);
   const lastId = list.length ? list[list.length - 1].id : 0;
 
   // 처음 열 때 있던 항목은 애니메이션 없이, 그 뒤 도착한 것만 떠오르게
@@ -229,11 +233,28 @@ export function Chat({
     const qs = params.toString();
     return qs ? `/?${qs}` : "/";
   };
+  // 필터를 누르면 결과를 기다리지 않고 누른 칩이 바로 켜지고, 목록은 새 결과가 올 때까지 흐려진다
+  const [switching, startSwitch] = useTransition();
+  const [activeKind, setActiveKind] = useOptimistic(kind);
+  const go = (href: string, nextKind?: string) =>
+    startSwitch(() => {
+      if (nextKind !== undefined) setActiveKind(nextKind);
+      router.replace(href, { scroll: false });
+    });
+  const [loadingMore, startMore] = useTransition();
+  const { shown, sentinel } = useTimelineWindow(
+    list,
+    `${kind}|${query}`,
+    moreHref && !loadingMore ? () => startMore(() => router.replace(moreHref, { scroll: false })) : null,
+    // 바둑판은 한 줄에 여러 장이라 화면을 채우려면 더 많이 필요하다
+    kind === "image" || kind === "video" ? 100 : 40,
+  );
+  const days = useMemo(() => groupByDay(shown).map((day) => ({ ...day, runs: groupRuns(day.items) })), [shown]);
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const onSearch = (value: string) => {
     setSearch(value);
     clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(() => router.replace(hrefFor({ q: value.trim() })), 300);
+    searchTimer.current = setTimeout(() => go(hrefFor({ q: value.trim() })), 250);
   };
 
   const folderNames = new Map(folders.map((f) => [f.id, f.name]));
@@ -248,7 +269,7 @@ export function Chat({
         className="sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
         style={{ top: "var(--header-h)" }}
       >
-        <div className="mx-auto flex min-h-11 w-full max-w-3xl items-center gap-1.5 px-3 py-1">
+        <div className="mx-auto flex min-h-11 w-full max-w-3xl items-center gap-1.5 px-3 pb-1.5">
           {searchOpen ? (
             <div className="flex flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5 focus-within:border-accent">
               <Search className="w-4 h-4 shrink-0 text-text-3" aria-hidden />
@@ -287,10 +308,19 @@ export function Chat({
                     key={f.kind}
                     href={hrefFor({ kind: f.kind })}
                     replace
-                    aria-current={kind === f.kind ? "true" : undefined}
+                    prefetch={false}
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey) return; // 새 탭으로 열기는 그대로
+                      e.preventDefault();
+                      // 이미 켜진 칩을 또 누르면 맨 아래(최신)로
+                      if (kind === f.kind) return scrollToBottom(true);
+                      go(hrefFor({ kind: f.kind }), f.kind);
+                      e.currentTarget.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+                    }}
+                    aria-current={activeKind === f.kind ? "true" : undefined}
                     className={cn(
                       "pressable shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-caption font-medium",
-                      kind === f.kind ? "bg-accent/15 text-accent" : "text-text-3 hover:bg-elevated hover:text-text",
+                      activeKind === f.kind ? "bg-accent/15 text-accent" : "text-text-3 hover:bg-elevated hover:text-text",
                     )}
                   >
                     {f.label}
@@ -306,11 +336,21 @@ export function Chat({
       </div>
 
       {/* 타임라인 */}
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-end gap-2.5 px-3 py-4">
-        {moreHref && (
-          <Link href={moreHref} replace scroll={false} className="mx-auto mb-2 rounded-full bg-elevated px-4 py-1.5 text-caption text-text-2 hover:text-text">
-            이전 항목 더 보기
-          </Link>
+      <div
+        aria-busy={switching}
+        className={cn(
+          "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-end gap-2.5 px-3 py-4 [overflow-anchor:none] transition-opacity duration-200",
+          // 금방 오면 깜빡이지 않게 조금 기다렸다가 흐린다
+          switching && "opacity-50 delay-150",
+        )}
+      >
+        {/* 여기가 가까워지면 이전 항목을 이어서 그리거나 받아온다 */}
+        {kind !== "image" && kind !== "video" && <FloatingDate />}
+        <div ref={sentinel} aria-hidden className="h-px" />
+        {(moreHref || shown.length < list.length) && (
+          <p role="status" className="py-2 text-center text-caption text-text-4">
+            이전 항목 불러오는 중…
+          </p>
         )}
 
         {list.length === 0 && uploads.length === 0 && (
@@ -330,26 +370,24 @@ export function Chat({
           </div>
         )}
 
-        {(kind === "image" || kind === "video") && <PhotoGrid items={list} actions={actions} />}
+        {(kind === "image" || kind === "video") && <PhotoGrid items={shown} actions={actions} />}
 
         {kind !== "image" && kind !== "video" &&
-          groupByDay(list).map((day) => (
-            // 날짜마다 묶어 두면 위에 붙은 날짜가 다음 날짜에 밀려 올라간다
-            <section key={day.key} className="flex flex-col gap-2.5">
-              {/* 스크롤해도 지금 보는 날짜가 위에 붙어 있다 (필터 줄 바로 아래) */}
-              <p className="sticky z-10 my-2 text-center" style={{ top: "calc(var(--header-h) + 2.75rem + 1px + 0.375rem)" }}>
-                <span
-                  className="rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-micro text-text-3"
-                  suppressHydrationWarning
-                >
-                  {dayLabel(day.items[0].createdAt)}
-                </span>
+          days.map((day) => (
+            // data-day-label: 스크롤하는 동안 떠 있는 날짜(FloatingDate)가 읽는다
+            <section key={day.key} data-day-label={dayLabel(day.items[0].createdAt)} className="flex flex-col" suppressHydrationWarning>
+              <p className="mt-6 flex items-center gap-3 text-micro font-medium text-text-4" suppressHydrationWarning>
+                <span aria-hidden className="h-px flex-1 bg-line" />
+                {dayLabel(day.items[0].createdAt)}
+                <span aria-hidden className="h-px flex-1 bg-line" />
               </p>
-              {batchPhotos(day.items).map(([item, ...rest]) =>
-                rest.length > 0 ? (
+              {day.runs.map((run) => {
+                const item = run.items[0];
+                return run.items.length > 1 ? (
                   <Album
                     key={item.id}
-                    items={[item, ...rest]}
+                    items={run.items}
+                    head={run.head}
                     mine={item.device === device}
                     fresh={item.id > initialLastId}
                     actions={actions}
@@ -361,11 +399,13 @@ export function Chat({
                     mine={item.device === device}
                     fresh={item.id > initialLastId}
                     actions={actions}
+                    head={run.head}
+                    tail={run.tail}
                     folderName={item.folderId === null ? undefined : folderNames.get(item.folderId)}
                     query={query}
                   />
-                ),
-              )}
+                );
+              })}
             </section>
           ))}
 

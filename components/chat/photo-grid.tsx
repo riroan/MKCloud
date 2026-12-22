@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Play } from "lucide-react";
 import { KindIcon } from "@/components/kind-icon";
 import { brokenImageRef, downloadUrl } from "@/components/items/api";
@@ -8,6 +8,7 @@ import { VideoFrame } from "@/components/items/video-frame";
 import type { ItemActions } from "@/components/items/use-item-actions";
 import { opensInApp } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
+import { sameItemProps } from "@/lib/same-item";
 import { dayLabel, groupByDay } from "@/lib/format";
 
 // 사진·영상만 볼 때는 말풍선 대신 날짜별 바둑판으로 (사진 앱처럼). 누르면 크게 보고 좌우로 넘긴다.
@@ -33,7 +34,7 @@ export function PhotoGrid({ items, actions }: { items: FileItem[]; actions: Item
   ));
 }
 
-function Tile({ item, actions }: { item: FileItem; actions: ItemActions }) {
+const Tile = memo(function Tile({ item, actions }: { item: FileItem; actions: ItemActions }) {
   const [failed, setFailed] = useState(false);
   const className = "relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-md bg-elevated";
   const inner = (
@@ -41,7 +42,7 @@ function Tile({ item, actions }: { item: FileItem; actions: ItemActions }) {
       {item.kind === "image" && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={`/api/files/${item.id}/thumb`}
+          src={`/api/files/${item.id}/thumb?size=md`}
           alt=""
           loading="lazy"
           ref={brokenImageRef(() => setFailed(true))}
@@ -70,4 +71,4 @@ function Tile({ item, actions }: { item: FileItem; actions: ItemActions }) {
       {inner}
     </a>
   );
-}
+}, sameItemProps);

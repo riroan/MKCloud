@@ -1,28 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Copy, Download, Folder, Laptop, Link2, Play, Smartphone, Star } from "lucide-react";
 import { Highlight } from "@/components/highlight";
 import { KindIcon } from "@/components/kind-icon";
 import { brokenImageRef, downloadUrl, setDownloadDrag } from "@/components/items/api";
-import { SaveToPhone } from "@/components/items/dialogs";
+import { SaveToPhone } from "@/components/items/save-to-phone";
 import { ItemMenu, useContextMenu } from "@/components/items/item-menu";
 import { VideoFrame } from "@/components/items/video-frame";
 import type { ItemActions } from "@/components/items/use-item-actions";
 import { iconButtonClass } from "@/components/ui/button";
 import { previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
+import { sameItemProps } from "@/lib/same-item";
 import { formatBytes, splitLinks, timeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 // 타임라인의 한 항목. 지금 보는 기기에서 보낸 건 오른쪽, 다른 기기에서 온 건 왼쪽.
-export function Bubble({
+export const Bubble = memo(function Bubble({
   item,
   mine,
   fresh,
   actions,
   folderName,
   query,
+  head,
+  tail,
 }: {
   item: FileItem;
   mine: boolean;
@@ -32,6 +35,9 @@ export function Bubble({
   folderName?: string;
   /** 검색어 — 글·이름에서 맞는 부분을 칠한다 */
   query?: string;
+  /** 이어 보낸 묶음의 처음·끝 — 처음 앞에만 간격을 두고, 시각은 끝에만 */
+  head: boolean;
+  tail: boolean;
 }) {
   const isNote = item.text !== null;
   const preview = isNote ? null : previewKind(item.name);
@@ -44,6 +50,7 @@ export function Bubble({
   const showFrame = preview === "video" && !thumbFailed;
   const DeviceIcon = item.device === "mobile" ? Smartphone : Laptop;
   const { menu, onContextMenu } = useContextMenu();
+  const hasMeta = tail || item.starred || !!folderName || !!item.shareToken;
 
   const body = isNote ? (
     // 여백은 감싸는 칸에 — 글 칸에 여백이 있으면 접었을 때 다음 줄이 여백에 비쳐 보인다
@@ -113,7 +120,7 @@ export function Bubble({
   return (
     <div
       onContextMenu={onContextMenu}
-      className={cn("group flex items-end gap-1.5", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}
+      className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}
     >
       <div className={cn("flex min-w-0 max-w-[82%] flex-col sm:max-w-md", mine ? "items-end" : "items-start")}>
         <div
@@ -122,15 +129,21 @@ export function Bubble({
           onDragStart={isNote ? undefined : (e) => setDownloadDrag(e, item)}
           className={cn(
             "min-w-0 max-w-full overflow-hidden rounded-[1.125rem] border",
-            mine ? "rounded-br-md border-transparent bg-bubble" : "rounded-bl-md border-line bg-surface",
+            mine ? "border-transparent bg-bubble" : "border-line bg-surface",
+            tail && (mine ? "rounded-br-md" : "rounded-bl-md"),
           )}
         >
           {body}
         </div>
+        {hasMeta && (
         <p className="mt-1 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 font-mono text-micro text-text-4" suppressHydrationWarning>
-          <DeviceIcon className="w-3 h-3" aria-label={item.device === "mobile" ? "폰에서" : "컴퓨터에서"} />
-          {timeLabel(item.createdAt)}
-          {(showThumb || showFrame) && <span>· {formatBytes(item.size)}</span>}
+          {tail && (
+            <>
+              <DeviceIcon className="w-3 h-3" aria-label={item.device === "mobile" ? "폰에서" : "컴퓨터에서"} />
+              {timeLabel(item.createdAt)}
+            </>
+          )}
+          {tail && (showThumb || showFrame) && <span>· {formatBytes(item.size)}</span>}
           {item.starred && <Star className="w-3 h-3 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           {folderName && (
             <span className="inline-flex min-w-0 max-w-full items-center gap-1">
@@ -145,10 +158,11 @@ export function Bubble({
             </span>
           )}
         </p>
+        )}
       </div>
 
       {/* 빠른 동작: 글은 복사, 파일은 내려받기. 한 번만 누르면 되게 항상 보인다. */}
-      <div className="mb-6 flex shrink-0 items-center">
+      <div className={cn("bubble-tools flex shrink-0 items-center", hasMeta && "mb-6")}>
         {isNote ? (
           <button type="button" aria-label="복사" title="복사" className={iconButtonClass} onClick={() => actions.copy(item)}>
             <Copy className="w-4 h-4" aria-hidden />
@@ -166,7 +180,7 @@ export function Bubble({
       </div>
     </div>
   );
-}
+}, sameItemProps);
 
 function FileRow({ item, playable, query }: { item: FileItem; playable?: boolean; query?: string }) {
   return (

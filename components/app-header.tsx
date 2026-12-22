@@ -17,14 +17,18 @@ export function AppHeader({ title, view }: { title?: string; view?: "chat" | "fi
       data-app-header
       style={{
         paddingTop: "max(env(safe-area-inset-top), 0.625rem)",
-        paddingLeft: "max(env(safe-area-inset-left), 1rem)",
-        paddingRight: "max(env(safe-area-inset-right), 1rem)",
+        paddingLeft: "env(safe-area-inset-left)",
+        paddingRight: "env(safe-area-inset-right)",
       }}
-      className="sticky top-0 z-30 border-b border-line pb-2.5 backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
+      className={cn(
+        "sticky top-0 z-30 pb-2.5 backdrop-blur-xl bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]",
+        // 바로 아래에 필터·도구 줄이 붙는 화면에서는 둘을 한 덩어리로 (선은 그 줄 아래에만)
+        !view && "border-b border-line",
+      )}
     >
       <HeaderSizer />
       {/* 폴더 보기는 본문이 더 넓다 — 헤더도 같은 폭으로 맞춤 */}
-      <div className={cn("@container mx-auto flex min-h-9 w-full items-center gap-2", view === "files" ? "max-w-5xl" : "max-w-3xl")}>
+      <div className={cn("@container mx-auto flex min-h-9 w-full items-center gap-2 px-3", view === "files" ? "max-w-5xl" : "max-w-3xl")}>
         {title ? (
           <>
             <Link href="/" aria-label="뒤로" className={iconButtonClass}>
@@ -33,7 +37,7 @@ export function AppHeader({ title, view }: { title?: string; view?: "chat" | "fi
             <h1 className="min-w-0 truncate text-title font-semibold">{title}</h1>
           </>
         ) : (
-          <Link href="/" aria-label="MKCloud 홈으로" className="tap-target shrink-0">
+          <Link href="/" aria-label="MKCloud 홈으로" className="tap-target flex shrink-0 items-center rounded-md px-1">
             <BrandMark className="text-title" compact={!!view} />
           </Link>
         )}
@@ -44,6 +48,8 @@ export function AppHeader({ title, view }: { title?: string; view?: "chat" | "fi
               <Link
                 key={v.key}
                 href={v.href}
+                // 반대쪽 보기를 미리 받아 둔다 — 누르면 기다림 없이 바뀐다 (그사이 바뀐 건 useLiveRefresh 가 다시 받는다)
+                prefetch
                 aria-current={view === v.key ? "page" : undefined}
                 className={cn(
                   "pressable flex min-w-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-caption font-medium leading-tight",

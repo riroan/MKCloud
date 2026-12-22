@@ -1,4 +1,5 @@
 // 파일·폴더 조회와 직렬화 (서버 전용). BigInt·Date 를 클라이언트로 넘길 수 있는 값으로 바꾼다.
+import { createHash } from "node:crypto";
 import { ApiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import type { FolderItem } from "@/lib/folders";
@@ -151,13 +152,21 @@ export async function fileResponse(
   if (size === null) return Response.json({ error: "file_missing" }, { status: 410 });
 
   const safeType = inline ? inlineType(file.name) : null;
+  // 본문은 올린 뒤 바뀌지 않는다 (storeName 마다 고정). 이름은 바뀔 수 있어 같이 넣는다 — 형식이 이름을 따르므로
+  const etag = `"${file.storeName}-${createHash("sha1").update(file.name).digest("hex").slice(0, 8)}"`;
   const headers = new Headers({
+    ETag: etag,
     "Content-Type": safeType ?? "application/octet-stream",
     "Content-Disposition": contentDisposition(safeType ? "inline" : "attachment", file.name),
     "Accept-Ranges": "bytes",
-    "Cache-Control": "private, no-cache",
+    // 미리보기는 하루 동안 다시 받지 않는다 — 앞뒤로 넘길 때마다 원본을 새로 받던 것
+    "Cache-Control": safeType ? "private, max-age=86400" : "private, no-cache",
     "X-Content-Type-Options": "nosniff",
   });
+
+  if (!req.headers.get("range") && req.headers.get("if-none-match") === etag) {
+    return new Response(null, { status: 304, headers });
+  }
 
   const range = parseRange(req.headers.get("range"), size);
   if (range === "unsatisfiable") {

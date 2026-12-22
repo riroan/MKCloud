@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem } from "@/lib/files";
 import { api, imageSrc } from "./api";
@@ -39,74 +39,79 @@ export function useItemActions(refresh: () => void) {
   const [editing, setEditing] = useState<FileItem | null>(null);
   const [inspecting, setInspecting] = useState<FileItem | null>(null);
 
-  const failed = () => toast("하지 못했어 — 연결을 확인해줘", "error");
-  const patch = (id: number, body: object) => api<Patched>(`/api/files/${id}`, "PATCH", body);
-  const setVisible = (ids: number[], visible: boolean) =>
-    setHidden((h) => {
-      const next = new Set(h);
-      for (const id of ids) {
-        if (visible) next.delete(id);
-        else next.add(id);
-      }
-      return next;
-    });
+  // 목록의 줄들이 이 값을 그대로 받는다 — 매번 새로 만들면 무엇 하나 바뀔 때마다 모든 줄이 다시 그려진다
+  const { actions, patch, failed } = useMemo(() => {
+    const failed = () => toast("하지 못했어 — 연결을 확인해줘", "error");
+    const patch = (id: number, body: object) => api<Patched>(`/api/files/${id}`, "PATCH", body);
+    const setVisible = (ids: number[], visible: boolean) =>
+      setHidden((h) => {
+        const next = new Set(h);
+        for (const id of ids) {
+          if (visible) next.delete(id);
+          else next.add(id);
+        }
+        return next;
+      });
 
-  const actions: ItemActions = {
-    copy: async (item) => {
-      const ok = await copyText(item.text ?? "");
-      toast(ok ? "복사했어" : "복사하지 못했어", ok ? "ok" : "error");
-    },
-    copyImage: async (item) => {
-      const ok = await copyImage(imageSrc(item));
-      toast(ok ? "사진을 복사했어" : "사진을 복사하지 못했어", ok ? "ok" : "error");
-    },
-    preview: setPreviewing,
-    rename: setRenaming,
-    move: setMoving,
-    share: async (item) => {
-      const link = (
-        item.shareToken ? Promise.resolve(item.shareToken) : patch(item.id, { shared: true }).then((r) => r.item.shareToken!)
-      ).then((token) => `${window.location.origin}/s/${token}`);
-      if (await copyText(link)) toast("공유 링크를 복사했어 — 링크를 아는 사람은 누구나 받을 수 있어");
-      else toast("링크를 복사하지 못했어", "error");
-      refresh();
-    },
-    shareSettings: setSharing,
-    edit: setEditing,
-    info: setInspecting,
-    star: async (item) => {
-      try {
-        await patch(item.id, { starred: !item.starred });
+    const actions: ItemActions = {
+      copy: async (item) => {
+        const ok = await copyText(item.text ?? "");
+        toast(ok ? "복사했어" : "복사하지 못했어", ok ? "ok" : "error");
+      },
+      copyImage: async (item) => {
+        const ok = await copyImage(imageSrc(item));
+        toast(ok ? "사진을 복사했어" : "사진을 복사하지 못했어", ok ? "ok" : "error");
+      },
+      preview: setPreviewing,
+      rename: setRenaming,
+      move: setMoving,
+      share: async (item) => {
+        const link = (
+          item.shareToken ? Promise.resolve(item.shareToken) : patch(item.id, { shared: true }).then((r) => r.item.shareToken!)
+        ).then((token) => `${window.location.origin}/s/${token}`);
+        if (await copyText(link)) toast("공유 링크를 복사했어 — 링크를 아는 사람은 누구나 받을 수 있어");
+        else toast("링크를 복사하지 못했어", "error");
         refresh();
-      } catch {
-        failed();
-      }
-    },
-    trash: async (items) => {
-      const ids = items.map((i) => i.id);
-      if (ids.length === 0) return;
-      setVisible(ids, false);
-      try {
-        await api("/api/files/bulk", "POST", { action: "trash", ids });
-        refresh();
-        toast(ids.length > 1 ? `${ids.length}개를 휴지통으로 옮겼어` : "휴지통으로 옮겼어", "ok", {
-          label: "되돌리기",
-          onClick: async () => {
-            try {
-              await api("/api/files/bulk", "POST", { action: "restore", ids });
-              setVisible(ids, true);
-              refresh();
-            } catch {
-              failed();
-            }
-          },
-        });
-      } catch {
-        setVisible(ids, true);
-        failed();
-      }
-    },
-  };
+      },
+      shareSettings: setSharing,
+      edit: setEditing,
+      info: setInspecting,
+      star: async (item) => {
+        try {
+          await patch(item.id, { starred: !item.starred });
+          refresh();
+        } catch {
+          failed();
+        }
+      },
+      trash: async (items) => {
+        const ids = items.map((i) => i.id);
+        if (ids.length === 0) return;
+        setVisible(ids, false);
+        try {
+          await api("/api/files/bulk", "POST", { action: "trash", ids });
+          refresh();
+          toast(ids.length > 1 ? `${ids.length}개를 휴지통으로 옮겼어` : "휴지통으로 옮겼어", "ok", {
+            label: "되돌리기",
+            onClick: async () => {
+              try {
+                await api("/api/files/bulk", "POST", { action: "restore", ids });
+                setVisible(ids, true);
+                refresh();
+              } catch {
+                failed();
+              }
+            },
+          });
+        } catch {
+          setVisible(ids, true);
+          failed();
+        }
+      },
+    };
+
+    return { actions, patch, failed };
+  }, [refresh, toast]);
 
   const rename = async (item: FileItem, name: string) => {
     try {

@@ -49,11 +49,11 @@ export function Composer({
       className="sticky bottom-0 z-20 border-t border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_88%,transparent)]"
       style={{
         paddingBottom: "max(env(safe-area-inset-bottom), 0.625rem)",
-        paddingLeft: "max(env(safe-area-inset-left), 0.75rem)",
-        paddingRight: "max(env(safe-area-inset-right), 0.75rem)",
+        paddingLeft: "env(safe-area-inset-left)",
+        paddingRight: "env(safe-area-inset-right)",
       }}
     >
-      <div className="mx-auto flex w-full max-w-3xl items-end gap-2 pt-2.5">
+      <div className="mx-auto flex w-full max-w-3xl items-end gap-2 px-3 pt-2.5">
         <input
           ref={fileRef}
           type="file"

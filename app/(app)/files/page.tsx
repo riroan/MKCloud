@@ -14,9 +14,10 @@ const SORTS = {
   name: { name: "asc" },
   size: { size: "desc" },
 } as const;
+const PAGE = 1000;
 type Sort = keyof typeof SORTS;
 
-type SearchParams = Promise<{ folder?: string; q?: string; sort?: string; starred?: string; shared?: string }>;
+type SearchParams = Promise<{ folder?: string; q?: string; sort?: string; starred?: string; shared?: string; n?: string }>;
 
 // 폴더 보기 — 폴더 트리로 정리해서 보는 화면. 검색(?q=)·즐겨찾기(?starred=1)·공유 중(?shared=1)은 모든 폴더에서 찾는다.
 export default async function FilesPage({ searchParams }: { searchParams: SearchParams }) {
@@ -28,6 +29,9 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   // 주소에 없으면 마지막으로 고른 정렬 (쿠키)
   const sortParam = params.sort ?? (await cookies()).get("mkcloud-sort")?.value;
   const sort: Sort = sortParam && sortParam in SORTS ? (sortParam as Sort) : "date";
+
+  // 한 번에 싣는 항목 수 — 끝까지 내리면 화면이 n 을 늘려 다시 부른다
+  const limit = Math.min(Math.max(Number.parseInt(params.n ?? "", 10) || PAGE, PAGE), 20_000);
 
   const folders = await listFolders(userId);
   const folderId = params.folder && /^\d{1,15}$/.test(params.folder) ? Number(params.folder) : null;
@@ -51,7 +55,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
       },
       select: FILE_SELECT,
       orderBy: SORTS[sort],
-      take: 1000,
+      take: limit + 1,
     }),
     prisma.file.groupBy({ by: ["folderId"], where: { userId, deletedAt: null, folderId: { not: null } }, _count: true }),
     listStamp(userId),
@@ -67,7 +71,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
       <Browser
         folders={folders}
         folderId={folderId}
-        files={rows.map(toFileItem)}
+        files={rows.slice(0, limit).map(toFileItem)}
+        hasMore={rows.length > limit}
         counts={Object.fromEntries(counts.map((c) => [c.folderId, c._count]))}
         stamp={stamp}
         device={device}
