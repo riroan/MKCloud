@@ -1,6 +1,6 @@
 // 새 항목 받기 (서버 전용) — 화면에서 올리기, 조각 업로드, 단축어(/api/inbox)가 같이 쓴다.
 // 저장 한도 확인 · 같은 내용 중복 방지 · 같은 이름 피하기를 한곳에서.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { ApiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { fileKind, isHeic } from "@/lib/file-kind";
@@ -113,15 +113,31 @@ export function noteName(text: string): string {
   return text.split("\n")[0].replace(/[\\/\u0000-\u001f]/g, " ").trim().slice(0, 60) || "메모";
 }
 
-/** 글·링크 메모 만들기. 본문은 DB 에만 저장 (디스크 파일 없음). */
-export async function createNote(userId: number, text: string, device: string): Promise<FileItem> {
+/** 같은 값이면 늘 같은 UUID (storeName 은 UUID 모양만 받는다 — lib/storage.ts) */
+function keyedUUID(value: string): string {
+  const hex = createHash("sha256").update(value).digest("hex");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join("-");
+}
+
+/**
+ * 글·링크 메모 만들기. 본문은 DB 에만 저장 (디스크 파일 없음).
+ * key: 보낸 쪽이 붙인 표. 저장은 됐는데 응답이 끊기면 보낸 쪽은 다시 보낸다 — 같은 key 면 처음 것을 돌려준다.
+ * 메모는 storeName 을 쓰지 않으므로 그 고유 제약을 빌려 DB 가 중복을 막게 한다.
+ */
+export async function createNote(userId: number, text: string, device: string, key?: string): Promise<FileItem> {
+  const storeName = key ? keyedUUID(`${userId}:${key}`) : randomUUID();
+  const existing = () => prisma.file.findUnique({ where: { storeName }, select: FILE_SELECT });
+  if (key) {
+    const known = await existing();
+    if (known) return toFileItem(known);
+  }
   const size = Buffer.byteLength(text, "utf8");
   if (size > (await remainingBytes(userId))) throw new ApiError(413, "quota_exceeded");
-  const file = await prisma.file.create({
+  const create = prisma.file.create({
     data: {
       userId,
       name: noteName(text),
-      storeName: randomUUID(),
+      storeName,
       size: BigInt(size),
       mime: "text/plain",
       kind: "note",
@@ -130,5 +146,12 @@ export async function createNote(userId: number, text: string, device: string): 
     },
     select: FILE_SELECT,
   });
-  return toFileItem(file);
+  try {
+    return toFileItem(await create);
+  } catch (e) {
+    // 두 탭이 동시에 보냈다 — 먼저 들어간 것을
+    const winner = key ? await existing() : null;
+    if (winner) return toFileItem(winner);
+    throw e;
+  }
 }

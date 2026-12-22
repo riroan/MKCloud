@@ -454,6 +454,7 @@ button:not(:disabled),
 .dialog-overlay[data-state="closed"],
 .dialog-content[data-state="closed"],
 .preview-content[data-state="closed"] {
+  pointer-events: none !important;
   animation: mkFadeOut 140ms ease-in forwards;
 }
 .preview-content[data-state="open"] {

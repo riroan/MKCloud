@@ -85,6 +85,7 @@ export function PreviewDialog({
       <RD.Portal>
         <RD.Overlay className="dialog-overlay fixed inset-0 z-50 bg-[#05070b]/95" />
         <RD.Content
+          inert={!opened}
           className="preview-content fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)_auto] text-white focus:outline-none sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-rows-[auto_minmax(0,1fr)]"
           aria-describedby={undefined}
           // ← → 로 넘길 때 닫기 버튼에 포커스 링이 생기지 않게 화면 자체에 포커스

@@ -63,7 +63,7 @@ text.value="";save();size();draw();scrollTo(0,document.body.scrollHeight);
 });
 function check(){
 if(busy||document.visibilityState!=="visible")return;busy=true;
-fetch("/api/health?probe=live",{cache:"no-store"}).then(function(r){if(r.ok)location.pathname==="/offline"?location.replace("/"):location.reload()}).catch(function(){}).then(function(){busy=false});
+fetch("/api/health?probe=live",{cache:"no-store"}).then(function(r){if(r.ok)location.pathname==="/offline"||read().length?location.replace("/"):location.reload()}).catch(function(){}).then(function(){busy=false});
 }
 $("again").addEventListener("click",check);
 addEventListener("online",check);document.addEventListener("visibilitychange",check);setInterval(check,5000);

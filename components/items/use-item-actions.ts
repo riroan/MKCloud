@@ -95,7 +95,11 @@ export function useItemActions(refresh: () => void) {
             3000,
           );
         } catch {
-          setStarred((m) => new Map(m).set(item.id, !next));
+          setStarred((m) => {
+            const rest = new Map(m);
+            rest.delete(item.id);
+            return rest;
+          });
           failed();
         }
       },
@@ -104,15 +108,23 @@ export function useItemActions(refresh: () => void) {
         if (ids.length === 0) return;
         setVisible(ids, false);
         try {
-          await bulk("trash", ids);
+          const done = await bulk("trash", ids);
+          const rest = ids.slice(done.length); // 중간에 끊겨 못 옮긴 것
+          if (rest.length) setVisible(rest, true);
           refresh();
-          toast(ids.length > 1 ? `${ids.length}개를 휴지통으로 옮겼어` : "휴지통으로 옮겼어", "ok", {
+          const text = rest.length
+            ? `${done.length}개만 휴지통으로 옮겼어 — ${rest.length}개는 못 옮겼어`
+            : done.length > 1
+              ? `${done.length}개를 휴지통으로 옮겼어`
+              : "휴지통으로 옮겼어";
+          toast(text, rest.length ? "error" : "ok", {
             label: "되돌리기",
             onClick: async () => {
               try {
-                await bulk("restore", ids);
-                setVisible(ids, true);
+                const back = await bulk("restore", done);
+                setVisible(back, true);
                 refresh();
+                if (back.length < done.length) failed();
               } catch {
                 failed();
               }
@@ -158,16 +170,19 @@ export function useItemActions(refresh: () => void) {
 
   const moveTo = async (items: FileItem[], folderId: number | null, folderName: string) => {
     try {
-      await bulk("move", items.map((i) => i.id), { folderId });
+      const done = await bulk("move", items.map((i) => i.id), { folderId });
+      const moved = items.slice(0, done.length);
+      const left = items.length - moved.length;
       refresh();
-      toast(folderId === null ? "폴더에서 꺼냈어" : `"${folderName}" 폴더로 옮겼어`, "ok", {
+      const text = left ? `${moved.length}개만 옮겼어 — ${left}개는 못 옮겼어` : folderId === null ? "폴더에서 꺼냈어" : `"${folderName}" 폴더로 옮겼어`;
+      toast(text, left ? "error" : "ok", {
         label: "되돌리기",
         // 원래 있던 폴더별로 나눠 되돌린다
         onClick: async () => {
           try {
-            for (const from of new Set(items.map((i) => i.folderId))) {
-              const ids = items.filter((i) => i.folderId === from).map((i) => i.id);
-              await bulk("move", ids, { folderId: from });
+            for (const from of new Set(moved.map((i) => i.folderId))) {
+              const ids = moved.filter((i) => i.folderId === from).map((i) => i.id);
+              if ((await bulk("move", ids, { folderId: from })).length < ids.length) failed();
             }
             refresh();
           } catch {

@@ -39,6 +39,9 @@ function readStored(): Stored[] {
 }
 
 // 탭이 여러 개면 보관함을 같이 쓴다 — 통째로 덮지 않고 그때그때 읽어서 한 건만 고친다
+// 이 탭이 보관함에서 본 적 있는 key — 저장이 막힌 환경에서 "없어졌다" 고 잘못 알지 않게
+const stored = new Set<string>();
+
 function editStored(edit: (list: Stored[]) => Stored[]) {
   try {
     const next = edit(readStored());
@@ -62,6 +65,11 @@ async function flush() {
   try {
     for (let note; (note = notes.find((n) => n.status === "sending")); ) {
       const { key, text, device } = note;
+      // 그사이 다른 탭이 보냈거나 지웠으면 건너뛴다
+      if (stored.has(key) && !readStored().some((n) => n.key === key)) {
+        discard(key);
+        continue;
+      }
       try {
         const { item } = await api<{ item: FileItem }>("/api/notes", "POST", { text, device, key });
         onSent?.(item);
@@ -91,7 +99,9 @@ function resume() {
 export function enqueue(text: string, device: string) {
   const note = { key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`, text, device };
   editStored((list) => [...list, note]);
-  set([...notes, { ...note, status: "sending" }]);
+  if (readStored().some((n) => n.key === note.key)) stored.add(note.key);
+  // 연결 문제로 멈춘 앞의 글부터 — 순서가 뒤집히지 않게
+  set([...notes.map((n) => (n.rejected ? n : { ...n, status: "sending" as const })), { ...note, status: "sending" }]);
   void flush();
 }
 
@@ -122,6 +132,7 @@ export function useOutbox(handleSent: (item: FileItem) => void): PendingNote[] {
     if (!loaded) {
       loaded = true;
       const kept = readStored().filter((s) => !notes.some((n) => n.key === s.key));
+      kept.forEach((n) => stored.add(n.key));
       if (kept.length) set([...kept.map((s) => ({ ...s, status: "failed" as const })), ...notes]);
     }
     resume();

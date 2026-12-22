@@ -58,6 +58,8 @@ export function Dialog({
             content.focus();
           }}
           tabIndex={-1}
+          // 닫히는 애니메이션 동안에도 버튼이 화면에 남아 있다 — 두 번 눌러도 다시 실행되지 않게 막는다
+          inert={!open}
           className={cn(
             "dialog-content fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2",
             // 글자를 크게 쓰면 내용이 화면보다 길어질 수 있다 — 화면 안에 두고 안에서 스크롤

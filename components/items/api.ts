@@ -18,11 +18,23 @@ export async function api<T = unknown>(url: string, method = "GET", body?: objec
 
 const BULK_MAX = 500; // /api/files/bulk 이 한 번에 받는 개수
 
-/** 여러 항목 한 번에 (휴지통·복원·완전 삭제·옮기기). 많으면 나눠서 보낸다. */
-export async function bulk(action: "trash" | "restore" | "purge" | "move", ids: number[], extra?: object): Promise<void> {
+/**
+ * 여러 항목 한 번에 (휴지통·복원·완전 삭제·옮기기). 많으면 나눠서 보낸다.
+ * 처리된 id 를 돌려준다 — 중간에 끊기면 앞부분만. 하나도 못 했으면 던진다.
+ */
+export async function bulk(action: "trash" | "restore" | "purge" | "move", ids: number[], extra?: object): Promise<number[]> {
+  const done: number[] = [];
   for (let i = 0; i < ids.length; i += BULK_MAX) {
-    await api("/api/files/bulk", "POST", { action, ids: ids.slice(i, i + BULK_MAX), ...extra });
+    const part = ids.slice(i, i + BULK_MAX);
+    try {
+      await api("/api/files/bulk", "POST", { action, ids: part, ...extra });
+    } catch (e) {
+      if (done.length === 0) throw e;
+      break;
+    }
+    done.push(...part);
   }
+  return done;
 }
 
 export const downloadUrl = (id: number, inline = false) => `/api/files/${id}/download${inline ? "?inline=1" : ""}`;

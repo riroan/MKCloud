@@ -9,6 +9,7 @@ import { Thumb } from "@/components/items/thumb";
 import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Empty } from "@/components/ui/empty";
+import { useKeep } from "@/components/ui/use-keep";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem } from "@/lib/files";
 import { formatBytes, itemTitle } from "@/lib/format";
@@ -20,6 +21,7 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
   const router = useRouter();
   const toast = useToast();
   const [confirm, setConfirm] = useState<Confirm>(null);
+  const asked = useKeep(confirm); // 닫히는 동안 문구가 바뀌지 않게
   const [busy, setBusy] = useState(false);
   // 여러 개 골라 한 번에 복원·삭제
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -39,16 +41,20 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
       await job();
       toast(done);
       setSelected(new Set());
-      router.refresh();
     } catch {
       toast("하지 못했어 — 연결을 확인해줘", "error");
     } finally {
+      // 실패해도 새로 받는다 — 여럿 중 일부는 이미 처리됐을 수 있다
+      router.refresh();
       setBusy(false);
       setConfirm(null);
     }
   };
   const restore = (item: FileItem) => run(() => api(`/api/files/${item.id}`, "PATCH", { deleted: false }), "복원했어");
-  const bulkPicked = (action: "restore" | "purge", done: string) => run(() => bulk(action, picked.map((i) => i.id)), done);
+  const bulkPicked = (action: "restore" | "purge", done: string) => run(async () => {
+      const ids = picked.map((i) => i.id);
+      if ((await bulk(action, ids)).length < ids.length) throw new Error("partial");
+    }, done);
 
   if (items.length === 0) {
     return (
@@ -135,16 +141,16 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
         open={!!confirm}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={
-          confirm?.kind === "all"
+          asked?.kind === "all"
             ? `${items.length}개를 완전히 삭제할까?`
-            : confirm?.kind === "picked"
+            : asked?.kind === "picked"
               ? `${picked.length}개를 완전히 삭제할까?`
               : "완전히 삭제할까?"
         }
         description={
-          confirm?.kind === "one"
-            ? `"${confirm.item.name}" — 되돌릴 수 없어.`
-            : confirm?.kind === "picked"
+          asked?.kind === "one"
+            ? `"${asked.item.name}" — 되돌릴 수 없어.`
+            : asked?.kind === "picked"
               ? "고른 항목이 지워지고 되돌릴 수 없어."
               : "휴지통의 모든 항목이 지워지고 되돌릴 수 없어."
         }
@@ -156,13 +162,12 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
           <Button
             variant="danger"
             disabled={busy}
-            onClick={() =>
-              confirm?.kind === "one"
-                ? run(() => api(`/api/files/${confirm.item.id}`, "DELETE"), "삭제했어")
-                : confirm?.kind === "picked"
-                  ? bulkPicked("purge", `${picked.length}개를 삭제했어`)
-                  : run(() => api("/api/trash", "DELETE"), "휴지통을 비웠어")
-            }
+            onClick={() => {
+              // 무엇을 지울지 분명할 때만 — 닫히는 중(confirm 이 비었을 때)에 눌려도 아무것도 하지 않는다
+              if (confirm?.kind === "one") void run(() => api(`/api/files/${confirm.item.id}`, "DELETE"), "삭제했어");
+              else if (confirm?.kind === "picked") void bulkPicked("purge", `${picked.length}개를 삭제했어`);
+              else if (confirm?.kind === "all") void run(() => api("/api/trash", "DELETE"), "휴지통을 비웠어");
+            }}
           >
             삭제
           </Button>

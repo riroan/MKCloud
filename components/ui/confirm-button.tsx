@@ -31,6 +31,7 @@ export function Confirm({
           <Button
             variant="danger"
             onClick={() => {
+              if (!open) return;
               setOpen(false);
               void onConfirm();
             }}
