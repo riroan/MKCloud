@@ -61,6 +61,8 @@ export const Bubble = memo(function Bubble({
   const showThumb = item.kind === "image" && !thumbFailed;
   // 재생할 수 있는 영상은 앞부분 장면을 사진처럼 보여준다
   const showFrame = preview === "video" && !thumbFailed;
+  // 영상 크기는 첫 장면을 저장해야 안다. 보는 도중에 알게 되면 그대로 두고(자리가 밀린다) 다음에 열 때부터 제 비율로
+  const [frameSized] = useState(item.width !== null);
   const DeviceIcon = item.device === "mobile" ? Smartphone : Laptop;
   const { menu, onContextMenu } = useContextMenu();
   const hasMeta = tail || item.starred || !!folderName || !!item.shareToken;
@@ -128,7 +130,7 @@ export const Bubble = memo(function Bubble({
     </button>
   ) : showFrame ? (
     <button type="button" onClick={() => actions.preview(item)} aria-label={`${item.name} 재생`} className="relative block">
-      <VideoFrame item={item} size="sm" className="h-56 w-56 rounded-[inherit] sm:h-64 sm:w-64" onError={() => setThumbFailed(true)} />
+      <VideoFrame item={item} size="sm" style={frameSized ? photoBox(item) : undefined} className={cn("max-w-full rounded-[inherit]", !frameSized && "h-56 w-56 sm:h-64 sm:w-64")} onError={() => setThumbFailed(true)} />
       <span className="absolute inset-0 m-auto flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white">
         <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden />
       </span>

@@ -45,7 +45,7 @@ export async function savePoster(item: FileItem, video: HTMLVideoElement): Promi
 // 영상의 첫 장면 + 왼쪽 아래에 길이 (사진 앱처럼). 저장해 둔 그림이 있으면 그것을, 없으면 화면 가까이 왔을 때
 // 영상 앞부분만 받아(preload=metadata) 그리고 그림으로 남긴다. 못 그리면 onError 로 알려 아이콘으로 바꾸게 한다.
 // 감싸는 요소가 relative 여야 길이가 제자리에 붙는다.
-export function VideoFrame({ item, size = "md", className, onError }: { item: FileItem; size?: "md" | "sm"; className?: string; onError: () => void }) {
+export function VideoFrame({ item, size = "md", className, style, onError }: { item: FileItem; size?: "md" | "sm"; className?: string; style?: React.CSSProperties; onError: () => void }) {
   const [justSaved, setJustSaved] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [read, setRead] = useState<number | null>(null);
@@ -67,7 +67,7 @@ export function VideoFrame({ item, size = "md", className, onError }: { item: Fi
     <>
       {poster ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={`/api/files/${item.id}/thumb?size=${size}`} alt="" loading="lazy" className={`bg-elevated ${cover}`} onError={() => setPosterFailed(true)} />
+        <img src={`/api/files/${item.id}/thumb?size=${size}`} alt="" loading="lazy" style={style} className={`bg-elevated ${cover}`} onError={() => setPosterFailed(true)} />
       ) : near ? (
         <video
           src={`${downloadUrl(item.id, true)}#t=0.5`}
@@ -81,10 +81,11 @@ export function VideoFrame({ item, size = "md", className, onError }: { item: Fi
           // 어느 쪽이 나중인지 브라우저마다 다르다 — 준비된 쪽에서 남긴다 (savePoster 가 가린다)
           onLoadedData={(e) => keep(e.currentTarget)}
           onSeeked={(e) => keep(e.currentTarget)}
+          style={style}
           className={cover}
         />
       ) : (
-        <span ref={box} className={`block bg-elevated ${className ?? ""}`} />
+        <span ref={box} style={style} className={`block bg-elevated ${className ?? ""}`} />
       )}
       {seconds !== null && (
         <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1 text-micro tabular-nums text-white">
