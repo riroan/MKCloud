@@ -18,6 +18,12 @@ type Pinch = { dist: number; mx: number; my: number; s: number; x: number; y: nu
  * - 한 번 누르면 위아래 버튼 줄을 숨기고 보인다. 맥에서는 사진 바깥을 누르면 닫힌다.
  * 움직이는 동안은 React 를 거치지 않고 style 만 바꾼다 — 60/120fps 로 따라오게.
  */
+function shownThumb(id: number): string | undefined {
+  if (typeof document === "undefined") return;
+  const thumbs = document.querySelectorAll<HTMLImageElement>(`img[src^="/api/files/${id}/thumb"]`);
+  return [...thumbs].find((img) => img.complete && img.naturalWidth > 0)?.getAttribute("src") ?? undefined;
+}
+
 export function ImageStage({
   item,
   hasPrev,
@@ -46,6 +52,8 @@ export function ImageStage({
   const original = imageSrc(item);
   const [src, setSrc] = useState(viewSrc(item));
   const [loaded, setLoaded] = useState(false);
+  // 방금 누른 목록에 떠 있던 썸네일 — 새로 받지 않고 그 자리에서 바로 보인다
+  const [shown] = useState(() => shownThumb(item.id));
   const [zoomed, setZoomed] = useState(false);
 
   useEffect(() => () => clearTimeout(tapTimer.current), []);
@@ -260,7 +268,17 @@ export function ImageStage({
         {/* 다 받을 때까지는 이미 받아 둔 썸네일을 같은 자리에 — 검은 화면에서 기다리지 않게 */}
         {!loaded && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={`/api/files/${item.id}/thumb`} alt="" aria-hidden className="absolute h-full w-full object-contain sm:p-4" />
+          <img
+            src={`/api/files/${item.id}/thumb`}
+            alt=""
+            aria-hidden
+            style={{
+              // 작은 그림은 제 크기까지만 — 다 받은 뒤와 크기가 같게
+              ...(item.width && item.height && { maxWidth: item.width, maxHeight: item.height }),
+              ...(shown && { backgroundImage: `url("${shown}")` }),
+            }}
+            className="absolute h-full w-full bg-contain bg-center bg-no-repeat object-contain bg-origin-content sm:p-4"
+          />
         )}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
