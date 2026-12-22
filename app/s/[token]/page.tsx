@@ -1,3 +1,6 @@
+import { cache } from "react";
+import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Download, Lock } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
@@ -7,7 +10,35 @@ import { findShared } from "@/lib/files";
 import { formatBytes, formatDate, itemTitle, splitLinks } from "@/lib/format";
 import { CopyButton } from "./copy-button";
 
-export const metadata = { title: "공유된 파일 · MKCloud" };
+// 머리말과 본문이 같은 항목을 한 번만 찾게
+const sharedFile = cache(findShared);
+
+type Props = { params: Promise<{ token: string }>; searchParams: Promise<{ error?: string }> };
+
+// 메신저에 링크를 붙였을 때 보이는 미리보기 — 무엇인지 알 수 있게 이름과 그림을. 비밀번호가 걸린 것은 아무것도 알리지 않는다.
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { token } = await params;
+  const file = await sharedFile(token);
+  // 주소를 아는 사람만 보라고 준 링크 — 검색에 걸리지 않게
+  const robots = { index: false, follow: false };
+  if (!file || file.sharePassword !== null) return { title: "공유된 파일 · MKCloud", robots };
+  // 글은 내용을 적지 않는다 — 메신저 서버에 남아 공유를 꺼도 지울 수 없다
+  const title = file.text !== null ? "공유된 메모" : file.name;
+  const h = await headers();
+  const host = h.get("x-forwarded-host")?.split(",")[0]?.trim() || h.get("host");
+  const proto = h.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+  const pictured = file.kind === "image" || (file.kind === "video" && file.width !== null);
+  return {
+    title: `${title} · MKCloud`,
+    robots,
+    openGraph: {
+      title,
+      description: file.text !== null ? "눌러서 보기" : `공유된 파일 · ${formatBytes(Number(file.size))}`,
+      siteName: "MKCloud",
+      ...(pictured && host && { images: [{ url: `${proto}://${host}/s/${token}/download?view=1` }] }),
+    },
+  };
+}
 
 // ?error= 는 정해진 코드만 문구로 바꾼다
 const ERRORS: Record<string, string> = {
@@ -25,13 +56,10 @@ const quietButtonClass =
 export default async function SharedPage({
   params,
   searchParams,
-}: {
-  params: Promise<{ token: string }>;
-  searchParams: Promise<{ error?: string }>;
-}) {
+}: Props) {
   const { token } = await params;
   const { error } = await searchParams;
-  const file = await findShared(token);
+  const file = await sharedFile(token);
   if (!file) notFound();
   const locked = file.sharePassword !== null;
   // 사진·영상·음악은 받기 전에 바로 볼 수 있게 (비밀번호가 걸려 있으면 보여주지 않는다)
@@ -57,7 +85,7 @@ export default async function SharedPage({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={viewSrc} alt={file.name} className="mt-4 max-h-[60vh] w-full rounded-md bg-elevated object-contain" />
         )}
-        {media === "video" && <video src={src} controls playsInline preload="metadata" className="mt-4 max-h-[60vh] w-full rounded-md bg-black" />}
+        {media === "video" && <video src={src} poster={file.width !== null ? `/s/${token}/download?view=1` : undefined} controls playsInline preload="metadata" className="mt-4 max-h-[60vh] w-full rounded-md bg-black" />}
         {media === "audio" && <audio src={src} controls preload="metadata" className="mt-4 w-full" />}
         {/* 비밀번호가 걸려 있으면 내용도 미리 보여주지 않는다 */}
         {file.text !== null && !locked && (
