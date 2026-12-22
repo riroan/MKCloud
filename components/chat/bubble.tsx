@@ -8,6 +8,7 @@ import { brokenImageRef, downloadUrl, setDownloadDrag } from "@/components/items
 import { SaveToPhone } from "@/components/items/save-to-phone";
 import { ItemMenu, useContextMenu } from "@/components/items/item-menu";
 import { VideoFrame } from "@/components/items/video-frame";
+import { dropLocalPreview, localPreview } from "@/components/items/local-previews";
 import type { ItemActions } from "@/components/items/use-item-actions";
 import { iconButtonClass } from "@/components/ui/button";
 import { previewKind } from "@/lib/file-kind";
@@ -55,6 +56,8 @@ export const Bubble = memo(function Bubble({
   // 긴 메모는 접어 두고 "더 보기" 로 펼친다 — 타임라인이 한 메모로 길게 늘어지지 않게
   const long = isNote && (item.text!.length > 600 || item.text!.split("\n").length > 12);
   const [expanded, setExpanded] = useState(false);
+  // 방금 이 기기에서 올린 사진이면 서버 썸네일이 뜰 때까지 원본을 깔아 둔다
+  const [local] = useState(() => localPreview(item.id));
   const showThumb = item.kind === "image" && !thumbFailed;
   // 재생할 수 있는 영상은 앞부분 장면을 사진처럼 보여준다
   const showFrame = preview === "video" && !thumbFailed;
@@ -101,8 +104,9 @@ export const Bubble = memo(function Bubble({
         loading="lazy"
         ref={brokenImageRef(() => setThumbFailed(true))}
         onError={() => setThumbFailed(true)}
-        style={photoBox(item)}
-        className="max-w-full rounded-[inherit] bg-elevated object-cover"
+        style={{ ...photoBox(item), ...(local && { backgroundImage: `url(${local})` }) }}
+        onLoad={() => local && dropLocalPreview(item.id)}
+        className="max-w-full rounded-[inherit] bg-elevated bg-cover bg-center object-cover"
       />
     </button>
   ) : showFrame ? (

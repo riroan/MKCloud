@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { Download, Lock } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { KindIcon } from "@/components/kind-icon";
-import { isHeic, previewKind } from "@/lib/file-kind";
+import { isGif, previewKind } from "@/lib/file-kind";
 import { findShared } from "@/lib/files";
 import { formatBytes, formatDate } from "@/lib/format";
 
@@ -31,9 +31,11 @@ export default async function SharedPage({
   if (!file) notFound();
   const locked = file.sharePassword !== null;
   // 사진·영상·음악은 받기 전에 바로 볼 수 있게 (비밀번호가 걸려 있으면 보여주지 않는다)
-  const preview = !locked && file.text === null && !isHeic(file.name) ? previewKind(file.name) : null;
+  const preview = !locked && file.text === null ? previewKind(file.name) : null;
   const media = preview === "image" || preview === "video" || preview === "audio" ? preview : null;
   const src = `/s/${token}/download?inline=1`;
+  // 폰 사진 원본은 수 MB — 보기에는 화면에 맞춘 것으로 (HEIC 도 이렇게 보인다). GIF 는 움직이게 원본
+  const viewSrc = isGif(file.name) ? src : `/s/${token}/download?view=1`;
 
   return (
     <main className="flex-1 flex flex-col items-center justify-center px-6 py-12">
@@ -48,7 +50,7 @@ export default async function SharedPage({
         )}
         {media === "image" && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={src} alt={file.name} className="mt-4 max-h-[60vh] w-full rounded-md bg-elevated object-contain" />
+          <img src={viewSrc} alt={file.name} className="mt-4 max-h-[60vh] w-full rounded-md bg-elevated object-contain" />
         )}
         {media === "video" && <video src={src} controls playsInline preload="metadata" className="mt-4 max-h-[60vh] w-full rounded-md bg-black" />}
         {media === "audio" && <audio src={src} controls preload="metadata" className="mt-4 w-full" />}

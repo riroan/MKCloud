@@ -24,11 +24,12 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
     ...(kind ? { kind } : {}),
     ...(q ? { OR: [{ name: { contains: q } }, { text: { contains: q } }] } : {}),
   };
-  const [rows, usage, stamp, folders] = await Promise.all([
+  const [rows, usage, stamp, folders, kinds] = await Promise.all([
     prisma.file.findMany({ where, select: FILE_SELECT, orderBy: { id: "desc" }, take: limit + 1 }),
     getUsage(userId),
     listStamp(userId),
     listFolders(userId),
+    prisma.file.groupBy({ by: ["kind"], where: { userId, deletedAt: null } }),
   ]);
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit).reverse().map(toFileItem);
@@ -46,6 +47,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
       <Chat
         items={items}
         folders={folders}
+        kinds={kinds.map((k) => k.kind)}
         usage={usage}
         stamp={stamp}
         device={device}

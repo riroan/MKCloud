@@ -23,7 +23,7 @@ export function PhotoGrid({ items, actions }: { items: FileItem[]; actions: Item
       >
         {dayLabel(day.items[0].createdAt)}
       </h2>
-      <ul className="grid grid-cols-3 gap-1 sm:grid-cols-4 md:grid-cols-5">
+      <ul className="grid grid-cols-3 gap-0.5 overflow-hidden rounded-lg sm:grid-cols-4 md:grid-cols-5">
         {day.items.map((item) => (
           <li key={item.id}>
             <Tile item={item} actions={actions} />
@@ -36,7 +36,7 @@ export function PhotoGrid({ items, actions }: { items: FileItem[]; actions: Item
 
 const Tile = memo(function Tile({ item, actions }: { item: FileItem; actions: ItemActions }) {
   const [failed, setFailed] = useState(false);
-  const className = "relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-md bg-elevated";
+  const className = "relative flex aspect-square w-full items-center justify-center overflow-hidden bg-elevated focus-visible:z-10 focus-visible:shadow-[inset_0_0_0_3px_var(--color-accent)]";
   const inner = (
     <>
       {item.kind === "image" && !failed ? (

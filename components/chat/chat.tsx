@@ -3,13 +3,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDown, RotateCw, Search, X } from "lucide-react";
-import { KindIcon } from "@/components/kind-icon";
+import { ArrowDown, Search, X } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
-import { fileKind } from "@/lib/file-kind";
 import type { FileItem, Usage } from "@/lib/files";
-import { dayLabel, formatBytes, formatEta, groupByDay } from "@/lib/format";
+import { dayLabel, formatBytes, groupByDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { api } from "@/components/items/api";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
@@ -23,6 +21,7 @@ import { Bubble } from "./bubble";
 import { Album, groupRuns } from "./album";
 import { FloatingDate } from "./floating-date";
 import { Composer } from "./composer";
+import { OutgoingUploads, PendingBubble, type PendingNote } from "./outgoing";
 import { PhotoGrid } from "./photo-grid";
 import { useTimelineWindow } from "./use-timeline-window";
 
@@ -53,6 +52,7 @@ export function Chat({
   kind,
   moreHref,
   folders,
+  kinds,
 }: {
   items: FileItem[];
   usage: Usage;
@@ -62,6 +62,8 @@ export function Chat({
   kind: string;
   moreHref: string | null;
   folders: FolderItem[];
+  /** 가진 항목의 종류들 — 없는 종류의 칩은 보여주지 않는다 */
+  kinds: string[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -172,18 +174,50 @@ export function Chat({
     [add],
   );
 
-  const sendText = async (text: string): Promise<boolean> => {
+  // ─── 글: 누르는 즉시 말풍선으로 보이고 뒤에서 보낸다. 실패하면 말풍선에 남아 있다가 연결되면 다시 보낸다 ───
+  const [pendingNotes, setPendingNotes] = useState<PendingNote[]>([]);
+  const noteKey = useRef(1);
+  const forget = (key: number) => setPendingNotes((list) => list.filter((n) => n.key !== key));
+  const deliver = async (note: PendingNote) => {
+    setPendingNotes((list) => list.map((n) => (n.key === note.key ? { ...n, status: "sending" } : n)));
     try {
-      const { item } = await api<{ item: FileItem }>("/api/notes", "POST", { text, device });
+      const { item } = await api<{ item: FileItem }>("/api/notes", "POST", { text: note.text, device });
       stickRef.current = true;
       setSent((s) => [...s, { item, stamp: stampRef.current }]);
+      forget(note.key);
       refresh();
-      return true;
     } catch (e) {
-      toast((e as Error).message === "quota_exceeded" ? "저장 공간이 부족해" : "보내지 못했어 — 연결을 확인해줘", "error");
-      return false;
+      setPendingNotes((list) => list.map((n) => (n.key === note.key ? { ...n, status: "failed" } : n)));
+      if ((e as Error).message === "quota_exceeded") toast("저장 공간이 부족해", "error");
     }
   };
+  const sendText = (text: string) => {
+    const note: PendingNote = { key: noteKey.current++, text, status: "sending" };
+    setPendingNotes((list) => [...list, note]);
+    stickRef.current = true;
+    requestAnimationFrame(() => scrollToBottom(true));
+    void deliver(note);
+  };
+  // 연결이 돌아오면 못 보낸 글을 순서대로 다시
+  const resend = useRef(() => {});
+  useEffect(() => {
+    resend.current = async () => {
+      for (const note of pendingNotes) if (note.status === "failed") await deliver(note);
+    };
+  });
+  useEffect(() => {
+    const onOnline = () => resend.current();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
+  // 못 보낸 글을 두고 닫으려 하면 확인
+  const unsent = pendingNotes.length > 0;
+  useEffect(() => {
+    if (!unsent) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsent]);
 
   // 화면 어디에든 붙여넣기: 파일·스크린샷은 바로 보내고, 글은 작성 칸에 넣는다
   useEffect(() => {
@@ -305,7 +339,7 @@ export function Chat({
           ) : (
             <>
               <nav aria-label="종류" className="scrollbar-hidden fade-end flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-6">
-                {FILTERS.map((f) => (
+                {FILTERS.filter((f) => !f.kind || f.kind === kind || kinds.includes(f.kind)).map((f) => (
                   <Link
                     key={f.kind}
                     href={hrefFor({ kind: f.kind })}
@@ -355,7 +389,7 @@ export function Chat({
           </p>
         )}
 
-        {list.length === 0 && uploads.length === 0 && (
+        {list.length === 0 && uploads.length === 0 && !unsent && (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center">
             {filtered ? (
               <p className="text-body-s text-text-3">찾는 게 없어.</p>
@@ -391,7 +425,7 @@ export function Chat({
                     items={run.items}
                     head={run.head}
                     mine={item.device === device}
-                    fresh={item.id > initialLastId}
+                    fresh={item.id > initialLastId && !sentIds.has(item.id)}
                     actions={actions}
                   />
                 ) : (
@@ -399,7 +433,7 @@ export function Chat({
                     key={item.id}
                     item={item}
                     mine={item.device === device}
-                    fresh={item.id > initialLastId}
+                    fresh={item.id > initialLastId && !sentIds.has(item.id)}
                     actions={actions}
                     head={run.head}
                     tail={run.tail}
@@ -411,51 +445,10 @@ export function Chat({
             </section>
           ))}
 
-        {/* 보내는 중 */}
-        {uploads.map((u) => (
-          <div key={u.key} className="flex flex-row-reverse items-end gap-1.5">
-            <div className="w-72 max-w-[82%] overflow-hidden rounded-[1.125rem] rounded-br-md bg-bubble">
-              <div className="flex items-center gap-3 py-2.5 pl-2.5 pr-4">
-                <KindIcon kind={fileKind(u.name)} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-body-s font-medium">{u.name}</p>
-                  <p className={cn("mt-0.5 text-micro tabular-nums", u.status === "error" ? "text-danger" : "text-text-3")}>
-                    {u.status === "error"
-                      ? u.error
-                      : u.status === "queued"
-                        ? `대기 중 · ${formatBytes(u.size)}`
-                        : u.status === "waiting"
-                          ? `연결을 기다리는 중 · ${Math.round(u.progress * 100)}%`
-                        : `${Math.round(u.progress * 100)}% · ${formatBytes(u.size)}${u.eta && u.eta >= 5 ? ` · ${formatEta(u.eta)} 남음` : ""}`}
-                  </p>
-                </div>
-              </div>
-              <div
-                role="progressbar"
-                aria-label={`${u.name} 보내는 중`}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(u.progress * 100)}
-                className="h-1 bg-black/20"
-              >
-                <div
-                  className={cn("h-full transition-[width] duration-200", u.status === "error" ? "bg-danger" : "bg-accent")}
-                  style={{ width: `${u.status === "error" ? 100 : u.progress * 100}%` }}
-                />
-              </div>
-            </div>
-            <div className="mb-1 flex items-center">
-              {u.status === "error" && (
-                <button type="button" aria-label="다시 보내기" title="다시 보내기" className={iconButtonClass} onClick={() => retry(u.key)}>
-                  <RotateCw className="w-4 h-4" aria-hidden />
-                </button>
-              )}
-              <button type="button" aria-label="취소" title="취소" className={iconButtonClass} onClick={() => cancel(u.key)}>
-                <X className="w-4 h-4" aria-hidden />
-              </button>
-            </div>
-          </div>
+        {pendingNotes.map((note) => (
+          <PendingBubble key={note.key} note={note} onRetry={() => void deliver(note)} onDiscard={() => forget(note.key)} />
         ))}
+        <OutgoingUploads uploads={uploads} onRetry={retry} onCancel={cancel} />
       </div>
 
       {showJump && (

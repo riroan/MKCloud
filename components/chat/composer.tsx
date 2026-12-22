@@ -16,7 +16,7 @@ export function Composer({
   onEditLast,
 }: {
   device: string;
-  onSendText: (text: string) => Promise<boolean>;
+  onSendText: (text: string) => void;
   onFiles: (files: File[]) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   /** 빈 칸에서 ↑ — 방금 보낸 메모 고치기 (슬랙처럼) */
@@ -58,17 +58,12 @@ export function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 처음 한 번만
   }, []);
 
-  const send = async () => {
+  const send = () => {
     const value = text.trim();
     if (!value) return;
     setText("");
     requestAnimationFrame(resize);
-    const ok = await onSendText(value);
-    // 실패하면 쓴 글을 되돌려 놓는다
-    if (!ok) {
-      if (!inputRef.current?.value) setText(value);
-      requestAnimationFrame(resize);
-    }
+    onSendText(value);
   };
 
   return (
@@ -117,7 +112,7 @@ export function Composer({
               // 한글 조합 중 Enter 는 글자 확정이므로 보내지 않는다
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && device !== "mobile") {
                 e.preventDefault();
-                void send();
+                send();
               } else if (e.key === "ArrowUp" && text === "" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 onEditLast();
@@ -131,7 +126,9 @@ export function Composer({
           aria-label="보내기"
           title="보내기"
           disabled={!canSend}
-          onClick={() => void send()}
+          // 폰에서 누를 때 글 칸의 포커스를 뺏지 않는다 — 키보드가 내려갔다 올라오지 않고 이어서 쓰게
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={send}
           className={cn(
             "pressable flex h-11 w-11 shrink-0 items-center justify-center rounded-full",
             canSend ? "bg-accent text-accent-ink hover:brightness-110" : "bg-elevated text-text-4",

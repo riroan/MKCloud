@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { keepLocalPreview } from "./local-previews";
 import { goLogin } from "@/lib/go-login";
 import type { FileItem } from "@/lib/files";
 
@@ -14,6 +15,8 @@ export type Upload = {
   error?: string;
   /** 다 올리기까지 남은 시간(초) 추정 — 아직 모르면 없음 */
   eta?: number;
+  /** 사진이면 기기 안의 원본 주소 — 올라가는 동안에도 그림으로 보이게 */
+  preview?: string;
 };
 
 export type UploadDone = { item: FileItem; duplicate: boolean };
@@ -92,9 +95,12 @@ class UploadQueue {
     this.patch(key, { progress, eta: rate > 0 ? (1 - progress) / rate : undefined });
   }
 
-  private drop(key: number) {
+  private drop(key: number, done = false) {
     this.jobs.delete(key);
     this.rates.delete(key);
+    // 다 올라간 사진의 주소는 말풍선이 이어서 쓴다 (keepLocalPreview) — 취소한 것만 여기서 정리
+    const gone = this.uploads.find((u) => u.key === key);
+    if (gone?.preview && !done) URL.revokeObjectURL(gone.preview);
     this.set(this.uploads.filter((u) => u.key !== key));
   }
 
@@ -107,7 +113,8 @@ class UploadQueue {
       const key = this.nextKey++;
       this.jobs.set(key, { file, folderId, attempts: 0 });
       this.waiting.push(key);
-      return { key, name: file.name, size: file.size, progress: 0, status: "queued" as const };
+      const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+      return { key, name: file.name, size: file.size, progress: 0, status: "queued" as const, preview };
     });
     this.set([...this.uploads, ...added]);
     this.pump();
@@ -150,8 +157,11 @@ class UploadQueue {
         try {
           const done = job.file.size > CHUNKED_FROM ? await this.sendChunked(key, job, abort.signal) : await this.sendWhole(key, job, abort.signal);
           this.active.delete(key);
+          const preview = this.uploads.find((u) => u.key === key)?.preview;
+          const keep = !!preview && !done.duplicate;
+          if (keep) keepLocalPreview(done.item.id, preview);
           this.onDone(done);
-          this.drop(key);
+          this.drop(key, keep);
           break;
         } catch (e) {
           if (abort.signal.aborted) return; // 취소됨 — cancel() 이 정리했다

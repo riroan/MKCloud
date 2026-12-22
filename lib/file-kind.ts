@@ -65,6 +65,9 @@ export function isHeic(name: string): boolean {
   return ext === "heic" || ext === "heif";
 }
 
+/** 움직이는 그림일 수 있어 줄인 이미지로 바꾸면 안 되는 형식 */
+export const isGif = (name: string) => extOf(name) === "gif";
+
 export type PreviewKind = "image" | "video" | "audio" | "text" | "tab";
 
 /** 미리보기 방식: 이미지·영상·음악·글·코드는 앱 안에서, PDF 는 새 탭, 나머지는 null(다운로드만).

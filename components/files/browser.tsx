@@ -1150,10 +1150,17 @@ const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where
             {item.starred && <Star className="h-3 w-3 shrink-0 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           </span>
           <span className="block truncate text-micro tabular-nums text-text-3" suppressHydrationWarning>
-            {formatBytes(item.size)} · {formatDate(item.createdAt)}
-            {where && ` · ${where}`}
-            {item.shareToken && " · 공유 중"}
+            {/* 넓은 화면에서는 크기·날짜가 오른쪽 열로 간다 */}
+            <span className="md:hidden">
+              {formatBytes(item.size)} · {formatDate(item.createdAt)}
+              {(where || item.shareToken) && " · "}
+            </span>
+            {[where, item.shareToken && "공유 중"].filter(Boolean).join(" · ")}
           </span>
+        </span>
+        <span className="hidden w-20 shrink-0 text-right text-caption tabular-nums text-text-3 md:block">{formatBytes(item.size)}</span>
+        <span className="hidden w-28 shrink-0 text-right text-caption tabular-nums text-text-3 md:block" suppressHydrationWarning>
+          {formatDate(item.createdAt)}
         </span>
       </ItemOpen>
       <QuickAction item={item} actions={actions} />
