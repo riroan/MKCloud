@@ -128,7 +128,7 @@ export const Bubble = memo(function Bubble({
     </button>
   ) : showFrame ? (
     <button type="button" onClick={() => actions.preview(item)} aria-label={`${item.name} 재생`} className="relative block">
-      <VideoFrame item={item} className="h-56 w-56 rounded-[inherit] sm:h-64 sm:w-64" onError={() => setThumbFailed(true)} />
+      <VideoFrame item={item} size="sm" className="h-56 w-56 rounded-[inherit] sm:h-64 sm:w-64" onError={() => setThumbFailed(true)} />
       <span className="absolute inset-0 m-auto flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white">
         <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden />
       </span>

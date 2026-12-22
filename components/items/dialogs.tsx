@@ -13,7 +13,7 @@ import { useKeep } from "@/components/ui/use-keep";
 import { Input } from "@/components/ui/input";
 import { KIND_LABELS } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
-import { formatBytes } from "@/lib/format";
+import { clock, formatBytes } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
 import { copyText } from "./clipboard";
 
@@ -27,6 +27,8 @@ export function InfoDialog({ item, folders, onClose }: { item: FileItem | null; 
     ? [
         ["종류", KIND_LABELS[shown.kind] ?? "기타"],
         shown.text !== null ? ["길이", `${shown.text.length.toLocaleString("ko-KR")}자`] : ["크기", `${formatBytes(shown.size)} (${shown.size.toLocaleString("ko-KR")} 바이트)`],
+        ...(shown.width && shown.height ? ([["해상도", `${shown.width} × ${shown.height}`]] as [string, string][]) : []),
+        ...(shown.duration !== null ? ([["재생 시간", clock(shown.duration)]] as [string, string][]) : []),
         ["올린 때", fullDate(shown.createdAt)],
         ["보낸 기기", shown.device === "mobile" ? "폰" : "컴퓨터"],
         ["위치", folderPathLabel(folders, shown.folderId) || "내 파일"],

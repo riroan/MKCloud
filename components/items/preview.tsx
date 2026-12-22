@@ -207,6 +207,8 @@ export function PreviewDialog({
                 {kind === "video" ? (
                   <video
                     src={downloadUrl(item.id, true)}
+                    // 영상이 오기 전에도 첫 장면이 보이게
+                    poster={current.width !== null ? `/api/files/${item.id}/thumb?size=sm` : undefined}
                     controls
                     autoPlay
                     playsInline

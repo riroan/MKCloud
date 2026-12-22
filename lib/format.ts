@@ -123,3 +123,11 @@ export function splitLinks(text: string): TextPart[] {
   if (last < text.length) parts.push({ type: "text", value: text.slice(last) });
   return parts;
 }
+
+/** 재생 시간 — 75 → "1:15", 3675 → "1:01:15" */
+export function clock(seconds: number): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return h > 0 ? `${h}:${two(m)}:${two(seconds % 60)}` : `${m}:${two(seconds % 60)}`;
+}

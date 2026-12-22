@@ -804,7 +804,7 @@ export function Browser({
         >
           <span className="mr-1 whitespace-nowrap text-caption font-semibold">
             {picked.length}개 선택
-            <span className="hidden font-mono font-normal text-text-3 sm:inline"> · {formatBytes(picked.reduce((sum, p) => sum + p.size, 0))}</span>
+            <span className="hidden font-normal tabular-nums text-text-3 sm:inline"> · {formatBytes(picked.reduce((sum, p) => sum + p.size, 0))}</span>
           </span>
           {picked.length < list.length && (
             <Button variant="ghost" size="sm" onClick={selectAll} aria-label="전체 선택" title="전체 선택 (⌘A)">

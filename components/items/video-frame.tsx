@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FileItem } from "@/lib/files";
+import { clock } from "@/lib/format";
 import { downloadUrl } from "./api";
 
 const POSTER_WIDTH = 700;
@@ -39,7 +40,7 @@ export async function savePoster(item: FileItem, video: HTMLVideoElement): Promi
 // 영상의 첫 장면 + 왼쪽 아래에 길이 (사진 앱처럼). 저장해 둔 그림이 있으면 그것을, 없으면 화면 가까이 왔을 때
 // 영상 앞부분만 받아(preload=metadata) 그리고 그림으로 남긴다. 못 그리면 onError 로 알려 아이콘으로 바꾸게 한다.
 // 감싸는 요소가 relative 여야 길이가 제자리에 붙는다.
-export function VideoFrame({ item, className, onError }: { item: FileItem; className?: string; onError: () => void }) {
+export function VideoFrame({ item, size = "md", className, onError }: { item: FileItem; size?: "md" | "sm"; className?: string; onError: () => void }) {
   const [justSaved, setJustSaved] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [seconds, setSeconds] = useState(item.duration);
@@ -59,7 +60,7 @@ export function VideoFrame({ item, className, onError }: { item: FileItem; class
     <>
       {poster ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={`/api/files/${item.id}/thumb?size=md`} alt="" loading="lazy" className={`bg-elevated ${cover}`} onError={() => setPosterFailed(true)} />
+        <img src={`/api/files/${item.id}/thumb?size=${size}`} alt="" loading="lazy" className={`bg-elevated ${cover}`} onError={() => setPosterFailed(true)} />
       ) : near ? (
         <video
           src={`${downloadUrl(item.id, true)}#t=0.5`}
@@ -78,7 +79,7 @@ export function VideoFrame({ item, className, onError }: { item: FileItem; class
       )}
       {seconds !== null && (
         <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1 text-micro tabular-nums text-white">
-          {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+          {clock(seconds)}
         </span>
       )}
     </>

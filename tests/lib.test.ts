@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { expect } from "./expect";
 import { fileKind, inlineType, previewKind } from "../lib/file-kind";
-import { dayKey, dayLabel, formatBytes, formatEta, groupByDay, splitLinks, timeLabel } from "../lib/format";
+import { clock, dayKey, dayLabel, formatBytes, formatEta, groupByDay, splitLinks, timeLabel } from "../lib/format";
 import { cleanName, contentDisposition } from "../lib/names";
 import { parseRange } from "../lib/range";
 
@@ -162,4 +162,8 @@ test("sameItem: 내용이 같으면 같은 항목", async () => {
   const f = () => {};
   expect(sameItemProps({ item, f }, { item: { ...item }, f })).toBe(true);
   expect(sameItemProps({ item, f }, { item, f: () => {} })).toBe(false);
+});
+
+test("clock: 분:초, 한 시간이 넘으면 시:분:초", () => {
+  expect([clock(8), clock(75), clock(600), clock(3675)]).toEqual(["0:08", "1:15", "10:00", "1:01:15"]);
 });
