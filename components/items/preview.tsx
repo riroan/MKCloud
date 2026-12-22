@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
 import * as RD from "@radix-ui/react-dialog";
-import { ChevronLeft, ChevronRight, Copy, Download, Link2, Star, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Download, Link2, Music, Star, Trash2, X } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useKeep } from "@/components/ui/use-keep";
@@ -215,7 +215,16 @@ export function PreviewDialog({
                 ) : kind === "text" ? (
                   <TextPreview item={item} />
                 ) : kind === "audio" ? (
-                  <audio src={downloadUrl(item.id, true)} controls autoPlay onClick={(e) => e.stopPropagation()} className="w-full max-w-md" />
+                  <div
+                    className="flex w-full max-w-md flex-col items-center gap-5 rounded-xl border border-white/10 bg-white/5 px-5 pb-5 pt-10"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span aria-hidden className="flex h-24 w-24 items-center justify-center rounded-full bg-white/10">
+                      <Music className="h-10 w-10" />
+                    </span>
+                    <p className="line-clamp-2 text-center text-body font-medium [overflow-wrap:anywhere]">{item.name.replace(/\.[^.]+$/, "")}</p>
+                    <audio src={downloadUrl(item.id, true)} controls autoPlay className="w-full" />
+                  </div>
                 ) : (
                   <ImageStage
                     item={item}
