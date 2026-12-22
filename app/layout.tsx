@@ -4,8 +4,8 @@ import "./globals.css";
 import { SPLASH_SIZES } from "@/lib/splash";
 
 const geistSans = Geist({ subsets: ["latin"], variable: "--font-geist-sans", display: "swap" });
-// 크기·시각 같은 숫자 표시용
-const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", display: "swap" });
+// 코드·주소 표시용 — 첫 화면에는 거의 안 쓰여 미리 받지 않는다
+const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", display: "swap", preload: false });
 
 export const metadata: Metadata = {
   title: "MKCloud",

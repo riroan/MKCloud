@@ -1,9 +1,33 @@
 "use client";
 
+import { useEffect } from "react";
 import * as RD from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
 
-// 화면 가운데 뜨는 다이얼로그. 제목은 필수 (스크린리더), 설명은 선택.
+// 폰 키보드가 가린 높이를 --kb, 남은 높이를 --vvh 에 적는다. 아이폰은 키보드가 떠도 화면 크기가 그대로라
+// 아래에 붙은 시트가 키보드 뒤로 숨는다 — 이 값만큼 올린다 (globals.css .dialog-content).
+function useKeyboardInset(active: boolean) {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!active || !vv) return;
+    const root = document.documentElement;
+    const apply = () => {
+      root.style.setProperty("--kb", `${Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))}px`);
+      root.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
+    };
+    apply();
+    vv.addEventListener("resize", apply);
+    vv.addEventListener("scroll", apply);
+    return () => {
+      vv.removeEventListener("resize", apply);
+      vv.removeEventListener("scroll", apply);
+      root.style.removeProperty("--kb");
+      root.style.removeProperty("--vvh");
+    };
+  }, [active]);
+}
+
+// 다이얼로그 — 맥에서는 화면 가운데, 폰에서는 아래에서 올라오는 시트. 제목은 필수 (스크린리더), 설명은 선택.
 export function Dialog({
   open,
   onOpenChange,
@@ -19,6 +43,7 @@ export function Dialog({
   children: React.ReactNode;
   className?: string;
 }) {
+  useKeyboardInset(open);
   return (
     <RD.Root open={open} onOpenChange={onOpenChange}>
       <RD.Portal>

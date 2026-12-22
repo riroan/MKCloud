@@ -439,3 +439,49 @@ button:not(:disabled),
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* ─── 다이얼로그: 닫힐 때도 부드럽게, 폰에서는 아래에서 올라오는 시트로 ─── */
+@keyframes mkFadeOut {
+  to {
+    opacity: 0;
+  }
+}
+.dialog-overlay[data-state="closed"],
+.dialog-content[data-state="closed"],
+.preview-content[data-state="closed"] {
+  animation: mkFadeOut 140ms ease-in forwards;
+}
+.preview-content[data-state="open"] {
+  animation: mkFade var(--duration-micro) var(--ease-out);
+}
+@media (max-width: 639px) {
+  .dialog-content {
+    inset: auto 0 var(--kb, 0px) 0;
+    width: 100%;
+    max-width: none;
+    /* 가운데 정렬용 -50% 이동(Tailwind translate)을 끈다 */
+    --tw-translate-x: 0;
+    --tw-translate-y: 0;
+    max-height: calc(var(--vvh, 100dvh) - max(env(safe-area-inset-top), 1rem) - 0.5rem);
+    border-width: 1px 0 0;
+    border-radius: 1.5rem 1.5rem 0 0;
+    padding-bottom: max(env(safe-area-inset-bottom), 1.25rem);
+    overscroll-behavior: contain;
+  }
+  .dialog-content[data-state="open"] {
+    animation: mkSheetIn 280ms var(--ease-out);
+  }
+  .dialog-content[data-state="closed"] {
+    animation: mkSheetOut 180ms ease-in forwards;
+  }
+}
+@keyframes mkSheetIn {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes mkSheetOut {
+  to {
+    transform: translateY(100%);
+  }
+}

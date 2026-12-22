@@ -6,6 +6,7 @@ import * as RD from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, Copy, Download, Link2, Star, Trash2, X } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { useKeep } from "@/components/ui/use-keep";
 import { opensInApp, previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { formatBytes, formatDate } from "@/lib/format";
@@ -22,7 +23,7 @@ const toolClass = cn(iconButtonClass, "h-11 w-11 text-white/85 hover:bg-white/10
 // 사진·영상·음악·글·코드를 화면 가득 보기. 지금 화면의 볼 수 있는 항목끼리 ← → 키, 양옆 버튼, 좌우로 밀기로 넘겨 본다.
 // 버튼은 폰에서는 엄지가 닿는 아래에, 맥에서는 위 오른쪽에.
 export function PreviewDialog({
-  item,
+  item: opened,
   items = [],
   onNavigate,
   actions,
@@ -39,12 +40,13 @@ export function PreviewDialog({
   /** 서버에 더 오래된 항목이 남아 있으면 — 앞쪽 끝이 가까워질 때 불러 이어서 넘기게 */
   onNeedMore?: (() => void) | null;
 }) {
+  const item = useKeep(opened);
   const kind = item ? previewKind(item.name) : null;
   const gallery = item ? items.filter(viewable) : [];
   const index = item ? gallery.findIndex((i) => i.id === item.id) : -1;
   const prev = index > 0 ? gallery[index - 1] : null;
   const next = index >= 0 && index < gallery.length - 1 ? gallery[index + 1] : null;
-  const nearStart = !!item && index >= 0 && index < 5;
+  const nearStart = !!opened && index >= 0 && index < 5;
   useEffect(() => {
     if (nearStart) onNeedMore?.();
   }, [nearStart, onNeedMore]);
@@ -62,7 +64,7 @@ export function PreviewDialog({
     onClose();
   };
   // 옆 사진을 미리 받아 둬서 넘길 때 바로 뜨게
-  for (const near of [prev, next]) if (near && previewKind(near.name) === "image") preload(viewSrc(near), { as: "image" });
+  if (opened) for (const near of [prev, next]) if (near && previewKind(near.name) === "image") preload(viewSrc(near), { as: "image" });
   // 미리보기를 연 뒤 즐겨찾기 등이 바뀌었으면 목록의 새 값으로
   const current = item ? (items.find((i) => i.id === item.id) ?? item) : null;
   const toast = useToast();
@@ -79,11 +81,11 @@ export function PreviewDialog({
   const fromMedia = (target: EventTarget) => target instanceof HTMLMediaElement;
 
   return (
-    <RD.Root open={!!item} onOpenChange={(open) => !open && close()}>
+    <RD.Root open={!!opened} onOpenChange={(open) => !open && close()}>
       <RD.Portal>
         <RD.Overlay className="dialog-overlay fixed inset-0 z-50 bg-[#05070b]/95" />
         <RD.Content
-          className="fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)_auto] text-white focus:outline-none sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-rows-[auto_minmax(0,1fr)]"
+          className="preview-content fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)_auto] text-white focus:outline-none sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-rows-[auto_minmax(0,1fr)]"
           aria-describedby={undefined}
           // ← → 로 넘길 때 닫기 버튼에 포커스 링이 생기지 않게 화면 자체에 포커스
           tabIndex={-1}

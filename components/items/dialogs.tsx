@@ -9,6 +9,7 @@ import { folderPathLabel, type FolderItem } from "@/lib/folders";
 import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { useKeep } from "@/components/ui/use-keep";
 import { Input } from "@/components/ui/input";
 import { KIND_LABELS } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
@@ -21,19 +22,20 @@ const fullDate = (iso: string) =>
 
 // 항목 정보 — 종류·크기·올린 때·보낸 기기·위치·공유 상태
 export function InfoDialog({ item, folders, onClose }: { item: FileItem | null; folders: FolderItem[]; onClose: () => void }) {
-  const rows: [string, string][] = item
+  const shown = useKeep(item);
+  const rows: [string, string][] = shown
     ? [
-        ["종류", KIND_LABELS[item.kind] ?? "기타"],
-        item.text !== null ? ["길이", `${item.text.length.toLocaleString("ko-KR")}자`] : ["크기", `${formatBytes(item.size)} (${item.size.toLocaleString("ko-KR")} 바이트)`],
-        ["올린 때", fullDate(item.createdAt)],
-        ["보낸 기기", item.device === "mobile" ? "폰" : "컴퓨터"],
-        ["위치", folderPathLabel(folders, item.folderId) || "내 파일"],
+        ["종류", KIND_LABELS[shown.kind] ?? "기타"],
+        shown.text !== null ? ["길이", `${shown.text.length.toLocaleString("ko-KR")}자`] : ["크기", `${formatBytes(shown.size)} (${shown.size.toLocaleString("ko-KR")} 바이트)`],
+        ["올린 때", fullDate(shown.createdAt)],
+        ["보낸 기기", shown.device === "mobile" ? "폰" : "컴퓨터"],
+        ["위치", folderPathLabel(folders, shown.folderId) || "내 파일"],
         [
           "공유",
-          item.shareToken
+          shown.shareToken
             ? [
-                item.shareExpiresAt ? `${fullDate(item.shareExpiresAt)}까지` : "끌 때까지",
-                item.shareHasPassword ? "비밀번호 있음" : null,
+                shown.shareExpiresAt ? `${fullDate(shown.shareExpiresAt)}까지` : "끌 때까지",
+                shown.shareHasPassword ? "비밀번호 있음" : null,
               ]
                 .filter(Boolean)
                 .join(" · ")
@@ -43,9 +45,9 @@ export function InfoDialog({ item, folders, onClose }: { item: FileItem | null; 
     : [];
   return (
     <Dialog open={!!item} onOpenChange={(open) => !open && onClose()} title="정보">
-      {item && (
+      {shown && (
         <>
-          <p className="mt-1 break-all text-body-s font-medium text-text-2">{item.name}</p>
+          <p className="mt-1 break-all text-body-s font-medium text-text-2">{shown.name}</p>
           <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-body-s">
             {rows.map(([label, value]) => (
               <Fragment key={label}>
@@ -76,9 +78,10 @@ export function RenameDialog({
   onClose: () => void;
   onRename: (item: FileItem, name: string) => void;
 }) {
+  const shown = useKeep(item);
   return (
     <Dialog open={!!item} onOpenChange={(open) => !open && onClose()} title="이름 바꾸기">
-      {item && <RenameForm key={item.id} item={item} onClose={onClose} onRename={onRename} />}
+      {shown && <RenameForm key={shown.id} item={shown} onClose={onClose} onRename={onRename} />}
     </Dialog>
   );
 }
@@ -139,9 +142,10 @@ export function ShareDialog({
   onClose: () => void;
   onSave: (item: FileItem, body: ShareBody, done: string) => void;
 }) {
+  const shown = useKeep(item);
   return (
     <Dialog open={!!item} onOpenChange={(open) => !open && onClose()} title="공유 설정">
-      {item && <ShareForm key={item.id} item={item} onClose={onClose} onSave={onSave} />}
+      {shown && <ShareForm key={shown.id} item={shown} onClose={onClose} onSave={onSave} />}
     </Dialog>
   );
 }
@@ -277,9 +281,10 @@ export function EditNoteDialog({
   onClose: () => void;
   onSave: (item: FileItem, text: string) => void;
 }) {
+  const shown = useKeep(item);
   return (
     <Dialog open={!!item} onOpenChange={(open) => !open && onClose()} title="메모 고치기" className="max-w-md">
-      {item && <EditNoteForm key={item.id} item={item} onClose={onClose} onSave={onSave} />}
+      {shown && <EditNoteForm key={shown.id} item={shown} onClose={onClose} onSave={onSave} />}
     </Dialog>
   );
 }

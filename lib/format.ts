@@ -79,6 +79,24 @@ export function timeLabel(iso: string): string {
   return hm(new Date(iso));
 }
 
+/** 글 전체가 주소 하나뿐이면 보기 좋게 나눈 것 (아니면 null). 한글 주소는 풀어서 보여준다. */
+export function soleLink(text: string): { href: string; host: string; path: string } | null {
+  const value = text.trim();
+  if (!/^https?:\/\/\S+$/i.test(value)) return null;
+  try {
+    const url = new URL(value);
+    let path = (url.pathname === "/" ? "" : url.pathname) + url.search;
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // 풀 수 없는 글자가 섞여 있으면 그대로
+    }
+    return { href: url.href, host: url.hostname.replace(/^www\./, ""), path };
+  } catch {
+    return null;
+  }
+}
+
 export type TextPart = { type: "text" | "link"; value: string };
 
 /** 글 속 http(s) 주소를 링크 조각으로 나눔. 문장 끝 구두점은 링크에서 뺀다. */

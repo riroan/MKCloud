@@ -163,14 +163,16 @@ const subscribeOnline = (onChange: () => void) => {
   };
 };
 
-/** 인터넷이 끊기면 화면 아래에 알린다 — 다시 붙으면 저절로 사라지고 올리던 건 이어서 */
+/** 인터넷이 끊기면 필터 줄 아래에 알린다 — 다시 붙으면 저절로 사라지고 올리던 건 이어서 */
 export function OfflineBanner() {
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   if (online) return null;
   return (
     <div
       role="status"
-      className="pointer-events-none fixed inset-x-0 bottom-24 z-40 mx-auto flex w-fit items-center gap-2 rounded-full bg-text px-4 py-2 text-caption font-semibold text-app shadow-float"
+      // 아래에 두면 방금 쓴 글을 가린다
+      style={{ top: "calc(var(--header-h) + 3.5rem)" }}
+      className="pointer-events-none fixed inset-x-0 z-40 mx-auto flex w-fit items-center gap-2 rounded-full bg-text px-4 py-2 text-caption font-semibold text-app shadow-float"
     >
       <WifiOff className="w-4 h-4" aria-hidden />
       오프라인 — 다시 연결되면 이어서 할게

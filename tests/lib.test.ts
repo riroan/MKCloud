@@ -144,3 +144,22 @@ test("scopeAllows: 보내기만은 API 불가, 읽기는 GET 만, 전체는 다"
   expect(scopeAllows("full", "DELETE")).toBe(true);
   expect(scopeAllows("bogus", "GET")).toBe(false);
 });
+
+test("soleLink: 주소만 있는 글", async () => {
+  const { soleLink } = await import("../lib/format");
+  expect(soleLink(" https://www.example.com/a/b?q=1 \n")).toEqual({ href: "https://www.example.com/a/b?q=1", host: "example.com", path: "/a/b?q=1" });
+  expect(soleLink("https://ko.wikipedia.org/wiki/%EC%84%9C%EC%9A%B8")!.path).toBe("/wiki/서울");
+  expect(soleLink("https://example.com/%E0%A4%A")!.path).toBe("/%E0%A4%A");
+  expect(soleLink("봐 https://example.com")).toBeNull();
+  expect(soleLink("javascript:alert(1)")).toBeNull();
+});
+
+test("sameItem: 내용이 같으면 같은 항목", async () => {
+  const { sameItem, sameItemProps } = await import("../lib/same-item");
+  const item = { id: 1, name: "a", starred: false } as never as import("../lib/files").FileItem;
+  expect(sameItem(item, { ...item })).toBe(true);
+  expect(sameItem(item, { ...item, starred: true })).toBe(false);
+  const f = () => {};
+  expect(sameItemProps({ item, f }, { item: { ...item }, f })).toBe(true);
+  expect(sameItemProps({ item, f }, { item, f: () => {} })).toBe(false);
+});

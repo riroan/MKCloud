@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useState } from "react";
-import { Copy, Download, Folder, Laptop, Link2, Play, Smartphone, Star } from "lucide-react";
+import { ArrowUpRight, Copy, Download, Folder, Globe, Laptop, Link2, Play, Smartphone, Star } from "lucide-react";
 import { Highlight } from "@/components/highlight";
 import { KindIcon } from "@/components/kind-icon";
 import { brokenImageRef, downloadUrl, setDownloadDrag } from "@/components/items/api";
@@ -14,7 +14,7 @@ import { iconButtonClass } from "@/components/ui/button";
 import { previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { sameItemProps } from "@/lib/same-item";
-import { formatBytes, splitLinks, timeLabel } from "@/lib/format";
+import { formatBytes, soleLink, splitLinks, timeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 // 사진은 제 비율대로 — 세로 스크린샷도 잘리지 않게. 아주 길쭉한 것만 끝을 조금 자른다.
@@ -65,7 +65,24 @@ export const Bubble = memo(function Bubble({
   const { menu, onContextMenu } = useContextMenu();
   const hasMeta = tail || item.starred || !!folderName || !!item.shareToken;
 
-  const body = isNote ? (
+  const link = isNote ? soleLink(item.text!) : null;
+  const body = link ? (
+    // 주소만 보낸 메모 — 어느 사이트인지 한눈에 보이고 어디를 눌러도 열리게
+    <a href={link.href} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 py-2.5 pl-2.5 pr-3.5">
+      <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-accent/12 text-accent">
+        <Globe className="h-5 w-5" />
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-body-s font-medium">
+          <Highlight text={link.host} query={query} />
+        </span>
+        <span className="line-clamp-2 break-all text-micro text-text-3">
+          <Highlight text={link.path || "/"} query={query} />
+        </span>
+      </span>
+      <ArrowUpRight className="ml-auto h-4 w-4 shrink-0 text-text-4" aria-hidden />
+    </a>
+  ) : isNote ? (
     // 여백은 감싸는 칸에 — 글 칸에 여백이 있으면 접었을 때 다음 줄이 여백에 비쳐 보인다
     <div className="px-3.5 py-2.5">
       <p
@@ -176,7 +193,7 @@ export const Bubble = memo(function Bubble({
       </div>
 
       {/* 빠른 동작: 글은 복사, 파일은 내려받기. 한 번만 누르면 되게 항상 보인다. */}
-      <div className={cn("bubble-tools flex shrink-0 items-center", hasMeta && "mb-6")}>
+      <div className={cn("bubble-tools flex shrink-0 items-center", hasMeta ? "mb-6" : "mb-1")}>
         {isNote ? (
           <button type="button" aria-label="복사" title="복사" className={iconButtonClass} onClick={() => actions.copy(item)}>
             <Copy className="w-4 h-4" aria-hidden />

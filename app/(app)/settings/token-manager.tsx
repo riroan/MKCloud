@@ -6,6 +6,7 @@ import { Copy, Trash2 } from "lucide-react";
 import { api } from "@/components/items/api";
 import { copyText } from "@/components/items/clipboard";
 import { Button, IconButton } from "@/components/ui/button";
+import { Confirm } from "@/components/ui/confirm-button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { formatDate } from "@/lib/format";
@@ -99,9 +100,18 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
                   {formatDate(t.createdAt)} 만듦 · {t.lastUsedAt ? `${formatDate(t.lastUsedAt)} 사용` : "아직 안 씀"}
                 </p>
               </div>
-              <IconButton label={`${t.name} 토큰 지우기`} className="hover:text-danger" onClick={() => remove(t.id)}>
-                <Trash2 className="w-4 h-4" aria-hidden />
-              </IconButton>
+              <Confirm
+                title="토큰을 지울까?"
+                description={`"${t.name}" 을 쓰는 단축어·서비스가 바로 멈추고, 되돌릴 수 없어.`}
+                action="지우기"
+                onConfirm={() => remove(t.id)}
+              >
+                {(ask) => (
+                  <IconButton label={`${t.name} 토큰 지우기`} className="hover:text-danger" onClick={ask}>
+                    <Trash2 className="w-4 h-4" aria-hidden />
+                  </IconButton>
+                )}
+              </Confirm>
             </li>
           ))}
         </ul>

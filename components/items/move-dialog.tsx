@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Check, Folder, FolderPlus, Home } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { useKeep } from "@/components/ui/use-keep";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem } from "@/lib/files";
@@ -23,13 +24,14 @@ export function MoveDialog({
   onClose: () => void;
   onMove: (items: FileItem[], folderId: number | null, folderName: string) => void;
 }) {
+  const shown = useKeep(items);
   return (
     <Dialog
       open={!!items}
       onOpenChange={(open) => !open && onClose()}
-      title={items && items.length > 1 ? `${items.length}개 옮기기` : "폴더로 옮기기"}
+      title={shown && shown.length > 1 ? `${shown.length}개 옮기기` : "폴더로 옮기기"}
     >
-      {items && <MoveForm key={items.map((i) => i.id).join()} items={items} folders={folders} onClose={onClose} onMove={onMove} />}
+      {shown && <MoveForm key={shown.map((i) => i.id).join()} items={shown} folders={folders} onClose={onClose} onMove={onMove} />}
     </Dialog>
   );
 }
@@ -158,9 +160,10 @@ export function FolderMoveDialog({
   onClose: () => void;
   onMove: (folder: FolderItem, parentId: number | null) => void;
 }) {
+  const shown = useKeep(folder);
   return (
-    <Dialog open={!!folder} onOpenChange={(open) => !open && onClose()} title={folder ? `"${folder.name}" 폴더 옮기기` : "폴더 옮기기"}>
-      {folder && <FolderMoveForm key={folder.id} folder={folder} folders={folders} onClose={onClose} onMove={onMove} />}
+    <Dialog open={!!folder} onOpenChange={(open) => !open && onClose()} title={shown ? `"${shown.name}" 폴더 옮기기` : "폴더 옮기기"}>
+      {shown && <FolderMoveForm key={shown.id} folder={shown} folders={folders} onClose={onClose} onMove={onMove} />}
     </Dialog>
   );
 }

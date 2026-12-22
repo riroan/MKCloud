@@ -1,8 +1,9 @@
+import { Trash2 } from "lucide-react";
 import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { logoutAction } from "../actions";
-import { logoutEverywhereAction } from "./actions";
+import { LogoutEverywhere } from "./logout-everywhere";
 import { NotifyToggle } from "./notify-toggle";
 import { PasswordForm } from "./password-form";
 import { TokenManager } from "./token-manager";
@@ -14,6 +15,10 @@ import { getUsage } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 
 export const metadata = { title: "설정 · MKCloud" };
+
+const KIND_COLORS: Record<string, string> = Object.fromEntries(
+  ["image", "video", "audio", "doc", "archive", "code", "other"].map((k) => [k, `var(--color-kind-${k})`]).concat([["note", "var(--color-accent)"]]),
+);
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -44,8 +49,11 @@ export default async function SettingsPage() {
       <AppHeader title="설정" />
       <main className="mx-auto w-full max-w-xl flex-1 space-y-4 px-4 py-4 pb-safe">
         <Section title="저장 공간">
-          <p className="font-mono text-heading font-semibold tabular-nums">
-            {formatBytes(total)} <span className="text-body-s font-normal text-text-3">/ {formatBytes(usage.capacity)}</span>
+          <p className="flex items-baseline justify-between gap-3">
+            <span className="text-heading font-semibold tabular-nums">{formatBytes(Math.max(0, usage.capacity - total))} 남음</span>
+            <span className="text-caption tabular-nums text-text-3">
+              {formatBytes(total)} / {formatBytes(usage.capacity)}
+            </span>
           </p>
           <div
             role="meter"
@@ -54,23 +62,14 @@ export default async function SettingsPage() {
             aria-valuemax={usage.capacity}
             aria-valuenow={total}
             aria-valuetext={`${formatBytes(total)} / ${formatBytes(usage.capacity)}`}
-            className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded-full bg-elevated"
+            className="mt-3 flex h-3 gap-px overflow-hidden rounded-full bg-elevated"
           >
-            <div className="h-full rounded-full bg-accent" style={{ width: pct(usage.used) }} />
-            <div className="h-full rounded-full bg-text-4" style={{ width: pct(usage.trash) }} />
+            {/* 아래 목록의 아이콘과 같은 색 — 무엇이 자리를 차지하는지. 0 이 아니면 보이기는 하게 최소 2px */}
+            {kinds.filter((k) => k.size > 0).map((k) => (
+              <div key={k.kind} className="h-full min-w-[2px]" style={{ width: pct(k.size), background: KIND_COLORS[k.kind] ?? KIND_COLORS.other }} />
+            ))}
+            {usage.trash > 0 && <div className="h-full min-w-[2px] bg-text-4" style={{ width: pct(usage.trash) }} />}
           </div>
-          <dl className="mt-3 flex gap-5 text-caption text-text-3">
-            <div className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-accent" aria-hidden />
-              <dt>보관 중</dt>
-              <dd className="font-mono text-text-2">{formatBytes(usage.used)}</dd>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-text-4" aria-hidden />
-              <dt>휴지통</dt>
-              <dd className="font-mono text-text-2">{formatBytes(usage.trash)}</dd>
-            </div>
-          </dl>
           {kinds.length > 0 && (
             <ul className="mt-4 space-y-2 border-t border-line pt-4">
               {kinds.map((k) => (
@@ -87,6 +86,17 @@ export default async function SettingsPage() {
                   </Link>
                 </li>
               ))}
+              {usage.trash > 0 && (
+                <li>
+                  <Link href="/trash" className="-mx-2 flex items-center gap-3 rounded-md px-2 py-0.5 text-body-s transition-colors hover:bg-elevated">
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-elevated text-text-3" aria-hidden>
+                      <Trash2 className="h-1/2 w-1/2" />
+                    </span>
+                    <span className="flex-1 text-text-2">휴지통</span>
+                    <span className="w-20 text-right text-caption tabular-nums">{formatBytes(usage.trash)}</span>
+                  </Link>
+                </li>
+              )}
             </ul>
           )}
         </Section>
@@ -119,11 +129,7 @@ export default async function SettingsPage() {
                 로그아웃
               </Button>
             </form>
-            <form action={logoutEverywhereAction}>
-              <Button type="submit" variant="danger">
-                모든 기기에서 로그아웃
-              </Button>
-            </form>
+            <LogoutEverywhere />
           </div>
         </Section>
       </main>
