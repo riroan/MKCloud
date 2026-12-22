@@ -30,6 +30,8 @@ const exists = (file: string) =>
     () => false,
   );
 
+type Image = ReturnType<typeof sharp>;
+
 async function openImage(file: string, heic: boolean) {
   if (!heic) return sharp(file);
   const input = await readFile(/*turbopackIgnore: true*/ file);
@@ -67,6 +69,11 @@ export async function thumbnail(userId: number, storeName: string, size: ThumbSi
   return job;
 }
 
+/** 화면이 그려 보낸 영상의 첫 장면을 썸네일(sm)로 저장한다. 그림이 아니면 false. */
+export async function savePoster(userId: number, storeName: string, image: Uint8Array): Promise<boolean> {
+  return (await write(() => sharp(image), "sm", thumbPath(userId, storeName, "sm"))) !== null;
+}
+
 async function create(userId: number, storeName: string, size: ThumbSize, heic: boolean, target: string): Promise<string | null> {
   // 작은 것은 원본이 아니라 sm 에서 줄인다 — 1200만 화소를 다시 푸는 것보다 훨씬 빠르다
   let source = storagePath(userId, storeName);
@@ -77,12 +84,16 @@ async function create(userId: number, storeName: string, size: ThumbSize, heic: 
     source = sm;
     decode = false;
   }
+  return write(() => openImage(source, decode), size, target);
+}
+
+async function write(open: () => Image | Promise<Image>, size: ThumbSize, target: string): Promise<string | null> {
   // 다 쓴 다음 이름을 바꿔 넣는다 — 반쯤 쓴 파일을 다른 요청이 읽어 오래 캐시하지 않게
   const tmp = `${target}.${randomUUID()}.tmp`;
   try {
     await mkdir(/*turbopackIgnore: true*/ path.dirname(target), { recursive: true });
     await limited(async () =>
-      (await openImage(source, decode))
+      (await open())
         .rotate() // EXIF 방향 반영 (폰 사진)
         .resize(PIXELS[size], PIXELS[size], { fit: "inside", withoutEnlargement: true })
         .webp({ quality: size === "lg" ? 84 : 74 })

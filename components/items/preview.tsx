@@ -15,6 +15,7 @@ import { downloadUrl, viewSrc } from "./api";
 import { copyText } from "./clipboard";
 import { ImageStage } from "./image-stage";
 import { SaveToPhone } from "./save-to-phone";
+import { savePoster } from "./video-frame";
 import type { ItemActions } from "./use-item-actions";
 
 const viewable = (i: FileItem) => i.text === null && opensInApp(i.name);
@@ -209,6 +210,8 @@ export function PreviewDialog({
                     controls
                     autoPlay
                     playsInline
+                    // 목록에서 첫 장면을 못 그린 브라우저라도 재생하면 남길 수 있다
+                    onTimeUpdate={(e) => e.currentTarget.currentTime >= 0.5 && void savePoster(current, e.currentTarget)}
                     className="max-h-full max-w-full rounded-md"
                     onClick={(e) => e.stopPropagation()}
                   />

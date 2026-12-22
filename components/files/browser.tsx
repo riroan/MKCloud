@@ -1218,7 +1218,7 @@ const GridCard = memo(function GridCard({ item, actions, selected, onToggle, whe
             </span>
           ) : item.kind === "video" && opensInApp(item.name) && !frameFailed ? (
             <span className="relative h-full w-full">
-              <VideoFrame id={item.id} className="h-full w-full" onError={() => setFrameFailed(true)} />
+              <VideoFrame item={item} className="h-full w-full" onError={() => setFrameFailed(true)} />
               <span className="absolute bottom-1.5 right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white">
                 <Play className="h-3 w-3 fill-current" aria-hidden />
               </span>

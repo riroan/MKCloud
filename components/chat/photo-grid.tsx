@@ -50,7 +50,7 @@ const Tile = memo(function Tile({ item, actions }: { item: FileItem; actions: It
           className="h-full w-full object-cover"
         />
       ) : item.kind === "video" && opensInApp(item.name) && !failed ? (
-        <VideoFrame id={item.id} className="h-full w-full" onError={() => setFailed(true)} />
+        <VideoFrame item={item} className="h-full w-full" onError={() => setFailed(true)} />
       ) : (
         <KindIcon kind={item.kind} className="h-12 w-12" />
       )}

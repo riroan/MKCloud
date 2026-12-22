@@ -78,7 +78,7 @@ SDK 는 없다 — 그냥 HTTP + JSON 이라 `curl`·`fetch`·`requests` 등 아
 | `GET /api/files` | read | 목록 (최신순). `?folder=12` 또는 `root` · `?q=검색어` · `?kind=image` · `?starred=1` · `?trash=1` · `?limit=1~200` · `?cursor=` → `{items, nextCursor}` |
 | `GET /api/files/:id` | read | 항목 하나 → `{item}` |
 | `GET /api/files/:id/download` | read | 원본 (`Range` 지원, `?inline=1` 이면 안전한 형식은 바로 열기) |
-| `GET /api/files/:id/thumb` | read | 사진 썸네일 (webp, `?size=lg`) |
+| `GET /api/files/:id/thumb` | read | 사진 썸네일·영상 첫 장면 (webp, `?size=lg`). 영상은 화면에서 한 번 본 뒤부터 있다 |
 | `GET /api/zip?ids=1,2,3` · `?folder=12` | read | 여러 개·폴더를 zip 하나로 |
 | `GET /api/folders` | read | 폴더 전부 → `{folders: [{id, name, parentId}]}` |
 | `GET /api/events` | read | 변경 알림 (Server-Sent Events, `change` 이벤트) |

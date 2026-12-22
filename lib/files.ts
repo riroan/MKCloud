@@ -22,9 +22,11 @@ export type FileItem = {
   shareHasPassword: boolean;
   folderId: number | null;
   starred: boolean;
-  /** 사진의 가로·세로 (모르면 null) */
+  /** 사진·영상의 가로·세로 (모르면 null). 영상은 값이 있으면 첫 장면 그림도 있다 */
   width: number | null;
   height: number | null;
+  /** 영상 길이(초) */
+  duration: number | null;
   createdAt: string;
   deletedAt: string | null;
 };
@@ -45,6 +47,7 @@ export const FILE_SELECT = {
   starred: true,
   width: true,
   height: true,
+  duration: true,
   createdAt: true,
   deletedAt: true,
 } as const;
@@ -73,6 +76,7 @@ export function toFileItem(f: FileRow): FileItem {
     starred: f.starred,
     width: f.width,
     height: f.height,
+    duration: f.duration,
     createdAt: f.createdAt.toISOString(),
     deletedAt: f.deletedAt?.toISOString() ?? null,
   };
