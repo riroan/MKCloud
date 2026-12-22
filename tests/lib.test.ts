@@ -120,7 +120,7 @@ test("groupByDay: 서울 날짜로 묶고 순서는 그대로", () => {
 });
 
 test("batchPhotos: 같은 기기에서 2분 안에 이어 보낸 사진만 묶는다", async () => {
-  const { batchPhotos } = await import("../components/chat/album");
+  const { batchPhotos } = await import("../lib/chat-runs");
   const at = (min: number) => new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString();
   const item = (id: number, kind: string, device: string, min: number) => ({ id, kind, device, createdAt: at(min) }) as never;
   const runs = batchPhotos([

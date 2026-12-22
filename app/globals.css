@@ -490,3 +490,8 @@ button:not(:disabled),
     transform: translateY(100%);
   }
 }
+
+/* Tailwind 는 그림자 값을 클래스에 그대로 박아 넣어 라이트에서 바꾼 값이 먹지 않는다 — 변수를 직접 쓴다 */
+.shadow-float {
+  box-shadow: var(--shadow-float);
+}

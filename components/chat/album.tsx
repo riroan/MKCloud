@@ -11,39 +11,15 @@ import { sameItem } from "@/lib/same-item";
 import { formatBytes, timeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-/** 같은 기기에서 2분 안에 이어서 보낸 사진들 */
-const SAME_BATCH_MS = 2 * 60_000;
-const sameBatch = (a: FileItem, b: FileItem) =>
-  a.kind === "image" &&
-  b.kind === "image" &&
-  a.device === b.device &&
-  Math.abs(new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) <= SAME_BATCH_MS;
-
-/** 연달아 보낸 사진은 묶고, 나머지는 하나씩 — 순서는 그대로 */
-export function batchPhotos(items: FileItem[]): FileItem[][] {
-  const runs: FileItem[][] = [];
-  for (const item of items) {
-    const last = runs[runs.length - 1];
-    if (last && sameBatch(last[last.length - 1], item)) last.push(item);
-    else runs.push([item]);
-  }
-  return runs;
-}
-
-/** 같은 기기에서 3분 안에 이어 보낸 것끼리는 붙여 두고 시각은 마지막에만 — 말풍선마다 시각이 붙어 어수선하지 않게 */
-const SAME_GROUP_MS = 3 * 60_000;
-export type Run = { items: FileItem[]; /** 묶음의 첫 말풍선 */ head: boolean; /** 묶음의 마지막 말풍선 */ tail: boolean };
-export function groupRuns(items: FileItem[]): Run[] {
-  const runs = batchPhotos(items);
-  const joined = (a: FileItem[] | undefined, b: FileItem[] | undefined) =>
-    !!a && !!b && a[0].device === b[0].device && +new Date(b[0].createdAt) - +new Date(a[a.length - 1].createdAt) <= SAME_GROUP_MS;
-  return runs.map((run, i) => ({ items: run, head: !joined(runs[i - 1], run), tail: !joined(run, runs[i + 1]) }));
-}
-
 // 한 번에 보낸 사진 여러 장 → 말풍선 하나에 바둑판으로 (메신저 앨범처럼). 누르면 크게 보고 좌우로 넘긴다.
+const MAX_TILES = 9;
+
 type AlbumProps = { items: FileItem[]; mine: boolean; fresh: boolean; head: boolean; actions: ItemActions };
 
 export const Album = memo(function Album({ items, mine, fresh, head, actions }: AlbumProps) {
+  // 많이 보내면 아홉 칸까지만 — 나머지는 "+21" 을 눌러 크게 보면서 넘긴다
+  const tiles = items.slice(0, MAX_TILES);
+  const more = items.length - tiles.length;
   const cols = items.length === 2 || items.length === 4 ? 2 : 3;
   const last = items[items.length - 1];
   const DeviceIcon = last.device === "mobile" ? Smartphone : Laptop;
@@ -57,18 +33,21 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions }: 
             mine ? "rounded-br-md" : "rounded-bl-md",
           )}
         >
-          {items.map((item) => (
-            <li key={item.id}>
+          {tiles.map((item, i) => (
+            <li key={item.id} className="relative">
               <button
                 type="button"
                 draggable
                 onDragStart={(e) => setDownloadDrag(e, item)}
                 onClick={() => actions.preview(item)}
-                aria-label={`${item.name} 크게 보기`}
+                aria-label={i === tiles.length - 1 && more > 0 ? `${item.name} 크게 보기, 그 뒤로 ${more}장 더` : `${item.name} 크게 보기`}
                 className="block w-full"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={`/api/files/${item.id}/thumb?size=md`} alt={item.name} loading="lazy" className="aspect-square w-full bg-elevated object-cover" />
+                {i === tiles.length - 1 && more > 0 && (
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-heading font-semibold text-white">+{more}</span>
+                )}
               </button>
             </li>
           ))}
