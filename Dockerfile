@@ -23,6 +23,8 @@ RUN npm run build
 # dev deps 제거 → runner 가 production node_modules 를 통째로 가져간다
 # (init container 의 prisma CLI, 썸네일용 sharp 네이티브 바이너리, seed 용 tsx 포함).
 RUN npm prune --omit=dev
+# 화면 쪽 패키지와 Next 빌드 도구는 뺀다 — 서버가 쓰는 부분은 standalone 에 이미 들어 있다 (이미지 약 480MB 절약)
+RUN rm -rf node_modules/next node_modules/@next node_modules/lucide-react node_modules/@radix-ui
 
 # ---------- runner ----------
 FROM node:22-alpine AS runner
@@ -46,7 +48,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/prisma ./prisma
 COPY --from=builder --chown=nextjs:nodejs /app/prisma.config.ts ./prisma.config.ts
 
-# production node_modules 통째 — standalone 의 subset 위에 덮음
+# 나머지 production node_modules (prisma CLI·seed 용) — standalone 의 subset 위에 덮음
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nextjs:nodejs /app/lib/generated ./lib/generated
 
