@@ -46,7 +46,7 @@ export default async function SettingsPage() {
 
   return (
     <>
-      <AppHeader title="설정" />
+      <AppHeader title="설정" narrow />
       <main className="mx-auto w-full max-w-xl flex-1 space-y-4 px-4 py-4 pb-safe">
         <Section title="저장 공간">
           <p className="flex items-baseline justify-between gap-3">

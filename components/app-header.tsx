@@ -11,7 +11,7 @@ const VIEWS = [
   { key: "files", href: "/files", label: "파일", icon: FolderClosed },
 ] as const;
 
-export function AppHeader({ title, view }: { title?: string; view?: "chat" | "files" }) {
+export function AppHeader({ title, view, narrow }: { title?: string; view?: "chat" | "files"; narrow?: boolean }) {
   return (
     <header
       data-app-header
@@ -29,8 +29,8 @@ export function AppHeader({ title, view }: { title?: string; view?: "chat" | "fi
       <HeaderSizer />
       {/* 화면 낭독기용 제목 — 눈으로는 보기 전환이 제목 구실을 한다 */}
       {!title && <h1 className="sr-only">{VIEWS.find((v) => v.key === view)?.label ?? "MKCloud"}</h1>}
-      {/* 폴더 보기는 본문이 더 넓다 — 헤더도 같은 폭으로 맞춤 */}
-      <div className={cn("@container mx-auto flex min-h-9 w-full items-center gap-2 px-3", view === "files" ? "max-w-5xl" : "max-w-3xl")}>
+      {/* 본문 폭은 화면마다 다르다 — 헤더도 같은 폭으로 맞춤 */}
+      <div className={cn("@container mx-auto flex min-h-9 w-full items-center gap-2 px-3", view === "files" ? "max-w-5xl" : narrow ? "max-w-xl" : "max-w-3xl")}>
         {title ? (
           <>
             <Link href="/" aria-label="뒤로" className={iconButtonClass}>
