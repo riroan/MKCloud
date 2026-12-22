@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { keepAwake } from "./keep-awake";
 import { releaseUploadPreview } from "./local-previews";
 import { goLogin } from "@/lib/go-login";
 import type { FileItem } from "@/lib/files";
@@ -72,6 +73,7 @@ class UploadQueue {
 
   private set(uploads: Upload[]) {
     this.uploads = uploads;
+    keepAwake(uploads.some((u) => u.status !== "error"));
     this.listeners.forEach((l) => l());
   }
 
@@ -264,16 +266,20 @@ class UploadQueue {
   }
 }
 
-// 재시도 전 대기 — 정해진 시간이 지나거나, 오프라인이었다가 연결이 돌아오면 바로 끝난다
+// 재시도 전 대기 — 정해진 시간이 지나거나, 오프라인이었다가 연결이 돌아오거나 앱으로 돌아오면 바로 끝난다
 function waitForRetry(seconds: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(timer);
       window.removeEventListener("online", done);
+      document.removeEventListener("visibilitychange", onVisible);
       resolve();
     };
+    // 다른 앱에 갔다 돌아왔을 때 — 멈춰 있던 만큼 더 기다리지 않는다
+    const onVisible = () => document.visibilityState === "visible" && done();
     const timer = setTimeout(done, seconds * 1000);
     window.addEventListener("online", done);
+    document.addEventListener("visibilitychange", onVisible);
     signal.addEventListener("abort", done, { once: true });
   });
 }
