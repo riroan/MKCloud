@@ -8,13 +8,18 @@ import { downloadUrl } from "./api";
 const POSTER_WIDTH = 700;
 const sending = new Set<number>();
 const saved = new Set<number>();
+// 못 남긴 것 — 재생하는 내내 다시 보내지 않게, 앱을 새로 열 때까지는 그만둔다
+const failed = new Set<number>();
 
 /** 지금 보이는 장면을 작은 그림으로 서버에 남긴다 — 다음부터는 영상을 열지 않고 그림만 받는다. 남겼으면 true */
 export async function savePoster(item: FileItem, video: HTMLVideoElement): Promise<boolean> {
   if (saved.has(item.id)) return true;
   const { videoWidth: width, videoHeight: height, duration } = video;
-  if (item.width !== null || sending.has(item.id) || !width || !height || video.readyState < 2) return false;
+  if (item.width !== null || sending.has(item.id) || failed.has(item.id)) return false;
+  // 0.5초 지점으로 옮겨 간 뒤에만. 사파리는 먼저 0초 장면을 알리고 나서 옮기는데, 0초는 검은 화면일 때가 많다
+  if (!width || !height || video.readyState < 2 || video.seeking || video.currentTime === 0) return false;
   sending.add(item.id);
+  let ok = false;
   try {
     const canvas = document.createElement("canvas");
     const scale = Math.min(1, POSTER_WIDTH / Math.max(width, height));
@@ -27,13 +32,13 @@ export async function savePoster(item: FileItem, video: HTMLVideoElement): Promi
     const params = new URLSearchParams({ width: String(width), height: String(height) });
     // 길이를 모르는 영상(일부 webm)은 Infinity
     if (Number.isFinite(duration)) params.set("duration", String(Math.round(duration)));
-    const { ok } = await fetch(`/api/files/${item.id}/thumb?${params}`, { method: "PUT", body: blob });
-    if (ok) saved.add(item.id);
+    ok = (await fetch(`/api/files/${item.id}/thumb?${params}`, { method: "PUT", body: blob })).ok;
     return ok;
   } catch {
     return false; // 못 남겨도 영상으로 보인다
   } finally {
     sending.delete(item.id);
+    (ok ? saved : failed).add(item.id);
   }
 }
 
@@ -43,7 +48,8 @@ export async function savePoster(item: FileItem, video: HTMLVideoElement): Promi
 export function VideoFrame({ item, size = "md", className, onError }: { item: FileItem; size?: "md" | "sm"; className?: string; onError: () => void }) {
   const [justSaved, setJustSaved] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
-  const [seconds, setSeconds] = useState(item.duration);
+  const [read, setRead] = useState<number | null>(null);
+  const seconds = item.duration ?? read;
   const poster = (item.width !== null || justSaved) && !posterFailed;
 
   const box = useRef<HTMLSpanElement>(null);
@@ -55,6 +61,7 @@ export function VideoFrame({ item, size = "md", className, onError }: { item: Fi
     return () => observer.disconnect();
   }, [poster, near]);
 
+  const keep = (video: HTMLVideoElement) => void savePoster(item, video).then((ok) => ok && setJustSaved(true));
   const cover = `pointer-events-none object-cover ${className ?? ""}`;
   return (
     <>
@@ -70,8 +77,10 @@ export function VideoFrame({ item, size = "md", className, onError }: { item: Fi
           tabIndex={-1}
           aria-hidden
           onError={onError}
-          onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setSeconds(Math.round(e.currentTarget.duration))}
-          onLoadedData={(e) => void savePoster(item, e.currentTarget).then((ok) => ok && setJustSaved(true))}
+          onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setRead(Math.round(e.currentTarget.duration))}
+          // 어느 쪽이 나중인지 브라우저마다 다르다 — 준비된 쪽에서 남긴다 (savePoster 가 가린다)
+          onLoadedData={(e) => keep(e.currentTarget)}
+          onSeeked={(e) => keep(e.currentTarget)}
           className={cover}
         />
       ) : (

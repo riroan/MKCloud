@@ -30,7 +30,7 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions }: 
       <div className={cn("flex min-w-0 flex-col", mine ? "items-end" : "items-start")}>
         <ul
           className={cn(
-            "grid w-64 grid-cols-6 gap-0.5 overflow-hidden rounded-[1.125rem]",
+            "grid w-64 max-w-[calc(100vw-1.5rem)] grid-cols-6 gap-0.5 overflow-hidden rounded-[1.125rem]",
             mine ? "rounded-br-md" : "rounded-bl-md",
           )}
         >

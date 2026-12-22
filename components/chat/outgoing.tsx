@@ -72,7 +72,7 @@ export function OutgoingUploads({ uploads, ...handlers }: { uploads: Upload[] } 
     <>
       {photos.length > 0 && (
         <div className="bubble-in mt-4 flex flex-col items-end self-end">
-          <ul className={cn("grid grid-cols-6 gap-0.5 overflow-hidden rounded-[1.125rem] rounded-br-md", photos.length === 1 ? "w-56" : "w-64")}>
+          <ul className={cn("grid max-w-[calc(100vw-1.5rem)] grid-cols-6 gap-0.5 overflow-hidden rounded-[1.125rem] rounded-br-md", photos.length === 1 ? "w-56" : "w-64")}>
             {tiles.map((u, i) => (
               // 다 올라간 뒤의 앨범과 같은 배치 — 넘어갈 때 자리가 바뀌지 않게
               <PhotoTile
