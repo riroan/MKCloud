@@ -33,3 +33,23 @@ test("steady: 화면 데이터는 연결이 돌아올 때까지 다시, 나머�
   expect(await status(steady(gone.fetcher, async () => stop.abort()), { ...rsc, signal: stop.signal })).toBe("AbortError");
   expect(gone.count()).toBe(1);
 });
+
+test("steady: 본문을 받다가 끊겨도 다시 받고, 주소는 그대로 전한다", async () => {
+  let calls = 0;
+  const fetcher = (async () => {
+    const cut = calls++ === 0;
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode("앞"));
+        if (cut) c.error(new TypeError("network"));
+        else c.close();
+      },
+    });
+    const res = new Response(body, { headers: { "content-type": "text/x-component" } });
+    Object.defineProperties(res, { url: { value: "http://x/login" }, redirected: { value: true } });
+    return res;
+  }) as typeof fetch;
+  const res = await steady(fetcher, async () => {})("/", rsc);
+  expect(calls).toBe(2);
+  expect([await res.text(), res.url, res.redirected, res.headers.get("content-type")]).toEqual(["앞", "http://x/login", true, "text/x-component"]);
+});

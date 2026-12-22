@@ -454,8 +454,12 @@ button:not(:disabled),
 .dialog-overlay[data-state="closed"],
 .dialog-content[data-state="closed"],
 .preview-content[data-state="closed"] {
-  pointer-events: none !important;
   animation: mkFadeOut 140ms ease-in forwards;
+}
+/* 뒤 막은 사라질 때까지 누르기를 받아 준다 — 빠르게 두 번 누른 것이 아래 화면에 닿지 않게 */
+.dialog-content[data-state="closed"],
+.preview-content[data-state="closed"] {
+  pointer-events: none !important;
 }
 .preview-content[data-state="open"] {
   animation: mkFade var(--duration-micro) var(--ease-out);

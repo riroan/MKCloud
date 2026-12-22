@@ -3,7 +3,7 @@ import { AppHeader } from "@/components/app-header";
 import { Chat } from "@/components/chat/chat";
 import { requireUserIdOrLogin } from "@/lib/auth-server";
 import { prisma } from "@/lib/db";
-import { FILE_SELECT, getUsage, listFolders, listStamp, toFileItem } from "@/lib/files";
+import { FILE_SELECT, getUsage, listFolders, listStamp, readStart, toFileItem } from "@/lib/files";
 
 const PAGE = 100;
 const KINDS = ["image", "video", "audio", "doc", "archive", "code", "other", "note"];
@@ -24,6 +24,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
     ...(kind ? { kind } : {}),
     ...(q ? { OR: [{ name: { contains: q } }, { text: { contains: q } }] } : {}),
   };
+  const asOf = readStart();
   const [rows, usage, stamp, folders, kinds] = await Promise.all([
     prisma.file.findMany({ where, select: FILE_SELECT, orderBy: { id: "desc" }, take: limit + 1 }),
     getUsage(userId),
@@ -50,6 +51,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
         kinds={kinds.map((k) => k.kind)}
         usage={usage}
         stamp={stamp}
+        asOf={asOf}
         device={device}
         query={q}
         kind={kind}

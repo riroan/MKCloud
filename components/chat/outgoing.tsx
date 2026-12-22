@@ -65,6 +65,7 @@ export function OutgoingUploads({ uploads, ...handlers }: { uploads: Upload[] } 
   // 실패한 것은 가려지지 않게 앞으로
   const photos = uploads.filter((u) => u.photo).sort((a, b) => Number(b.status === "error") - Number(a.status === "error"));
   const others = uploads.filter((u) => !u.photo);
+  const failed = photos.find((u) => u.status === "error");
   const tiles = photos.slice(0, MAX_TILES);
   const more = photos.length - tiles.length;
   return (
@@ -83,15 +84,16 @@ export function OutgoingUploads({ uploads, ...handlers }: { uploads: Upload[] } 
               />
             ))}
           </ul>
-          {photos.length > 1 && (
-            <p className="mt-1 flex items-center gap-2 px-1 text-micro tabular-nums text-text-4">
-              {photos.length}장 남음
+          {/* 실패한 사진은 눌러서 다시 보내므로, 그만두는 길은 여기 */}
+          {(photos.length > 1 || failed) && (
+            <p className={cn("mt-1 flex items-center gap-2 px-1 text-micro tabular-nums", failed ? "text-danger" : "text-text-4")}>
+              {failed ? failed.error : `${photos.length}장 남음`}
               <button
                 type="button"
                 className="tap-target font-semibold text-text-2 hover:text-text"
-                onClick={() => photos.forEach((u) => handlers.onCancel(u.key))}
+                onClick={() => photos.forEach((u) => (!failed || u.status === "error") && handlers.onCancel(u.key))}
               >
-                모두 취소
+                {failed ? "보내지 않기" : "모두 취소"}
               </button>
             </p>
           )}
@@ -164,37 +166,37 @@ function PhotoTile({ upload: u, span, more, onRetry, onCancel }: { upload: Uploa
       {more > 0 ? (
         <span className="absolute inset-0 flex items-center justify-center bg-black/40 text-heading font-semibold text-white">+{more}</span>
       ) : (
-      <button
-        type="button"
-        role="progressbar"
-        aria-label={error ? `${u.name} 다시 보내기 (${u.error})` : `${u.name} 보내는 중 — 누르면 취소`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(u.progress * 100)}
-        title={error ? "다시 보내기" : "취소"}
-        className="absolute inset-0 flex items-center justify-center text-white"
-        onClick={() => (error ? onRetry(u.key) : onCancel(u.key))}
-      >
-        <span className={cn("relative flex h-10 w-10 items-center justify-center rounded-full", error ? "bg-danger text-black" : "bg-black/55")}>
-          {error ? <RotateCw className="h-4 w-4" aria-hidden /> : <X className="h-4 w-4" aria-hidden />}
-          {!error && (
-            <svg viewBox="0 0 36 36" className="absolute inset-0 -rotate-90" aria-hidden>
-              <circle
-                cx="18"
-                cy="18"
-                r="15"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeDasharray={RING}
-                strokeDashoffset={RING * (1 - Math.max(0.03, u.progress))}
-                className="transition-[stroke-dashoffset] duration-200"
-              />
-            </svg>
-          )}
-        </span>
-      </button>
+        <button
+          type="button"
+          role="progressbar"
+          aria-label={error ? `${u.name} 다시 보내기 (${u.error})` : `${u.name} 보내는 중 — 누르면 취소`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(u.progress * 100)}
+          title={error ? "다시 보내기" : "취소"}
+          className="absolute inset-0 flex items-center justify-center text-white"
+          onClick={() => (error ? onRetry(u.key) : onCancel(u.key))}
+        >
+          <span className={cn("relative flex h-10 w-10 items-center justify-center rounded-full", error ? "bg-danger text-black" : "bg-black/55")}>
+            {error ? <RotateCw className="h-4 w-4" aria-hidden /> : <X className="h-4 w-4" aria-hidden />}
+            {!error && (
+              <svg viewBox="0 0 36 36" className="absolute inset-0 -rotate-90" aria-hidden>
+                <circle
+                  cx="18"
+                  cy="18"
+                  r="15"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeDasharray={RING}
+                  strokeDashoffset={RING * (1 - Math.max(0.03, u.progress))}
+                  className="transition-[stroke-dashoffset] duration-200"
+                />
+              </svg>
+            )}
+          </span>
+        </button>
       )}
     </li>
   );

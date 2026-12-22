@@ -124,7 +124,7 @@ export function Browser({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { refresh } = useLiveRefresh(stamp);
+  const refresh = useLiveRefresh(stamp);
   const itemState = useItemActions(refresh);
   const { actions, applyLocal, moveTo } = itemState;
   const { uploads, add, addTo, cancel, retry } = useUploads(

@@ -15,7 +15,7 @@ const REFRESH_GAP_MAX_MS = 1_600;
 /**
  * 다른 기기에서 바뀐 것 받아오기. 서버가 변경을 바로 밀어준다 (SSE, /api/events) — 신호를 받으면
  * 서버 컴포넌트를 다시 받아온다. 연결이 끊겼다 다시 붙었을 때·다른 앱에서 돌아왔을 때는 그사이 놓친 게
- * 없는지 변경 여부(stamp)를 한 번 확인한다. 최신 stamp 를 담은 ref 와 refresh 를 돌려준다.
+ * 없는지 변경 여부(stamp)를 한 번 확인한다. refresh 를 돌려준다.
  */
 export function useLiveRefresh(stamp: string) {
   const router = useRouter();
@@ -81,7 +81,7 @@ export function useLiveRefresh(stamp: string) {
     };
   }, [refresh]);
 
-  return { refresh, stampRef };
+  return refresh;
 }
 
 export type DroppedFile = { file: File; /** 끌어 넣은 폴더 안에서의 경로 (폴더 이름들). 낱개 파일이면 빈 배열 */ dir: string[] };

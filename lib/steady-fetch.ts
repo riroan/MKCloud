@@ -11,13 +11,22 @@ export function isPageData(init?: RequestInit): boolean {
   return headers.has("rsc") && !headers.has("next-router-prefetch") && !headers.has("next-router-segment-prefetch");
 }
 
+/** 본문까지 다 받아서 돌려준다 — 받는 도중에 끊긴 것도 실패로 잡아 다시 받게 */
+async function whole(res: Response): Promise<Response> {
+  if (!res.body) return res;
+  const copy = new Response(await res.arrayBuffer(), { status: res.status, statusText: res.statusText, headers: res.headers });
+  // 새로 만든 응답에는 주소가 없는데, Next 는 이 둘로 어디로 옮겨졌는지 안다
+  Object.defineProperties(copy, { url: { value: res.url }, redirected: { value: res.redirected } });
+  return copy;
+}
+
 export function steady(fetcher: typeof fetch, wait: (signal?: AbortSignal | null) => Promise<void>): typeof fetch {
   return async (input, init) => {
     if (!isPageData(init)) return fetcher(input, init);
     for (;;) {
       try {
         const res = await fetcher(input, init);
-        if (!DOWN.has(res.status)) return res;
+        if (!DOWN.has(res.status)) return await whole(res);
       } catch (e) {
         // 연결 실패만 TypeError 로 온다. 취소(AbortError) 등은 그대로 알린다
         if (!(e instanceof TypeError)) throw e;

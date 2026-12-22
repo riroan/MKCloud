@@ -93,6 +93,9 @@ export async function getUsage(userId: number): Promise<Usage> {
 }
 
 /** 목록이 바뀌었는지 알아보는 값 — 다른 기기에서 보낸 게 바로 뜨도록 클라이언트가 주기적으로 비교한다. */
+/** 목록을 읽기 시작한 시각 — 이보다 먼저 저장된 것은 그 목록에 이미 반영돼 있다 */
+export const readStart = () => Date.now();
+
 export async function listStamp(userId: number): Promise<string> {
   const [files, folders] = await Promise.all([
     prisma.file.aggregate({ where: { userId }, _count: true, _max: { updatedAt: true } }),

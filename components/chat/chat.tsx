@@ -42,6 +42,9 @@ const FILTERS = [
 const scrollToBottom = (smooth = false) =>
   window.scrollTo({ top: document.documentElement.scrollHeight, behavior: smooth ? "smooth" : "instant" });
 
+// 서버가 시각을 적고 저장을 마칠 때까지 걸릴 수 있는 시간
+const SAVE_MS = 50;
+
 const isAtBottom = () => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
 
 // 나에게 보내는 채팅방. 글·파일을 보내면 로그인한 모든 기기에 몇 초 안에 나타난다.
@@ -49,6 +52,7 @@ export function Chat({
   items,
   usage,
   stamp,
+  asOf,
   device,
   query,
   kind,
@@ -59,6 +63,8 @@ export function Chat({
   items: FileItem[];
   usage: Usage;
   stamp: string;
+  /** 서버가 이 목록을 읽기 시작한 시각 */
+  asOf: number;
   device: string;
   query: string;
   kind: string;
@@ -71,8 +77,8 @@ export function Chat({
   const toast = useToast();
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // 방금 이 기기에서 보낸 항목 — 서버 목록이 새로 올 때까지 바로 보여준다 (stamp 가 바뀌면 서버 목록에 들어 있음)
-  const [sent, setSent] = useState<{ item: FileItem; stamp: string }[]>([]);
+  // 방금 이 기기에서 보낸 항목 — 서버 목록에 들어올 때까지 바로 보여준다
+  const [sent, setSent] = useState<FileItem[]>([]);
   const [search, setSearch] = useState(query);
   const [searchOpen, setSearchOpen] = useState(!!query);
   // `/` — 검색 열기 (글을 쓰는 중이 아닐 때, 파일 보기와 같게)
@@ -87,14 +93,16 @@ export function Chat({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const { refresh, stampRef } = useLiveRefresh(stamp);
+  const refresh = useLiveRefresh(stamp);
   const itemState = useItemActions(refresh);
   const { actions, applyLocal } = itemState;
 
   const list = useMemo(() => {
     const known = new Set(items.map((i) => i.id));
-    return applyLocal([...items, ...sent.filter((s) => s.stamp === stamp && !known.has(s.item.id)).map((s) => s.item)]);
-  }, [items, sent, stamp, applyLocal]);
+    // 보낸 뒤에 읽은 목록에 없으면 지웠거나 필터에 안 맞는 것. 보내기 전에 읽기 시작한 목록이 늦게 온 거라면 아직 보여준다
+    const notYet = (s: FileItem) => +new Date(s.createdAt) + SAVE_MS > asOf;
+    return applyLocal([...items, ...sent.filter((s) => !known.has(s.id) && notYet(s))]);
+  }, [items, sent, asOf, applyLocal]);
   const lastId = list.length ? list[list.length - 1].id : 0;
 
   // 처음 열 때 있던 항목은 애니메이션 없이, 그 뒤 도착한 것만 떠오르게
@@ -108,7 +116,7 @@ export function Chat({
   const { uploads, add, addTo, cancel, retry } = useUploads(device, ({ item, duplicate }) => {
     if (duplicate) return toast(`"${item.name}" 은 이미 있는 파일이야 — 새로 올리지 않았어`);
     stickRef.current = isAtBottom() || stickRef.current;
-    setSent((s) => [...s, { item, stamp: stampRef.current }]);
+    setSent((s) => [...s, item]);
     refresh();
   });
 
@@ -136,7 +144,7 @@ export function Chat({
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
-  const sentIds = new Set(sent.map((s) => s.item.id));
+  const sentIds = new Set(sent.map((s) => s.id));
   const unseen = hiddenSince === null ? 0 : list.filter((i) => i.id > hiddenSince && !sentIds.has(i.id)).length;
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\) /, "");
@@ -179,7 +187,7 @@ export function Chat({
   // ─── 글: 누르는 즉시 말풍선으로 보이고 뒤에서 보낸다 (outbox.ts) ───
   const pendingNotes = useOutbox((item) => {
     stickRef.current = isAtBottom() || stickRef.current;
-    setSent((s) => [...s, { item, stamp: stampRef.current }]);
+    setSent((s) => [...s, item]);
     refresh();
   });
   const sendText = (text: string) => {
