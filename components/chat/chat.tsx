@@ -126,9 +126,13 @@ export function Chat({
   }, [query, kind]);
 
   useEffect(() => {
+    let lastY = window.scrollY;
     const onScroll = () => {
       const bottom = isAtBottom();
-      stickRef.current = bottom;
+      // 부드럽게 내려가는 도중에도 스크롤 이벤트가 온다 — 위로 올렸을 때만 그만 따라간다
+      if (bottom) stickRef.current = true;
+      else if (window.scrollY < lastY) stickRef.current = false;
+      lastY = window.scrollY;
       setAtBottom(bottom);
       if (bottom) setSeenId(lastIdRef.current);
     };
