@@ -495,3 +495,9 @@ button:not(:disabled),
 .shadow-float {
   box-shadow: var(--shadow-float);
 }
+
+/* 한글은 단어 중간에서 줄을 바꾸지 않는다. 띄어쓰기 없이 긴 것(파일명·주소)은 상자를 넘지 않게 어디서든 */
+body {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}

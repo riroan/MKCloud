@@ -8,6 +8,7 @@ import { useGrow } from "@/components/items/use-grow";
 import { Thumb } from "@/components/items/thumb";
 import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Empty } from "@/components/ui/empty";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem } from "@/lib/files";
 import { formatBytes, itemTitle } from "@/lib/format";
@@ -51,9 +52,10 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
 
   if (items.length === 0) {
     return (
-      <main className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-        <p className="text-title font-semibold">휴지통이 비어 있어</p>
-        <p className="text-body-s text-text-3">지운 항목은 30일 동안 여기 있다가 자동으로 지워져.</p>
+      <main className="flex flex-1 flex-col">
+        <Empty icon={Trash2} title="휴지통이 비어 있어">
+          지운 항목은 30일 동안 여기 있다가 자동으로 지워져.
+        </Empty>
       </main>
     );
   }

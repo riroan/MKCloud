@@ -45,6 +45,7 @@ import { VideoFrame } from "@/components/items/video-frame";
 import { KindIcon } from "@/components/kind-icon";
 import { Button, iconButtonClass } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { opensInApp } from "@/lib/file-kind";
@@ -647,16 +648,30 @@ export function Browser({
         )}
       >
         {empty ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-20 text-center">
-            <p className="text-title font-semibold">{query ? "찾는 게 없어" : starred ? "즐겨찾기한 게 없어" : shared ? "공유 중인 게 없어" : "비어 있어"}</p>
-            {!everywhere && (
-              <>
-                <p className="max-w-xs text-body-s text-text-3">
-                  {device === "mobile"
-                    ? "＋ 로 파일을 올리면 이 폴더에 담겨. 채팅에서 보낸 것도 ⋯ 메뉴로 여기에 옮길 수 있어."
-                    : "파일을 끌어다 놓으면 이 폴더에 담겨. 채팅에서 보낸 것도 ⋯ 메뉴로 여기에 옮길 수 있어."}
-                </p>
-                <div className="mt-3 flex gap-2">
+          everywhere ? (
+            <Empty
+              icon={query ? Search : starred ? Star : Link2}
+              title={query ? `"${query}" 을 찾지 못했어` : starred ? "즐겨찾기한 게 없어" : "공유 중인 게 없어"}
+              action={
+                query && (starred || shared) ? (
+                  <Button variant="tonal" onClick={() => go({ starred: false, shared: false })}>
+                    전체에서 찾기
+                  </Button>
+                ) : null
+              }
+            >
+              {query
+                ? "이름과 메모 내용에서 찾아. 휴지통에 있는 건 나오지 않아."
+                : starred
+                  ? "항목의 ⋯ 메뉴에서 별을 달면 여기 모여."
+                  : "항목의 ⋯ 메뉴에서 공유 링크를 만들면 여기 모여."}
+            </Empty>
+          ) : (
+            <Empty
+              icon={FolderPlus}
+              title="비어 있어"
+              action={
+                <>
                   <Button variant="ghost" onClick={() => setFolderDialog({ mode: "create" })}>
                     <FolderPlus className="w-4 h-4" aria-hidden />새 폴더
                   </Button>
@@ -664,10 +679,12 @@ export function Browser({
                     <Plus className="w-4 h-4" aria-hidden />
                     파일 올리기
                   </Button>
-                </div>
-              </>
-            )}
-          </div>
+                </>
+              }
+            >
+              {device === "mobile" ? "＋ 로 파일을 올리면" : "파일을 끌어다 놓으면"} 이 폴더에 담겨. 채팅에서 보낸 것도 ⋯ 메뉴로 여기에 옮길 수 있어.
+            </Empty>
+          )
         ) : view === "list" ? (
           <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
             {subfolders.map((f) => (
@@ -1193,8 +1210,11 @@ const GridCard = memo(function GridCard({ item, actions, selected, onToggle, whe
           {item.kind === "image" ? (
             <Thumb item={item} size="md" className="h-full w-full rounded-none" />
           ) : item.text !== null ? (
-            <span className="line-clamp-6 h-full w-full overflow-hidden whitespace-pre-wrap break-words p-3 text-caption leading-snug text-text-2">
-              {item.text}
+            // 짧은 글은 크게 가운데에 — 구석에 작게 두면 빈 상자처럼 보인다
+            <span className={cn("p-3 text-text-2", item.text.length <= 40 ? "text-center text-body font-medium" : "h-full w-full text-caption")}>
+              <span className={cn("whitespace-pre-wrap leading-snug [overflow-wrap:anywhere]", item.text.length <= 40 ? "line-clamp-4" : "line-clamp-6")}>
+                {itemTitle({ name: item.text, text: item.text })}
+              </span>
             </span>
           ) : item.kind === "video" && opensInApp(item.name) && !frameFailed ? (
             <span className="relative h-full w-full">

@@ -127,7 +127,7 @@ export function PreviewDialog({
                 role="toolbar"
                 aria-label="항목 동작"
                 className={cn(
-                  "preview-bar preview-tools z-10 col-span-2 row-start-3 flex items-center justify-around px-2 pt-1 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:justify-end sm:gap-1 sm:px-0",
+                  "preview-bar preview-tools z-10 col-span-2 row-start-3 flex items-center justify-around px-2 pt-1 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:items-start sm:justify-end sm:gap-1 sm:px-0",
                   !bars && "is-hidden",
                 )}
               >

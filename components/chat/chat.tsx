@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDown, Search, X } from "lucide-react";
-import { iconButtonClass } from "@/components/ui/button";
+import { ArrowDown, ArrowUpDown, Search, X } from "lucide-react";
+import { Button, iconButtonClass } from "@/components/ui/button";
+import { Empty } from "@/components/ui/empty";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem, Usage } from "@/lib/files";
 import { dayLabel, formatBytes, groupByDay } from "@/lib/format";
@@ -358,20 +359,27 @@ export function Chat({
         )}
 
         {list.length === 0 && uploads.length === 0 && pendingNotes.length === 0 && (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center">
-            {filtered ? (
-              <p className="text-body-s text-text-3">찾는 게 없어.</p>
-            ) : (
-              <>
-                <p className="text-title font-semibold">여기로 보내면 다른 기기에서 바로 보여</p>
-                <p className="max-w-xs text-body-s text-text-3">
-                  {device === "mobile"
-                    ? "＋ 를 눌러 사진·파일을 보내거나, 아래에 글·링크를 써서 보내봐."
-                    : "파일을 이 창에 끌어다 놓거나 ⌘V 로 붙여넣고, 글·링크는 아래에 써서 보내봐."}
-                </p>
-              </>
-            )}
-          </div>
+          filtered ? (
+            <Empty
+              icon={Search}
+              title={query ? `"${query}" 을 찾지 못했어` : "아직 없어"}
+              action={
+                query && kind ? (
+                  <Button variant="tonal" onClick={() => go(hrefFor({ kind: "" }), "")}>
+                    전체에서 찾기
+                  </Button>
+                ) : null
+              }
+            >
+              {query && "이름과 글 내용에서 찾아. 휴지통에 있는 건 나오지 않아."}
+            </Empty>
+          ) : (
+            <Empty icon={ArrowUpDown} title="여기로 보내면 다른 기기에서 바로 보여">
+              {device === "mobile"
+                ? "＋ 를 눌러 사진·파일을 보내거나, 아래에 글·링크를 써서 보내봐."
+                : "파일을 이 창에 끌어다 놓거나 ⌘V 로 붙여넣고, 글·링크는 아래에 써서 보내봐."}
+            </Empty>
+          )
         )}
 
         {(kind === "image" || kind === "video") && <PhotoGrid items={shown} actions={actions} />}

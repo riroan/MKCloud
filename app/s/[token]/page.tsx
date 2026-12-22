@@ -4,7 +4,8 @@ import { BrandMark } from "@/components/brand-mark";
 import { KindIcon } from "@/components/kind-icon";
 import { isGif, previewKind } from "@/lib/file-kind";
 import { findShared } from "@/lib/files";
-import { formatBytes, formatDate } from "@/lib/format";
+import { formatBytes, formatDate, itemTitle, splitLinks } from "@/lib/format";
+import { CopyButton } from "./copy-button";
 
 export const metadata = { title: "공유된 파일 · MKCloud" };
 
@@ -16,6 +17,9 @@ const ERRORS: Record<string, string> = {
 
 const buttonClass =
   "pressable mt-6 flex min-h-12 w-full items-center py-2 justify-center gap-2 rounded-md bg-accent font-semibold text-accent-ink hover:brightness-110";
+
+const quietButtonClass =
+  "pressable mt-2 flex min-h-12 w-full items-center py-2 justify-center gap-2 rounded-md font-semibold text-text-2 hover:bg-elevated hover:text-text";
 
 // 공유 링크 페이지 (로그인 없이 열림). 토큰을 아는 사람만 이 파일 하나를 받을 수 있다.
 export default async function SharedPage({
@@ -40,8 +44,9 @@ export default async function SharedPage({
   return (
     <main className="flex-1 flex flex-col items-center justify-center px-6 py-12">
       <div className={`w-full rounded-xl border border-line bg-surface p-6 ${media === "image" || media === "video" ? "max-w-lg" : "max-w-sm"}`}>
-        <KindIcon kind={file.kind} className="w-12 h-12" />
-        <h1 className="mt-4 text-title font-semibold break-all">{file.name}</h1>
+        {/* 그림이 바로 보이면 아이콘은 군더더기 */}
+        {media !== "image" && media !== "video" && <KindIcon kind={file.kind} className="mb-4 w-12 h-12" />}
+        <h1 className="text-title font-semibold break-words [overflow-wrap:anywhere]">{itemTitle(file)}</h1>
         <p className="mt-1 text-caption tabular-nums text-text-3">
           {formatBytes(Number(file.size))} · {formatDate(file.createdAt.toISOString())}
         </p>
@@ -56,8 +61,16 @@ export default async function SharedPage({
         {media === "audio" && <audio src={src} controls preload="metadata" className="mt-4 w-full" />}
         {/* 비밀번호가 걸려 있으면 내용도 미리 보여주지 않는다 */}
         {file.text !== null && !locked && (
-          <p className="mt-4 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-elevated p-3 text-body-s text-text-2">
-            {file.text}
+          <p className="mt-4 max-h-[50vh] overflow-y-auto whitespace-pre-wrap rounded-md bg-elevated p-3 text-body-s text-text-2 [overflow-wrap:anywhere]">
+            {splitLinks(file.text).map((part, i) =>
+              part.type === "link" ? (
+                <a key={i} href={part.value} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">
+                  {part.value}
+                </a>
+              ) : (
+                part.value
+              ),
+            )}
           </p>
         )}
         {locked ? (
@@ -85,10 +98,13 @@ export default async function SharedPage({
             </button>
           </form>
         ) : (
-          <a href={`/s/${token}/download`} className={buttonClass}>
-            <Download className="w-5 h-5" aria-hidden />
-            내려받기
-          </a>
+          <>
+            {file.text !== null && <CopyButton text={file.text} className={buttonClass} />}
+            <a href={`/s/${token}/download`} className={file.text === null ? buttonClass : quietButtonClass}>
+              <Download className="w-5 h-5" aria-hidden />
+              {file.text === null ? "내려받기" : "파일로 받기"}
+            </a>
+          </>
         )}
       </div>
       <BrandMark className="mt-8 text-caption text-text-3" />
