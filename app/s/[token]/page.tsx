@@ -40,7 +40,7 @@ export default async function SharedPage({
       <div className={`w-full rounded-xl border border-line bg-surface p-6 ${media === "image" || media === "video" ? "max-w-lg" : "max-w-sm"}`}>
         <KindIcon kind={file.kind} className="w-12 h-12" />
         <h1 className="mt-4 text-title font-semibold break-all">{file.name}</h1>
-        <p className="mt-1 font-mono text-caption text-text-3">
+        <p className="mt-1 text-caption tabular-nums text-text-3">
           {formatBytes(Number(file.size))} · {formatDate(file.createdAt.toISOString())}
         </p>
         {file.shareExpiresAt && (

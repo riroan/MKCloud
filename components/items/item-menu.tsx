@@ -69,7 +69,7 @@ function FullMenu({
         <MoreHorizontal className="w-4 h-4" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Content align={align} sideOffset={4} className={menuContentClass}>
+        <Menu.Content align={align} sideOffset={4} collisionPadding={8} className={menuContentClass}>
           {onPick && (
             <Menu.Item className={menuItemClass} onSelect={onPick}>
               <CircleCheck className="w-4 h-4" aria-hidden />

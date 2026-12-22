@@ -46,14 +46,31 @@ export function useTimelineWindow(list: FileItem[], viewKey: string, onNeedMore:
         if (!entry.isIntersecting) return;
         const { list, hiddenCount, onNeedMore } = latest.current;
         if (hiddenCount === 0) return onNeedMore?.();
-        heightBefore.current = document.documentElement.scrollHeight;
-        setWindow((w) => ({ ...w, from: list[Math.max(0, hiddenCount - STEP)].id }));
+        whenIdle(() => {
+          heightBefore.current = document.documentElement.scrollHeight;
+          setWindow((w) => ({ ...w, from: list[Math.max(0, hiddenCount - STEP)].id }));
+        });
       },
       // 끝에 닿기 전에 미리
-      { rootMargin: "1200px 0px 0px 0px" },
+      { rootMargin: "2400px 0px 0px 0px" },
     );
     observer.observe(el);
-    return () => observer.disconnect();
+
+    // 아이폰은 관성으로 미끄러지는 중에 스크롤 위치를 바꾸면 그 자리에서 멈춘다 — 잠깐 멈춘 틈에 끼워 넣고,
+    // 끝에 거의 닿았으면 기다리지 않는다
+    let lastScroll = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const onScroll = () => (lastScroll = performance.now());
+    window.addEventListener("scroll", onScroll, { passive: true });
+    const whenIdle = (grow: () => void) => {
+      if (performance.now() - lastScroll > 90 || window.scrollY < 500) return grow();
+      timer = setTimeout(() => whenIdle(grow), 40);
+    };
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", onScroll);
+      clearTimeout(timer);
+    };
     // 늘릴 때마다 다시 붙인다 — 늘린 뒤에도 끝이 아직 가까우면 이어서 더 늘리게
   }, [from, list.length, viewKey]);
 

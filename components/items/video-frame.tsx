@@ -27,7 +27,7 @@ export function VideoFrame({ id, className, onError }: { id: number; className?:
         className={`pointer-events-none object-cover ${className ?? ""}`}
       />
       {seconds !== null && (
-        <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1 font-mono text-micro text-white">
+        <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1 text-micro tabular-nums text-white">
           {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
         </span>
       )}

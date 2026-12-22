@@ -85,14 +85,12 @@ export function Chat({
 
   const { refresh, stampRef } = useLiveRefresh(stamp);
   const itemState = useItemActions(refresh);
-  const { actions, hidden } = itemState;
+  const { actions, applyLocal } = itemState;
 
   const list = useMemo(() => {
     const known = new Set(items.map((i) => i.id));
-    return [...items, ...sent.filter((s) => s.stamp === stamp && !known.has(s.item.id)).map((s) => s.item)].filter(
-      (i) => !hidden.has(i.id),
-    );
-  }, [items, sent, stamp, hidden]);
+    return applyLocal([...items, ...sent.filter((s) => s.stamp === stamp && !known.has(s.item.id)).map((s) => s.item)]);
+  }, [items, sent, stamp, applyLocal]);
   const lastId = list.length ? list[list.length - 1].id : 0;
 
   // 처음 열 때 있던 항목은 애니메이션 없이, 그 뒤 도착한 것만 떠오르게
@@ -242,10 +240,14 @@ export function Chat({
       router.replace(href, { scroll: false });
     });
   const [loadingMore, startMore] = useTransition();
+  const loadMore = useMemo(
+    () => (moreHref ? () => startMore(() => router.replace(moreHref, { scroll: false })) : null),
+    [moreHref, router],
+  );
   const { shown, sentinel } = useTimelineWindow(
     list,
     `${kind}|${query}`,
-    moreHref && !loadingMore ? () => startMore(() => router.replace(moreHref, { scroll: false })) : null,
+    loadingMore ? null : loadMore,
     // 바둑판은 한 줄에 여러 장이라 화면을 채우려면 더 많이 필요하다
     kind === "image" || kind === "video" ? 100 : 40,
   );
@@ -302,7 +304,7 @@ export function Chat({
             </div>
           ) : (
             <>
-              <nav aria-label="종류" className="scrollbar-hidden flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              <nav aria-label="종류" className="scrollbar-hidden fade-end flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-6">
                 {FILTERS.map((f) => (
                   <Link
                     key={f.kind}
@@ -417,7 +419,7 @@ export function Chat({
                 <KindIcon kind={fileKind(u.name)} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-body-s font-medium">{u.name}</p>
-                  <p className={cn("mt-0.5 font-mono text-micro", u.status === "error" ? "text-danger" : "text-text-3")}>
+                  <p className={cn("mt-0.5 text-micro tabular-nums", u.status === "error" ? "text-danger" : "text-text-3")}>
                     {u.status === "error"
                       ? u.error
                       : u.status === "queued"
@@ -488,7 +490,7 @@ export function Chat({
 
       {dragging && <DropOverlay label="놓으면 바로 보내" />}
 
-      <ItemDialogs state={itemState} folders={folders} items={list} />
+      <ItemDialogs state={itemState} folders={folders} items={list} onNeedMore={loadMore} />
     </div>
   );
 }

@@ -27,6 +27,7 @@ export function PreviewDialog({
   onNavigate,
   actions,
   onClose,
+  onNeedMore,
 }: {
   item: FileItem | null;
   /** 지금 화면에 보이는 항목 (보이는 순서대로) — 이 중 미리 볼 수 있는 것끼리 넘긴다 */
@@ -35,12 +36,18 @@ export function PreviewDialog({
   /** 보면서 바로 즐겨찾기·휴지통 (사진 앱처럼) */
   actions?: ItemActions;
   onClose: () => void;
+  /** 서버에 더 오래된 항목이 남아 있으면 — 앞쪽 끝이 가까워질 때 불러 이어서 넘기게 */
+  onNeedMore?: (() => void) | null;
 }) {
   const kind = item ? previewKind(item.name) : null;
   const gallery = item ? items.filter(viewable) : [];
   const index = item ? gallery.findIndex((i) => i.id === item.id) : -1;
   const prev = index > 0 ? gallery[index - 1] : null;
   const next = index >= 0 && index < gallery.length - 1 ? gallery[index + 1] : null;
+  const nearStart = !!item && index >= 0 && index < 5;
+  useEffect(() => {
+    if (nearStart) onNeedMore?.();
+  }, [nearStart, onNeedMore]);
   // 넘긴 방향 — 새 사진이 그쪽에서 들어온다
   const [enter, setEnter] = useState<"left" | "right" | null>(null);
   const [bars, setBars] = useState(true);
@@ -102,8 +109,9 @@ export function PreviewDialog({
             <>
               <div className={cn("preview-bar z-10 col-start-1 row-start-1 min-w-0 pb-2 pl-4 sm:pb-3", !bars && "is-hidden")}>
                 <RD.Title className="truncate text-body-s font-medium">{item.name}</RD.Title>
-                <p className="truncate font-mono text-micro text-white/60" suppressHydrationWarning>
-                  {gallery.length > 1 && index >= 0 && `${index + 1}/${gallery.length} · `}
+                <p className="truncate text-micro tabular-nums text-white/60" suppressHydrationWarning>
+                  {/* 아직 다 불러오지 않았으면 몇 번째인지 말할 수 없다 */}
+                  {gallery.length > 1 && index >= 0 && !onNeedMore && `${index + 1}/${gallery.length} · `}
                   {formatBytes(item.size)} · {formatDate(item.createdAt)}
                 </p>
               </div>

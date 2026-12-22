@@ -7,6 +7,8 @@ import { goLogin } from "@/lib/go-login";
 
 // 서버 푸시가 막힌 환경(응답을 모아 두는 프록시 등)에 대비한 느린 확인 주기
 const FALLBACK_POLL_MS = 30_000;
+const REFRESH_GATHER_MS = 40;
+const REFRESH_GAP_MS = 400;
 
 /**
  * 다른 기기에서 바뀐 것 받아오기. 서버가 변경을 바로 밀어준다 (SSE, /api/events) — 신호를 받으면
@@ -15,7 +17,28 @@ const FALLBACK_POLL_MS = 30_000;
  */
 export function useLiveRefresh(stamp: string) {
   const router = useRouter();
-  const refresh = useCallback(() => router.refresh(), [router]);
+  // 한 번의 동작에 신호가 겹쳐 온다 (내가 부른 refresh + 서버가 미는 change), 사진 20장을 올리면 20번 온다
+  // — 짧게 모았다가 한 번만 새로 받는다
+  const pending = useRef<{ timer?: ReturnType<typeof setTimeout>; last: number }>({ last: 0 });
+  const refresh = useCallback(() => {
+    const p = pending.current;
+    if (p.timer) return;
+    p.timer = setTimeout(
+      () => {
+        p.timer = undefined;
+        p.last = Date.now();
+        router.refresh();
+      },
+      Math.max(REFRESH_GATHER_MS, p.last + REFRESH_GAP_MS - Date.now()),
+    );
+  }, [router]);
+  useEffect(() => {
+    const p = pending.current;
+    return () => {
+      clearTimeout(p.timer);
+      p.timer = undefined;
+    };
+  }, []);
   const stampRef = useRef(stamp);
   useEffect(() => {
     stampRef.current = stamp;

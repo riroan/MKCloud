@@ -76,6 +76,9 @@ model File {
   kind       String    @db.VarChar(16)
   // 메모(텍스트·링크) 본문. null 이 아니면 디스크 파일 없이 이 값이 곧 내용이다
   text       String?   @db.Text
+  // 사진의 가로·세로 (화면에 보이는 방향 기준) — 다 받기 전에도 제 비율로 자리를 잡게. 모르면 null
+  width      Int?
+  height     Int?
   // 보낸 기기: mobile | desktop (User-Agent 로 판별) — 채팅 화면에서 말풍선 좌우를 가른다
   device     String    @default("desktop") @db.VarChar(16)
   // 즐겨찾기

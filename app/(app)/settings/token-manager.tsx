@@ -95,7 +95,7 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
                     {SCOPE_LABELS[t.scope] ?? t.scope}
                   </span>
                 </p>
-                <p className="font-mono text-micro text-text-3" suppressHydrationWarning>
+                <p className="text-micro tabular-nums text-text-3" suppressHydrationWarning>
                   {formatDate(t.createdAt)} 만듦 · {t.lastUsedAt ? `${formatDate(t.lastUsedAt)} 사용` : "아직 안 씀"}
                 </p>
               </div>

@@ -323,6 +323,7 @@ export function ItemDialogs({
   folders,
   items,
   onMoved,
+  onNeedMore,
 }: {
   state: ReturnType<typeof useItemActions>;
   folders: FolderItem[];
@@ -330,6 +331,8 @@ export function ItemDialogs({
   items?: FileItem[];
   /** 옮긴 뒤 할 일 (선택 해제 등) */
   onMoved?: () => void;
+  /** 미리보기에서 앞쪽 끝까지 넘겼을 때 더 불러오기 (없으면 다 불러온 것) */
+  onNeedMore?: (() => void) | null;
 }) {
   return (
     <>
@@ -339,6 +342,7 @@ export function ItemDialogs({
         onNavigate={state.actions.preview}
         actions={state.actions}
         onClose={state.closePreview}
+        onNeedMore={onNeedMore}
       />
       <InfoDialog item={state.inspecting} folders={folders} onClose={state.closeInfo} />
       <RenameDialog item={state.renaming} onClose={state.closeRename} onRename={state.rename} />

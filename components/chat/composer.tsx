@@ -1,8 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+const DRAFT_KEY = "mkcloud-draft";
 
 // 화면 아래 고정된 작성 칸: ＋(사진·파일) · 글 · 보내기.
 // 맥에서는 Enter 로 보내고 Shift+Enter 로 줄바꿈, 폰에서는 Enter 가 줄바꿈.
@@ -20,7 +22,17 @@ export function Composer({
   /** 빈 칸에서 ↑ — 방금 보낸 메모 고치기 (슬랙처럼) */
   onEditLast: () => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setTextState] = useState("");
+  // 쓰던 글은 이 기기에 남겨 둔다 — 다른 화면에 다녀오거나 앱이 닫혀도 이어서 쓰게
+  const setText = (value: string) => {
+    setTextState(value);
+    try {
+      if (value) localStorage.setItem(DRAFT_KEY, value);
+      else localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      // 저장 공간을 못 쓰는 브라우저 (비공개 모드 등) — 보관만 안 될 뿐
+    }
+  };
   const fileRef = useRef<HTMLInputElement>(null);
   const canSend = text.trim().length > 0;
 
@@ -31,6 +43,21 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   };
 
+  useEffect(() => {
+    let draft: string | null = null;
+    try {
+      draft = localStorage.getItem(DRAFT_KEY);
+    } catch {}
+    if (!draft) return;
+    // 서버가 그린 빈 칸과 맞춘 다음에 채운다
+    const frame = requestAnimationFrame(() => {
+      setTextState(draft);
+      requestAnimationFrame(resize);
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 처음 한 번만
+  }, []);
+
   const send = async () => {
     const value = text.trim();
     if (!value) return;
@@ -39,7 +66,7 @@ export function Composer({
     const ok = await onSendText(value);
     // 실패하면 쓴 글을 되돌려 놓는다
     if (!ok) {
-      setText((current) => current || value);
+      if (!inputRef.current?.value) setText(value);
       requestAnimationFrame(resize);
     }
   };

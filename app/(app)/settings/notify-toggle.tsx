@@ -32,7 +32,7 @@ export function NotifyToggle() {
             setDenied(false);
             setNotify(want);
           }}
-          className="h-5 w-5 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+          className="switch"
         />
       </label>
       {denied && <p className="mt-2 text-caption text-danger">브라우저에서 알림이 막혀 있어 — 주소창의 사이트 설정에서 알림을 허용해줘.</p>}

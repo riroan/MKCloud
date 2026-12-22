@@ -82,8 +82,8 @@ export default async function SettingsPage() {
                   >
                     <KindIcon kind={k.kind} className="h-7 w-7" />
                     <span className="flex-1 text-text-2">{KIND_LABELS[k.kind] ?? "기타"}</span>
-                    <span className="font-mono text-caption text-text-3">{k.count}개</span>
-                    <span className="w-20 text-right font-mono text-caption tabular-nums">{formatBytes(k.size)}</span>
+                    <span className="text-caption tabular-nums text-text-3">{k.count}개</span>
+                    <span className="w-20 text-right text-caption tabular-nums">{formatBytes(k.size)}</span>
                   </Link>
                 </li>
               ))}

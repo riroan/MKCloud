@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { SPLASH_SIZES } from "@/lib/splash";
 
 const geistSans = Geist({ subsets: ["latin"], variable: "--font-geist-sans", display: "swap" });
 // 크기·시각 같은 숫자 표시용
@@ -10,7 +11,18 @@ export const metadata: Metadata = {
   title: "MKCloud",
   description: "내 기기 사이에서 파일과 텍스트를 주고받는 개인 클라우드",
   // iOS "홈 화면에 추가" — 주소창 없는 앱처럼 열림
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "MKCloud" },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "MKCloud",
+    // 아이폰 기기별 시작 화면 (app/splash/[size])
+    startupImage: SPLASH_SIZES.flatMap(([w, h, cw, ch]) =>
+      (["dark", "light"] as const).map((theme) => ({
+        url: `/splash/${w}x${h}?theme=${theme}`,
+        media: `(prefers-color-scheme: ${theme}) and (device-width: ${cw}px) and (device-height: ${ch}px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)`,
+      })),
+    ),
+  },
 };
 
 export const viewport: Viewport = {

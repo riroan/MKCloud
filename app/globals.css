@@ -400,3 +400,42 @@ button:not(:disabled),
   --from: -18%;
   animation: mkSlide var(--duration-standard) var(--ease-out);
 }
+
+/* 칩 줄 오른쪽 끝을 흐려 옆으로 더 있다는 걸 보여준다 */
+.fade-end {
+  mask-image: linear-gradient(to right, #000 calc(100% - 1.75rem), transparent);
+}
+
+/* 켜고 끄는 설정 */
+.switch {
+  appearance: none;
+  flex-shrink: 0;
+  position: relative;
+  width: 2.75rem;
+  height: 1.625rem;
+  border-radius: 9999px;
+  background: var(--color-line-2);
+  cursor: pointer;
+  transition: background-color var(--duration-standard) var(--ease-out);
+}
+.switch::before {
+  content: "";
+  position: absolute;
+  inset: 0.1875rem auto auto 0.1875rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  transition: transform var(--duration-standard) var(--ease-out);
+}
+.switch:checked {
+  background: var(--color-accent);
+}
+.switch:checked::before {
+  transform: translateX(1.125rem);
+}
+.switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

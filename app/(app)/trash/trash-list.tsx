@@ -124,7 +124,7 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
             <Thumb item={item} className="h-10 w-10" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-body-s font-medium">{item.name}</p>
-              <p className="font-mono text-micro text-text-3" suppressHydrationWarning>
+              <p className="text-micro tabular-nums text-text-3" suppressHydrationWarning>
                 {formatBytes(item.size)} · {formatDate(item.deletedAt ?? item.createdAt)} 삭제 · {daysLeft[item.id]}일 뒤 완전히 지워짐
               </p>
             </div>

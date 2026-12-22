@@ -16,6 +16,16 @@ import { sameItemProps } from "@/lib/same-item";
 import { formatBytes, splitLinks, timeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+// 사진은 제 비율대로 — 세로 스크린샷도 잘리지 않게. 아주 길쭉한 것만 끝을 조금 자른다.
+// 크기를 미리 정해 두므로 사진이 늦게 떠도 목록이 밀리지 않는다.
+function photoBox(item: FileItem): { width: string; aspectRatio: number } {
+  if (!item.width || !item.height) return { width: "14rem", aspectRatio: 1 };
+  const ratio = Math.min(2.2, Math.max(0.5, item.width / item.height));
+  // 아이콘처럼 작은 그림은 억지로 키우지 않는다 (흐려진다)
+  const rem = Math.max(6, Math.min(16, 19 * ratio, item.width / 16));
+  return { width: `${rem.toFixed(2)}rem`, aspectRatio: ratio };
+}
+
 // 타임라인의 한 항목. 지금 보는 기기에서 보낸 건 오른쪽, 다른 기기에서 온 건 왼쪽.
 export const Bubble = memo(function Bubble({
   item,
@@ -84,7 +94,6 @@ export const Bubble = memo(function Bubble({
     </div>
   ) : showThumb ? (
     <button type="button" onClick={() => actions.preview(item)} aria-label={`${item.name} 크게 보기`} className="block">
-      {/* 크기를 고정해 사진이 늦게 떠도 목록이 밀리지 않게 */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={`/api/files/${item.id}/thumb`}
@@ -92,7 +101,8 @@ export const Bubble = memo(function Bubble({
         loading="lazy"
         ref={brokenImageRef(() => setThumbFailed(true))}
         onError={() => setThumbFailed(true)}
-        className="h-56 w-56 rounded-[inherit] object-cover sm:h-64 sm:w-64"
+        style={photoBox(item)}
+        className="max-w-full rounded-[inherit] bg-elevated object-cover"
       />
     </button>
   ) : showFrame ? (
@@ -136,7 +146,7 @@ export const Bubble = memo(function Bubble({
           {body}
         </div>
         {hasMeta && (
-        <p className="mt-1 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 font-mono text-micro text-text-4" suppressHydrationWarning>
+        <p className="mt-1 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 text-micro tabular-nums text-text-4" suppressHydrationWarning>
           {tail && (
             <>
               <DeviceIcon className="w-3 h-3" aria-label={item.device === "mobile" ? "폰에서" : "컴퓨터에서"} />
@@ -197,7 +207,7 @@ function FileRow({ item, playable, query }: { item: FileItem; playable?: boolean
         <span className="line-clamp-2 break-all text-body-s font-medium leading-snug text-text">
           <Highlight text={item.name} query={query} />
         </span>
-        <span className="mt-0.5 block font-mono text-micro text-text-3">{formatBytes(item.size)}</span>
+        <span className="mt-0.5 block text-micro tabular-nums text-text-3">{formatBytes(item.size)}</span>
       </span>
     </span>
   );

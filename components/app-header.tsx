@@ -49,7 +49,7 @@ export function AppHeader({ title, view }: { title?: string; view?: "chat" | "fi
                 key={v.key}
                 href={v.href}
                 // 반대쪽 보기를 미리 받아 둔다 — 누르면 기다림 없이 바뀐다 (그사이 바뀐 건 useLiveRefresh 가 다시 받는다)
-                prefetch
+                prefetch={view === v.key ? false : true}
                 aria-current={view === v.key ? "page" : undefined}
                 className={cn(
                   "pressable flex min-w-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-caption font-medium leading-tight",

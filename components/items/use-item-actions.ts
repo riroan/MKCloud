@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem } from "@/lib/files";
 import { api, imageSrc } from "./api";
@@ -32,6 +32,8 @@ export function useItemActions(refresh: () => void) {
   const toast = useToast();
   // 휴지통으로 보낸 항목 — 서버 응답을 기다리지 않고 바로 숨긴다
   const [hidden, setHidden] = useState<Set<number>>(new Set());
+  // 방금 누른 즐겨찾기 — 서버 응답을 기다리지 않고 별을 먼저 바꾼다 (실패하면 되돌린다)
+  const [starred, setStarred] = useState<Map<number, boolean>>(new Map());
   const [previewing, setPreviewing] = useState<FileItem | null>(null);
   const [renaming, setRenaming] = useState<FileItem | null>(null);
   const [moving, setMoving] = useState<FileItem[] | null>(null);
@@ -77,10 +79,23 @@ export function useItemActions(refresh: () => void) {
       edit: setEditing,
       info: setInspecting,
       star: async (item) => {
+        const next = !item.starred;
+        setStarred((m) => new Map(m).set(item.id, next));
         try {
-          await patch(item.id, { starred: !item.starred });
+          await patch(item.id, { starred: next });
           refresh();
+          // 새 목록이 온 뒤에는 서버 값을 따른다 (다른 기기에서 또 바꿀 수 있으니)
+          setTimeout(
+            () =>
+              setStarred((m) => {
+                const rest = new Map(m);
+                rest.delete(item.id);
+                return rest;
+              }),
+            3000,
+          );
         } catch {
+          setStarred((m) => new Map(m).set(item.id, !next));
           failed();
         }
       },
@@ -165,9 +180,20 @@ export function useItemActions(refresh: () => void) {
     }
   };
 
+  /** 화면에 보일 목록 — 휴지통으로 보낸 것은 빼고, 방금 누른 별을 얹는다 */
+  const applyLocal = useCallback(
+    (items: FileItem[]) =>
+      hidden.size === 0 && starred.size === 0
+        ? items
+        : items
+            .filter((i) => !hidden.has(i.id))
+            .map((i) => (starred.has(i.id) && starred.get(i.id) !== i.starred ? { ...i, starred: starred.get(i.id)! } : i)),
+    [hidden, starred],
+  );
+
   return {
     actions,
-    hidden,
+    applyLocal,
     rename,
     moveTo,
     saveShare,

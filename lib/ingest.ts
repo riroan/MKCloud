@@ -4,10 +4,10 @@ import { randomUUID } from "node:crypto";
 import { ApiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { fileKind, isHeic } from "@/lib/file-kind";
-import { thumbnail } from "@/lib/thumb";
+import { imageSize, thumbnail } from "@/lib/thumb";
 import { FILE_SELECT, getUsage, toFileItem, type FileItem } from "@/lib/files";
 import { numberedName } from "@/lib/names";
-import { removeStored, saveStream, TooLargeError } from "@/lib/storage";
+import { removeStored, saveStream, storagePath, TooLargeError } from "@/lib/storage";
 
 export type Ingested = { item: FileItem; duplicate: boolean };
 
@@ -61,6 +61,8 @@ export async function registerStored(input: {
       return { item: toFileItem(item), duplicate: true };
     }
     const name = await freeName(userId, input.folderId, input.name);
+    const kind = fileKind(name);
+    const dims = kind === "image" ? await imageSize(storagePath(userId, storeName)) : null;
     const file = await prisma.file.create({
       data: {
         userId,
@@ -68,8 +70,9 @@ export async function registerStored(input: {
         storeName,
         size: BigInt(size),
         hash,
+        ...dims,
         mime: input.mime.slice(0, 255) || "application/octet-stream",
-        kind: fileKind(name),
+        kind,
         device: input.device,
         folderId: input.folderId,
       },

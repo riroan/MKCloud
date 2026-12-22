@@ -94,6 +94,16 @@ async function create(userId: number, storeName: string, size: ThumbSize, heic: 
   }
 }
 
+/** 사진 파일의 가로·세로 (EXIF 방향 반영). 머리 부분만 읽어 빠르다. 못 읽는 형식이면 null. */
+export async function imageSize(file: string): Promise<{ width: number; height: number } | null> {
+  try {
+    const { autoOrient } = await sharp(file).metadata();
+    return autoOrient.width && autoOrient.height ? { width: autoOrient.width, height: autoOrient.height } : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function removeThumbnail(userId: number, storeName: string): Promise<void> {
   for (const size of Object.keys(PIXELS) as ThumbSize[]) {
     await rm(/*turbopackIgnore: true*/ thumbPath(userId, storeName, size), { force: true });

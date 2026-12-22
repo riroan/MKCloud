@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { idParam, notFound, withUser, type IdCtx } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { isHeic } from "@/lib/file-kind";
-import { isThumbSize, thumbnail } from "@/lib/thumb";
+import { imageSize, isThumbSize, thumbnail } from "@/lib/thumb";
 
 export const dynamic = "force-dynamic";
 
@@ -12,13 +12,18 @@ export const GET = withUser<IdCtx>(async (req, userId, ctx) => {
   const id = await idParam(ctx);
   const file = await prisma.file.findFirst({
     where: { id, userId, kind: "image" },
-    select: { userId: true, storeName: true, name: true },
+    select: { userId: true, storeName: true, name: true, width: true },
   });
   if (!file) throw notFound();
   const wanted = new URL(req.url).searchParams.get("size");
   const size = isThumbSize(wanted) ? wanted : "sm";
   const thumbPath = await thumbnail(file.userId, file.storeName, size, isHeic(file.name));
   if (!thumbPath) throw notFound(); // 지원 안 하는 형식(SVG 등) → 화면은 아이콘으로 대체
+  // 예전에 올려 크기를 모르는 사진은 이참에 적어 둔다 (목록이 바뀐 걸로 치지 않게 updatedAt 은 그대로)
+  if (file.width === null) {
+    const dims = await imageSize(thumbPath);
+    if (dims) await prisma.$executeRaw`UPDATE File SET width = ${dims.width}, height = ${dims.height}, updatedAt = updatedAt WHERE id = ${id}`;
+  }
   return new Response(new Uint8Array(await readFile(/*turbopackIgnore: true*/ thumbPath)), {
     headers: {
       "Content-Type": "image/webp",

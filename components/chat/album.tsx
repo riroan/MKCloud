@@ -73,7 +73,7 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions }: 
             </li>
           ))}
         </ul>
-        <p className="mt-1 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 font-mono text-micro text-text-4" suppressHydrationWarning>
+        <p className="mt-1 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 text-micro tabular-nums text-text-4" suppressHydrationWarning>
           <DeviceIcon className="w-3 h-3" aria-label={last.device === "mobile" ? "폰에서" : "컴퓨터에서"} />
           {timeLabel(last.createdAt)} · 사진 {items.length}장 · {formatBytes(items.reduce((n, i) => n + i.size, 0))}
         </p>

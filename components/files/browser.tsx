@@ -122,7 +122,7 @@ export function Browser({
   const toast = useToast();
   const { refresh } = useLiveRefresh(stamp);
   const itemState = useItemActions(refresh);
-  const { actions, hidden, moveTo } = itemState;
+  const { actions, applyLocal, moveTo } = itemState;
   const { uploads, add, addTo, cancel, retry } = useUploads(
     device,
     ({ item, duplicate }) => {
@@ -138,6 +138,11 @@ export function Browser({
   const [folderDialog, setFolderDialog] = useState<FolderDialog>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [dropTarget, setDropTarget] = useState<number | "root" | null>(null);
+  // 깊은 폴더에서는 지금 폴더(맨 끝)가 보이게
+  const pathRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    pathRef.current?.scrollTo({ left: pathRef.current.scrollWidth });
+  }, [folderId]);
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -151,7 +156,7 @@ export function Browser({
       ? folders.filter((f) => f.name.toLowerCase().includes(query.toLowerCase()))
       : []
     : folders.filter((f) => f.parentId === folderId);
-  const list = useMemo(() => files.filter((f) => !hidden.has(f.id)), [files, hidden]);
+  const list = useMemo(() => applyLocal(files), [files, applyLocal]);
   const picked = useMemo(() => (selected.size === 0 ? [] : list.filter((f) => selected.has(f.id))), [list, selected]);
   // 줄(memo)에 넘기는 함수들이 최신 값을 읽는 통로 — 값을 직접 넘기면 하나 고를 때마다 모든 줄이 다시 그려진다
   const latest = useRef({ list, picked, selected });
@@ -500,7 +505,10 @@ export function Browser({
           {/* 자리가 모자라면 위치 줄과 보기 설정이 두 줄로 나뉜다 */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {/* 위치 */}
-            <nav aria-label="위치" className="scrollbar-hidden flex min-w-[7rem] flex-1 items-center gap-0.5 overflow-x-auto text-body-s">
+            <nav
+              aria-label="위치"
+              ref={pathRef}
+              className="scrollbar-hidden flex min-w-[7rem] flex-1 items-center gap-0.5 overflow-x-auto text-body-s">
               <Link
                 href={folderHref(null)}
                 {...dropProps(null)}
@@ -671,7 +679,7 @@ export function Browser({
                     <span className="block truncate text-body-s font-medium">
                       <Highlight text={f.name} query={query} />
                     </span>
-                    <span className="block font-mono text-micro text-text-3">{counts[f.id] ?? 0}개</span>
+                    <span className="block text-micro tabular-nums text-text-3">{folderSummary(folders, f.id, counts)}</span>
                   </span>
                 </Link>
                 <FolderMenu folder={f} onAction={setFolderDialog} />
@@ -698,7 +706,7 @@ export function Browser({
                     <span className="block truncate text-caption font-medium">
                       <Highlight text={f.name} query={query} />
                     </span>
-                    <span className="block font-mono text-micro text-text-3">{counts[f.id] ?? 0}개</span>
+                    <span className="block text-micro tabular-nums text-text-3">{folderSummary(folders, f.id, counts)}</span>
                   </span>
                 </Link>
                 <FolderMenu folder={f} onAction={setFolderDialog} />
@@ -729,7 +737,7 @@ export function Browser({
               <li key={u.key} className="relative flex items-center gap-2 px-3 py-2">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-caption">{u.name}</p>
-                  <p className={cn("font-mono text-micro", u.status === "error" ? "text-danger" : "text-text-3")}>
+                  <p className={cn("text-micro tabular-nums", u.status === "error" ? "text-danger" : "text-text-3")}>
                     {u.status === "error"
                       ? u.error
                       : u.status === "queued"
@@ -927,6 +935,13 @@ function nearestItem(key: string): HTMLElement | null {
     }
   }
   return best;
+}
+
+/** "폴더 2 · 파일 13" · "비어 있음" */
+function folderSummary(folders: FolderItem[], id: number, counts: Record<string, number>): string {
+  const subs = folders.filter((f) => f.parentId === id).length;
+  const files = counts[id] ?? 0;
+  return [subs > 0 && `폴더 ${subs}`, files > 0 && `파일 ${files}`].filter(Boolean).join(" · ") || "비어 있음";
 }
 
 function FolderTile() {
@@ -1134,7 +1149,7 @@ const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where
             </span>
             {item.starred && <Star className="h-3 w-3 shrink-0 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           </span>
-          <span className="block truncate font-mono text-micro text-text-3" suppressHydrationWarning>
+          <span className="block truncate text-micro tabular-nums text-text-3" suppressHydrationWarning>
             {formatBytes(item.size)} · {formatDate(item.createdAt)}
             {where && ` · ${where}`}
             {item.shareToken && " · 공유 중"}
@@ -1184,7 +1199,7 @@ const GridCard = memo(function GridCard({ item, actions, selected, onToggle, whe
             </span>
             {item.starred && <Star className="h-3 w-3 shrink-0 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           </span>
-          <span className="block truncate font-mono text-micro text-text-3" suppressHydrationWarning>
+          <span className="block truncate text-micro tabular-nums text-text-3" suppressHydrationWarning>
             {formatBytes(item.size)}
             {where ? ` · ${where}` : ` · ${formatDate(item.createdAt)}`}
           </span>
