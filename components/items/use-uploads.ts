@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { keepLocalPreview } from "./local-previews";
+import { useEffect, useSyncExternalStore } from "react";
+import { releaseUploadPreview } from "./local-previews";
 import { goLogin } from "@/lib/go-login";
 import type { FileItem } from "@/lib/files";
 
@@ -15,8 +15,8 @@ export type Upload = {
   error?: string;
   /** 다 올리기까지 남은 시간(초) 추정 — 아직 모르면 없음 */
   eta?: number;
-  /** 사진이면 기기 안의 원본 주소 — 올라가는 동안에도 그림으로 보이게 */
-  preview?: string;
+  /** 사진이면 그 파일 — 올라가는 동안에도 그림으로 보이게 (local-previews.ts) */
+  photo?: File;
 };
 
 export type UploadDone = { item: FileItem; duplicate: boolean };
@@ -95,12 +95,12 @@ class UploadQueue {
     this.patch(key, { progress, eta: rate > 0 ? (1 - progress) / rate : undefined });
   }
 
-  private drop(key: number, done = false) {
+  /** itemId: 다 올라가 만들어진 항목 (취소·중복이면 없음) */
+  private drop(key: number, itemId?: number) {
+    const job = this.jobs.get(key);
+    if (job) releaseUploadPreview(job.file, itemId);
     this.jobs.delete(key);
     this.rates.delete(key);
-    // 다 올라간 사진의 주소는 말풍선이 이어서 쓴다 (keepLocalPreview) — 취소한 것만 여기서 정리
-    const gone = this.uploads.find((u) => u.key === key);
-    if (gone?.preview && !done) URL.revokeObjectURL(gone.preview);
     this.set(this.uploads.filter((u) => u.key !== key));
   }
 
@@ -113,8 +113,8 @@ class UploadQueue {
       const key = this.nextKey++;
       this.jobs.set(key, { file, folderId, attempts: 0 });
       this.waiting.push(key);
-      const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
-      return { key, name: file.name, size: file.size, progress: 0, status: "queued" as const, preview };
+      const photo = file.type.startsWith("image/") ? file : undefined;
+      return { key, name: file.name, size: file.size, progress: 0, status: "queued" as const, photo };
     });
     this.set([...this.uploads, ...added]);
     this.pump();
@@ -157,11 +157,11 @@ class UploadQueue {
         try {
           const done = job.file.size > CHUNKED_FROM ? await this.sendChunked(key, job, abort.signal) : await this.sendWhole(key, job, abort.signal);
           this.active.delete(key);
-          const preview = this.uploads.find((u) => u.key === key)?.preview;
-          const keep = !!preview && !done.duplicate;
-          if (keep) keepLocalPreview(done.item.id, preview);
+          // 미리보기를 먼저 넘긴다 — 말풍선이 그려질 때 이미 있어야 깜빡이지 않는다
+          releaseUploadPreview(job.file, done.duplicate ? undefined : done.item.id);
+          await Promise.resolve();
           this.onDone(done);
-          this.drop(key, keep);
+          this.drop(key);
           break;
         } catch (e) {
           if (abort.signal.aborted) return; // 취소됨 — cancel() 이 정리했다
@@ -278,10 +278,12 @@ function waitForRetry(seconds: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+// 채팅과 파일 보기가 같이 쓴다 — 올리는 중에 다른 보기로 넘어가도 진행이 그대로 보이고 취소할 수 있다
+const queue = new UploadQueue();
+
 const EMPTY: Upload[] = [];
 
 export function useUploads(device: string, onDone: (done: UploadDone) => void, folderId: number | null = null) {
-  const [queue] = useState(() => new UploadQueue());
   const uploads = useSyncExternalStore(queue.subscribe, queue.getSnapshot, () => EMPTY);
 
   useEffect(() => {

@@ -9,6 +9,8 @@ import { goLogin } from "@/lib/go-login";
 const FALLBACK_POLL_MS = 30_000;
 const REFRESH_GATHER_MS = 40;
 const REFRESH_GAP_MS = 400;
+// 쉴 새 없이 바뀌면(사진 수십 장 올리기) 간격을 두 배씩 여기까지 늘린다
+const REFRESH_GAP_MAX_MS = 1_600;
 
 /**
  * 다른 기기에서 바뀐 것 받아오기. 서버가 변경을 바로 밀어준다 (SSE, /api/events) — 신호를 받으면
@@ -19,17 +21,18 @@ export function useLiveRefresh(stamp: string) {
   const router = useRouter();
   // 한 번의 동작에 신호가 겹쳐 온다 (내가 부른 refresh + 서버가 미는 change), 사진 20장을 올리면 20번 온다
   // — 짧게 모았다가 한 번만 새로 받는다
-  const pending = useRef<{ timer?: ReturnType<typeof setTimeout>; last: number }>({ last: 0 });
+  const pending = useRef<{ timer?: ReturnType<typeof setTimeout>; last: number; gap: number }>({ last: 0, gap: REFRESH_GAP_MS });
   const refresh = useCallback(() => {
     const p = pending.current;
     if (p.timer) return;
+    p.gap = Date.now() - p.last < p.gap ? Math.min(p.gap * 2, REFRESH_GAP_MAX_MS) : REFRESH_GAP_MS;
     p.timer = setTimeout(
       () => {
         p.timer = undefined;
         p.last = Date.now();
         router.refresh();
       },
-      Math.max(REFRESH_GATHER_MS, p.last + REFRESH_GAP_MS - Date.now()),
+      Math.max(REFRESH_GATHER_MS, p.last + p.gap - Date.now()),
     );
   }, [router]);
   useEffect(() => {

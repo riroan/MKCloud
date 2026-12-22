@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RotateCw, X } from "lucide-react";
 import type { PendingNote } from "./outbox";
 import { KindIcon } from "@/components/kind-icon";
+import { uploadPreview } from "@/components/items/local-previews";
 import type { Upload } from "@/components/items/use-uploads";
 import { iconButtonClass } from "@/components/ui/button";
 import { fileKind } from "@/lib/file-kind";
@@ -55,26 +56,46 @@ const statusText = (u: Upload) =>
         ? `연결을 기다리는 중 · ${Math.round(u.progress * 100)}%`
         : `${Math.round(u.progress * 100)}% · ${formatBytes(u.size)}${u.eta && u.eta >= 5 ? ` · ${formatEta(u.eta)} 남음` : ""}`;
 
+const MAX_TILES = 9; // 앨범과 같게
+
 type Handlers = { onRetry: (key: number) => void; onCancel: (key: number) => void };
 
 // 올라가는 중인 것들. 사진은 올라가는 동안에도 그림으로 (여러 장이면 바둑판), 나머지는 이름과 진행 막대로.
 export function OutgoingUploads({ uploads, ...handlers }: { uploads: Upload[] } & Handlers) {
-  const photos = uploads.filter((u) => u.preview);
-  const others = uploads.filter((u) => !u.preview);
+  // 실패한 것은 가려지지 않게 앞으로
+  const photos = uploads.filter((u) => u.photo).sort((a, b) => Number(b.status === "error") - Number(a.status === "error"));
+  const others = uploads.filter((u) => !u.photo);
+  const tiles = photos.slice(0, MAX_TILES);
+  const more = photos.length - tiles.length;
   return (
     <>
       {photos.length > 0 && (
-        <ul
-          className={cn(
-            "bubble-in mt-4 grid grid-cols-6 gap-0.5 self-end overflow-hidden rounded-[1.125rem] rounded-br-md",
-            photos.length === 1 ? "w-56" : "w-64",
+        <div className="bubble-in mt-4 flex flex-col items-end self-end">
+          <ul className={cn("grid grid-cols-6 gap-0.5 overflow-hidden rounded-[1.125rem] rounded-br-md", photos.length === 1 ? "w-56" : "w-64")}>
+            {tiles.map((u, i) => (
+              // 다 올라간 뒤의 앨범과 같은 배치 — 넘어갈 때 자리가 바뀌지 않게
+              <PhotoTile
+                key={u.key}
+                span={tiles.length === 1 ? 6 : i < wideTiles(tiles.length) ? 3 : 2}
+                more={i === tiles.length - 1 ? more : 0}
+                upload={u}
+                {...handlers}
+              />
+            ))}
+          </ul>
+          {photos.length > 1 && (
+            <p className="mt-1 flex items-center gap-2 px-1 text-micro tabular-nums text-text-4">
+              {photos.length}장 남음
+              <button
+                type="button"
+                className="tap-target font-semibold text-text-2 hover:text-text"
+                onClick={() => photos.forEach((u) => handlers.onCancel(u.key))}
+              >
+                모두 취소
+              </button>
+            </p>
           )}
-        >
-          {photos.map((u, i) => (
-            // 다 올라간 뒤의 앨범과 같은 배치 — 넘어갈 때 자리가 바뀌지 않게
-            <PhotoTile key={u.key} span={photos.length === 1 ? 6 : i < wideTiles(photos.length) ? 3 : 2} upload={u} {...handlers} />
-          ))}
-        </ul>
+        </div>
       )}
       {others.map((u) => (
         <div key={u.key} className="bubble-in mt-1 flex flex-row-reverse items-end gap-1.5">
@@ -118,20 +139,31 @@ export function OutgoingUploads({ uploads, ...handlers }: { uploads: Upload[] } 
 
 const RING = 2 * Math.PI * 15;
 
-function PhotoTile({ upload: u, span, onRetry, onCancel }: { upload: Upload; span: 2 | 3 | 6 } & Handlers) {
-  // 브라우저가 못 여는 사진(크롬에서 HEIC 등)은 아이콘으로
-  const [failed, setFailed] = useState(false);
+function PhotoTile({ upload: u, span, more, onRetry, onCancel }: { upload: Upload; span: 2 | 3 | 6; more: number } & Handlers) {
+  // undefined = 만드는 중, null = 브라우저가 못 여는 사진(크롬에서 HEIC 등) → 아이콘
+  const [src, setSrc] = useState<string | null>();
+  const { photo } = u;
+  useEffect(() => {
+    let shown = true;
+    if (photo) void uploadPreview(photo).then((url) => shown && setSrc(url));
+    return () => {
+      shown = false;
+    };
+  }, [photo]);
   const error = u.status === "error";
   return (
     <li className={cn("relative bg-elevated", span === 6 ? "col-span-6 aspect-square" : span === 3 ? "col-span-3 aspect-[4/3]" : "col-span-2 aspect-square")}>
-      {failed ? (
+      {src === null ? (
         <span className="flex h-full items-center justify-center">
           <KindIcon kind="image" />
         </span>
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={u.preview} alt="" className="h-full w-full object-cover opacity-60" onError={() => setFailed(true)} />
+        src && <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover opacity-60" />
       )}
+      {more > 0 ? (
+        <span className="absolute inset-0 flex items-center justify-center bg-black/40 text-heading font-semibold text-white">+{more}</span>
+      ) : (
       <button
         type="button"
         role="progressbar"
@@ -163,6 +195,7 @@ function PhotoTile({ upload: u, span, onRetry, onCancel }: { upload: Upload; spa
           )}
         </span>
       </button>
+      )}
     </li>
   );
 }
