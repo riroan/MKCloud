@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 import { RotateCw, X } from "lucide-react";
+import type { PendingNote } from "./outbox";
 import { KindIcon } from "@/components/kind-icon";
 import type { Upload } from "@/components/items/use-uploads";
 import { iconButtonClass } from "@/components/ui/button";
 import { fileKind } from "@/lib/file-kind";
 import { formatBytes, formatEta } from "@/lib/format";
 import { cn } from "@/lib/utils";
-
-export type PendingNote = { key: number; text: string; status: "sending" | "failed" };
 
 // 아직 서버에 닿지 않은 글 — 보내자마자 말풍선으로 보이고, 실패하면 그 자리에서 다시 보내거나 지운다.
 export function PendingBubble({ note, onRetry, onDiscard }: { note: PendingNote; onRetry: () => void; onDiscard: () => void }) {
@@ -21,7 +20,15 @@ export function PendingBubble({ note, onRetry, onDiscard }: { note: PendingNote;
           <p className="line-clamp-[12] whitespace-pre-wrap break-words text-body-s leading-relaxed [overflow-wrap:anywhere]">{note.text}</p>
         </div>
         <p role="status" className={cn("mt-1 px-1 text-micro", failed ? "text-danger" : "text-text-4")}>
-          {failed ? "보내지 못했어 — 연결되면 다시 보낼게" : "보내는 중…"}
+          {!failed
+            ? "보내는 중…"
+            : note.rejected === "quota_exceeded"
+              ? "저장 공간이 부족해서 못 보냈어"
+              : note.rejected
+                ? note.text.length > 20_000
+                  ? "글이 너무 길어 — 2만 자까지 보낼 수 있어"
+                  : "보내지 못했어"
+                : "보내지 못했어 — 연결되면 다시 보낼게"}
         </p>
       </div>
       {failed && (

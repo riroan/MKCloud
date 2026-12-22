@@ -9,7 +9,6 @@ import { useToast } from "@/components/ui/toast";
 import type { FileItem, Usage } from "@/lib/files";
 import { dayLabel, formatBytes, groupByDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { api } from "@/components/items/api";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
 import { placeDropped } from "@/components/items/drop-upload";
 import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
@@ -21,8 +20,9 @@ import { Bubble } from "./bubble";
 import { groupRuns } from "@/lib/chat-runs";
 import { Album } from "./album";
 import { FloatingDate } from "./floating-date";
-import { Composer, DRAFT_KEY } from "./composer";
-import { OutgoingUploads, PendingBubble, type PendingNote } from "./outgoing";
+import { Composer } from "./composer";
+import { discard, enqueue, retryNote, useOutbox } from "./outbox";
+import { OutgoingUploads, PendingBubble } from "./outgoing";
 import { PhotoGrid } from "./photo-grid";
 import { useTimelineWindow } from "./use-timeline-window";
 
@@ -175,52 +175,17 @@ export function Chat({
     [add],
   );
 
-  // ─── 글: 누르는 즉시 말풍선으로 보이고 뒤에서 보낸다. 실패하면 말풍선에 남아 있다가 연결되면 다시 보낸다 ───
-  const [pendingNotes, setPendingNotes] = useState<PendingNote[]>([]);
-  const noteKey = useRef(1);
-  const forget = (key: number) => setPendingNotes((list) => list.filter((n) => n.key !== key));
-  const deliver = async (note: PendingNote) => {
-    setPendingNotes((list) => list.map((n) => (n.key === note.key ? { ...n, status: "sending" } : n)));
-    try {
-      const { item } = await api<{ item: FileItem }>("/api/notes", "POST", { text: note.text, device });
-      stickRef.current = true;
-      setSent((s) => [...s, { item, stamp: stampRef.current }]);
-      forget(note.key);
-      refresh();
-    } catch (e) {
-      setPendingNotes((list) => list.map((n) => (n.key === note.key ? { ...n, status: "failed" } : n)));
-      // 로그인이 끝나 로그인 화면으로 넘어가는 중 — 쓴 글을 작성 칸에 되돌려 두어 다시 들어왔을 때 남아 있게
-      if ((e as Error).message === "unauthenticated") localStorage.setItem(DRAFT_KEY, note.text);
-      if ((e as Error).message === "quota_exceeded") toast("저장 공간이 부족해", "error");
-    }
-  };
+  // ─── 글: 누르는 즉시 말풍선으로 보이고 뒤에서 보낸다 (outbox.ts) ───
+  const pendingNotes = useOutbox((item) => {
+    stickRef.current = isAtBottom() || stickRef.current;
+    setSent((s) => [...s, { item, stamp: stampRef.current }]);
+    refresh();
+  });
   const sendText = (text: string) => {
-    const note: PendingNote = { key: noteKey.current++, text, status: "sending" };
-    setPendingNotes((list) => [...list, note]);
+    enqueue(text, device);
     stickRef.current = true;
     requestAnimationFrame(() => scrollToBottom(true));
-    void deliver(note);
   };
-  // 연결이 돌아오면 못 보낸 글을 순서대로 다시
-  const resend = useRef(() => {});
-  useEffect(() => {
-    resend.current = async () => {
-      for (const note of pendingNotes) if (note.status === "failed") await deliver(note);
-    };
-  });
-  useEffect(() => {
-    const onOnline = () => resend.current();
-    window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
-  }, []);
-  // 못 보낸 글을 두고 닫으려 하면 확인
-  const unsent = pendingNotes.length > 0;
-  useEffect(() => {
-    if (!unsent) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsent]);
 
   // 화면 어디에든 붙여넣기: 파일·스크린샷은 바로 보내고, 글은 작성 칸에 넣는다
   useEffect(() => {
@@ -392,7 +357,7 @@ export function Chat({
           </p>
         )}
 
-        {list.length === 0 && uploads.length === 0 && !unsent && (
+        {list.length === 0 && uploads.length === 0 && pendingNotes.length === 0 && (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center">
             {filtered ? (
               <p className="text-body-s text-text-3">찾는 게 없어.</p>
@@ -449,7 +414,7 @@ export function Chat({
           ))}
 
         {pendingNotes.map((note) => (
-          <PendingBubble key={note.key} note={note} onRetry={() => void deliver(note)} onDiscard={() => forget(note.key)} />
+          <PendingBubble key={note.key} note={note} onRetry={() => retryNote(note.key)} onDiscard={() => discard(note.key)} />
         ))}
         <OutgoingUploads uploads={uploads} onRetry={retry} onCancel={cancel} />
       </div>
