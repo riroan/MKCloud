@@ -337,6 +337,11 @@ button:not(:disabled),
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 6.4 4.8 9 10 3.4'/%3E%3C/svg%3E");
   }
 }
+/* 일부만 골랐을 때 */
+.check:indeterminate {
+  border-color: var(--color-accent);
+  background: linear-gradient(var(--color-accent), var(--color-accent)) center / 0.625rem 0.15rem no-repeat;
+}
 /* 폰: 고르는 중일 때만 보인다 (길게 누르거나 ⋯ → 선택으로 시작) */
 @media (pointer: coarse) {
   .select-box,

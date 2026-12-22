@@ -1,9 +1,10 @@
 // 사진 썸네일 — 올릴 때(또는 처음 볼 때) sharp 로 만들어 STORAGE_DIR/<userId>/thumbs/ 에 캐시.
-// 아이폰 원본(HEIC)은 sharp 가 읽지 못해 먼저 JPEG 로 풀어서 넘긴다.
+// 아이폰 원본(HEIC)은 sharp 가 읽지 못해 먼저 풀어서 넘긴다 (lib/heic.ts).
 import { randomUUID } from "node:crypto";
 import { access, mkdir, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
+import { decodeHeic } from "@/lib/heic";
 import { storagePath } from "@/lib/storage";
 
 // 긴 변 픽셀. 화면에 놓이는 크기의 3배(아이폰 레티나)까지만 — 크면 받는 시간만 늘어난다.
@@ -29,11 +30,12 @@ const exists = (file: string) =>
     () => false,
   );
 
-async function heicToJpeg(file: string): Promise<Buffer> {
+async function openImage(file: string, heic: boolean) {
+  if (!heic) return sharp(file);
   const input = await readFile(/*turbopackIgnore: true*/ file);
   if (input.length > HEIC_MAX_BYTES) throw new Error("heic too large");
-  const { default: convert } = await import("heic-convert");
-  return Buffer.from(await convert({ buffer: input, format: "JPEG", quality: 0.9 }));
+  const { width, height, data } = await decodeHeic(new Uint8Array(input));
+  return sharp(data, { raw: { width, height, channels: 4 } }).removeAlpha();
 }
 
 // 큰 사진을 한꺼번에 여러 장 풀면 메모리가 치솟는다 — 동시에 2장까지만, 나머지는 줄 세운다
@@ -80,7 +82,7 @@ async function create(userId: number, storeName: string, size: ThumbSize, heic: 
   try {
     await mkdir(/*turbopackIgnore: true*/ path.dirname(target), { recursive: true });
     await limited(async () =>
-      sharp(decode ? await heicToJpeg(source) : source)
+      (await openImage(source, decode))
         .rotate() // EXIF 방향 반영 (폰 사진)
         .resize(PIXELS[size], PIXELS[size], { fit: "inside", withoutEnlargement: true })
         .webp({ quality: size === "lg" ? 84 : 74 })

@@ -50,7 +50,7 @@ import { useToast } from "@/components/ui/toast";
 import { opensInApp } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { folderPathLabel, folderTrail, type FolderItem } from "@/lib/folders";
-import { formatBytes, formatDate, formatEta } from "@/lib/format";
+import { formatBytes, formatDate, formatEta, itemTitle } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { useGrow } from "@/components/items/use-grow";
@@ -86,6 +86,9 @@ const SHORTCUTS: [string[], string][] = [
   [["Esc"], "선택 해제"],
   [["?"], "이 목록"],
 ];
+
+// /api/zip?ids= 가 한 번에 받는 개수
+const ZIP_MAX = 1000;
 
 const SORT_LABELS = { date: "최신순", old: "오래된순", name: "이름순", size: "큰 순" } as const;
 
@@ -800,6 +803,11 @@ export function Browser({
           <a
             href={picked.length === 1 && picked[0].text === null ? downloadUrl(picked[0].id) : `/api/zip?ids=${picked.map((p) => p.id).join(",")}`}
             download
+            onClick={(e) => {
+              if (picked.length <= ZIP_MAX) return;
+              e.preventDefault();
+              toast(`zip 은 한 번에 ${ZIP_MAX.toLocaleString("ko-KR")}개까지 — 폴더라면 폴더 메뉴의 "zip 으로 받기" 를 써줘`, "error");
+            }}
             aria-label="받기"
             title="받기"
             className="pressable tap-target inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-caption font-semibold text-text-2 hover:bg-elevated hover:text-text"
@@ -1145,7 +1153,7 @@ const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
             <span className="truncate text-body-s font-medium">
-              <Highlight text={item.name} query={query} />
+              <Highlight text={itemTitle(item)} query={query} />
             </span>
             {item.starred && <Star className="h-3 w-3 shrink-0 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           </span>
@@ -1202,7 +1210,7 @@ const GridCard = memo(function GridCard({ item, actions, selected, onToggle, whe
         <span className="block py-2 pl-2.5 pr-10">
           <span className="flex items-center gap-1">
             <span className="truncate text-caption font-medium">
-              <Highlight text={item.name} query={query} />
+              <Highlight text={itemTitle(item)} query={query} />
             </span>
             {item.starred && <Star className="h-3 w-3 shrink-0 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           </span>

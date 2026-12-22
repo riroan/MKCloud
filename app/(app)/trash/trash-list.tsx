@@ -3,16 +3,19 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw, Trash2, X } from "lucide-react";
+import { api, bulk } from "@/components/items/api";
+import { useGrow } from "@/components/items/use-grow";
 import { Thumb } from "@/components/items/thumb";
 import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem } from "@/lib/files";
-import { formatBytes, formatDate } from "@/lib/format";
+import { formatBytes, itemTitle } from "@/lib/format";
 
 type Confirm = { kind: "one"; item: FileItem } | { kind: "picked" } | { kind: "all" } | null;
 
 export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 id → 완전히 지워지기까지 남은 날 */ daysLeft: Record<number, number> }) {
+  const { count, sentinel } = useGrow(items.length, "trash", null);
   const router = useRouter();
   const toast = useToast();
   const [confirm, setConfirm] = useState<Confirm>(null);
@@ -29,12 +32,10 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
     });
   const total = items.reduce((sum, i) => sum + i.size, 0);
 
-
-  const call = async (url: string, init: RequestInit, done: string) => {
+  const run = async (job: () => Promise<unknown>, done: string) => {
     setBusy(true);
     try {
-      const res = await fetch(url, init);
-      if (!res.ok) throw new Error();
+      await job();
       toast(done);
       setSelected(new Set());
       router.refresh();
@@ -45,24 +46,8 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
       setConfirm(null);
     }
   };
-
-  const restore = (item: FileItem) =>
-    call(
-      `/api/files/${item.id}`,
-      { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deleted: false }) },
-      "복원했어",
-    );
-
-  const bulk = (action: "restore" | "purge", done: string) =>
-    call(
-      "/api/files/bulk",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, ids: picked.map((i) => i.id) }),
-      },
-      done,
-    );
+  const restore = (item: FileItem) => run(() => api(`/api/files/${item.id}`, "PATCH", { deleted: false }), "복원했어");
+  const bulkPicked = (action: "restore" | "purge", done: string) => run(() => bulk(action, picked.map((i) => i.id)), done);
 
   if (items.length === 0) {
     return (
@@ -84,12 +69,12 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
           }}
           onChange={() => setSelected(picked.length === items.length ? new Set() : new Set(items.map((i) => i.id)))}
           aria-label="전체 선택"
-          className="ml-3 mr-1 h-4 w-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+          className="check ml-3 mr-1"
         />
         {picked.length > 0 ? (
           <>
             <p className="flex-1 text-body-s font-semibold">{picked.length}개 선택</p>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => bulk("restore", `${picked.length}개를 복원했어`)}>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => bulkPicked("restore", `${picked.length}개를 복원했어`)}>
               <RotateCcw className="w-4 h-4" aria-hidden />
               복원
             </Button>
@@ -103,7 +88,7 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
         ) : (
           <>
             <p className="flex-1 text-body-s text-text-3">
-              {items.length}개 · <span className="font-mono">{formatBytes(total)}</span> — 30일 뒤 자동으로 지워져
+              {items.length.toLocaleString("ko-KR")}개 · {formatBytes(total)}
             </p>
             <Button variant="danger" size="sm" onClick={() => setConfirm({ kind: "all" })}>
               비우기
@@ -112,20 +97,24 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
         )}
       </div>
       <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-        {items.map((item) => (
+        {items.slice(0, count).map((item) => (
           <li key={item.id} className={`flex items-center gap-3 py-2.5 pl-3 pr-2 ${selected.has(item.id) ? "bg-accent/10" : ""}`}>
             <input
               type="checkbox"
               checked={selected.has(item.id)}
               onChange={() => toggle(item.id)}
               aria-label={`${item.name} 선택`}
-              className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+              className="check"
             />
             <Thumb item={item} className="h-10 w-10" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-body-s font-medium">{item.name}</p>
+              <p className="truncate text-body-s font-medium">{itemTitle(item)}</p>
               <p className="text-micro tabular-nums text-text-3" suppressHydrationWarning>
-                {formatBytes(item.size)} · {formatDate(item.deletedAt ?? item.createdAt)} 삭제 · {daysLeft[item.id]}일 뒤 완전히 지워짐
+                {formatBytes(item.size)} ·{" "}
+                {/* 며칠 안 남은 건 눈에 띄게 */}
+                <span className={daysLeft[item.id] <= 3 ? "font-semibold text-danger" : undefined}>
+                  {daysLeft[item.id] === 0 ? "곧 지워짐" : `${daysLeft[item.id]}일 남음`}
+                </span>
               </p>
             </div>
             <IconButton label="복원" disabled={busy} onClick={() => restore(item)}>
@@ -137,6 +126,8 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
           </li>
         ))}
       </ul>
+      <div ref={sentinel} aria-hidden className="h-px" />
+      <p className="mt-3 text-center text-caption text-text-4">지운 지 30일이 지나면 자동으로 완전히 지워져.</p>
 
       <Dialog
         open={!!confirm}
@@ -165,10 +156,10 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
             disabled={busy}
             onClick={() =>
               confirm?.kind === "one"
-                ? call(`/api/files/${confirm.item.id}`, { method: "DELETE" }, "삭제했어")
+                ? run(() => api(`/api/files/${confirm.item.id}`, "DELETE"), "삭제했어")
                 : confirm?.kind === "picked"
-                  ? bulk("purge", `${picked.length}개를 삭제했어`)
-                  : call("/api/trash", { method: "DELETE" }, "휴지통을 비웠어")
+                  ? bulkPicked("purge", `${picked.length}개를 삭제했어`)
+                  : run(() => api("/api/trash", "DELETE"), "휴지통을 비웠어")
             }
           >
             삭제

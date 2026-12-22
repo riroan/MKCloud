@@ -7,6 +7,11 @@ const nextConfig: NextConfig = {
   // 썸네일 생성용 네이티브 모듈 — 번들하지 않고 node_modules 에서 그대로 로드
   serverExternalPackages: ["sharp"],
 
+  // HEIC 풀기는 따로 띄운 스레드에서만 불러 번들러가 모른다 (lib/heic.ts) — standalone 에 직접 넣는다
+  outputFileTracingIncludes: {
+    "/**": ["./node_modules/heic-decode/**", "./node_modules/libheif-js/**"],
+  },
+
   async headers() {
     return [
       {

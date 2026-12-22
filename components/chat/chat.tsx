@@ -20,7 +20,7 @@ import type { FolderItem } from "@/lib/folders";
 import { Bubble } from "./bubble";
 import { Album, groupRuns } from "./album";
 import { FloatingDate } from "./floating-date";
-import { Composer } from "./composer";
+import { Composer, DRAFT_KEY } from "./composer";
 import { OutgoingUploads, PendingBubble, type PendingNote } from "./outgoing";
 import { PhotoGrid } from "./photo-grid";
 import { useTimelineWindow } from "./use-timeline-window";
@@ -188,6 +188,8 @@ export function Chat({
       refresh();
     } catch (e) {
       setPendingNotes((list) => list.map((n) => (n.key === note.key ? { ...n, status: "failed" } : n)));
+      // 로그인이 끝나 로그인 화면으로 넘어가는 중 — 쓴 글을 작성 칸에 되돌려 두어 다시 들어왔을 때 남아 있게
+      if ((e as Error).message === "unauthenticated") localStorage.setItem(DRAFT_KEY, note.text);
       if ((e as Error).message === "quota_exceeded") toast("저장 공간이 부족해", "error");
     }
   };

@@ -97,6 +97,12 @@ export function soleLink(text: string): { href: string; host: string; path: stri
   }
 }
 
+/** 목록에 보일 제목 — 주소만 있는 메모는 사이트와 경로로 (저장된 이름은 빗금이 빠져 읽기 어렵다) */
+export function itemTitle(item: { name: string; text: string | null }): string {
+  const link = item.text === null ? null : soleLink(item.text);
+  return link ? `${link.host}${link.path}` : item.name;
+}
+
 export type TextPart = { type: "text" | "link"; value: string };
 
 /** 글 속 http(s) 주소를 링크 조각으로 나눔. 문장 끝 구두점은 링크에서 뺀다. */

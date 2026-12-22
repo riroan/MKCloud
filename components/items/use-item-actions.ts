@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem } from "@/lib/files";
-import { api, imageSrc } from "./api";
+import { api, bulk, imageSrc } from "./api";
 import { copyImage, copyText } from "./clipboard";
 
 export type ItemActions = {
@@ -104,13 +104,13 @@ export function useItemActions(refresh: () => void) {
         if (ids.length === 0) return;
         setVisible(ids, false);
         try {
-          await api("/api/files/bulk", "POST", { action: "trash", ids });
+          await bulk("trash", ids);
           refresh();
           toast(ids.length > 1 ? `${ids.length}개를 휴지통으로 옮겼어` : "휴지통으로 옮겼어", "ok", {
             label: "되돌리기",
             onClick: async () => {
               try {
-                await api("/api/files/bulk", "POST", { action: "restore", ids });
+                await bulk("restore", ids);
                 setVisible(ids, true);
                 refresh();
               } catch {
@@ -158,7 +158,7 @@ export function useItemActions(refresh: () => void) {
 
   const moveTo = async (items: FileItem[], folderId: number | null, folderName: string) => {
     try {
-      await api("/api/files/bulk", "POST", { action: "move", ids: items.map((i) => i.id), folderId });
+      await bulk("move", items.map((i) => i.id), { folderId });
       refresh();
       toast(folderId === null ? "폴더에서 꺼냈어" : `"${folderName}" 폴더로 옮겼어`, "ok", {
         label: "되돌리기",
@@ -167,7 +167,7 @@ export function useItemActions(refresh: () => void) {
           try {
             for (const from of new Set(items.map((i) => i.folderId))) {
               const ids = items.filter((i) => i.folderId === from).map((i) => i.id);
-              await api("/api/files/bulk", "POST", { action: "move", ids, folderId: from });
+              await bulk("move", ids, { folderId: from });
             }
             refresh();
           } catch {

@@ -24,7 +24,7 @@
     "client-zip": "^2.6.0",
     "clsx": "^2.1.1",
     "dotenv": "^17.4.2",
-    "heic-convert": "^2.1.0",
+    "heic-decode": "^2.1.0",
     "jose": "^6.2.2",
     "lucide-react": "^1.89.0",
     "next": "16.5.1",

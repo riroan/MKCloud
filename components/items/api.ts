@@ -16,6 +16,15 @@ export async function api<T = unknown>(url: string, method = "GET", body?: objec
   return res.json();
 }
 
+const BULK_MAX = 500; // /api/files/bulk 이 한 번에 받는 개수
+
+/** 여러 항목 한 번에 (휴지통·복원·완전 삭제·옮기기). 많으면 나눠서 보낸다. */
+export async function bulk(action: "trash" | "restore" | "purge" | "move", ids: number[], extra?: object): Promise<void> {
+  for (let i = 0; i < ids.length; i += BULK_MAX) {
+    await api("/api/files/bulk", "POST", { action, ids: ids.slice(i, i + BULK_MAX), ...extra });
+  }
+}
+
 export const downloadUrl = (id: number, inline = false) => `/api/files/${id}/download${inline ? "?inline=1" : ""}`;
 
 /** 사진 원본 주소. HEIC 는 브라우저가 못 그리므로 서버가 푼 큰 썸네일로 */

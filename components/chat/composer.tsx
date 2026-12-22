@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const DRAFT_KEY = "mkcloud-draft";
+export const DRAFT_KEY = "mkcloud-draft";
 
 // 화면 아래 고정된 작성 칸: ＋(사진·파일) · 글 · 보내기.
 // 맥에서는 Enter 로 보내고 Shift+Enter 로 줄바꿈, 폰에서는 Enter 가 줄바꿈.
