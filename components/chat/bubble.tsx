@@ -174,7 +174,7 @@ export const Bubble = memo(function Bubble({
               {timeLabel(item.createdAt)}
             </>
           )}
-          {tail && (showThumb || showFrame) && <span>· {formatBytes(item.size)}</span>}
+          {tail && (showThumb || showFrame) && <span className="-ml-0.5">· {formatBytes(item.size)}</span>}
           {item.starred && <Star className="w-3 h-3 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           {folderName && (
             <span className="inline-flex min-w-0 max-w-full items-center gap-1">

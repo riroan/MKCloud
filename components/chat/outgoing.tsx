@@ -7,6 +7,7 @@ import { KindIcon } from "@/components/kind-icon";
 import type { Upload } from "@/components/items/use-uploads";
 import { iconButtonClass } from "@/components/ui/button";
 import { fileKind } from "@/lib/file-kind";
+import { wideTiles } from "@/lib/chat-runs";
 import { formatBytes, formatEta } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -65,12 +66,13 @@ export function OutgoingUploads({ uploads, ...handlers }: { uploads: Upload[] } 
       {photos.length > 0 && (
         <ul
           className={cn(
-            "bubble-in mt-4 grid gap-0.5 self-end overflow-hidden rounded-[1.125rem] rounded-br-md",
-            photos.length === 1 ? "w-56 grid-cols-1" : photos.length === 2 || photos.length === 4 ? "w-64 grid-cols-2" : "w-64 grid-cols-3",
+            "bubble-in mt-4 grid grid-cols-6 gap-0.5 self-end overflow-hidden rounded-[1.125rem] rounded-br-md",
+            photos.length === 1 ? "w-56" : "w-64",
           )}
         >
-          {photos.map((u) => (
-            <PhotoTile key={u.key} upload={u} {...handlers} />
+          {photos.map((u, i) => (
+            // 다 올라간 뒤의 앨범과 같은 배치 — 넘어갈 때 자리가 바뀌지 않게
+            <PhotoTile key={u.key} span={photos.length === 1 ? 6 : i < wideTiles(photos.length) ? 3 : 2} upload={u} {...handlers} />
           ))}
         </ul>
       )}
@@ -116,12 +118,12 @@ export function OutgoingUploads({ uploads, ...handlers }: { uploads: Upload[] } 
 
 const RING = 2 * Math.PI * 15;
 
-function PhotoTile({ upload: u, onRetry, onCancel }: { upload: Upload } & Handlers) {
+function PhotoTile({ upload: u, span, onRetry, onCancel }: { upload: Upload; span: 2 | 3 | 6 } & Handlers) {
   // 브라우저가 못 여는 사진(크롬에서 HEIC 등)은 아이콘으로
   const [failed, setFailed] = useState(false);
   const error = u.status === "error";
   return (
-    <li className="relative aspect-square bg-elevated">
+    <li className={cn("relative bg-elevated", span === 6 ? "col-span-6 aspect-square" : span === 3 ? "col-span-3 aspect-[4/3]" : "col-span-2 aspect-square")}>
       {failed ? (
         <span className="flex h-full items-center justify-center">
           <KindIcon kind="image" />

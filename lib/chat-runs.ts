@@ -29,3 +29,9 @@ export function groupRuns(items: FileItem[]): Run[] {
     !!a && !!b && a[0].device === b[0].device && +new Date(b[0].createdAt) - +new Date(a[a.length - 1].createdAt) <= SAME_GROUP_MS;
   return runs.map((run, i) => ({ items: run, head: !joined(runs[i - 1], run), tail: !joined(run, runs[i + 1]) }));
 }
+
+/**
+ * 앨범의 몇 번째 칸까지 한 줄에 둘씩 넓게 놓을지. 나머지는 셋씩 — 마지막 줄에 빈 칸이 남지 않는다.
+ * 2 → 2 · 4 → 2+2 · 5 → 2+3 · 7 → 2+2+3 · 8 → 2+3+3
+ */
+export const wideTiles = (count: number): number => (count % 3 === 1 ? Math.min(4, count) : count % 3 === 2 ? 2 : 0);
