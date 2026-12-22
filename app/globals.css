@@ -286,6 +286,10 @@ button:not(:disabled),
   }
 }
 .menu-content {
+  /* 가로로 눕힌 폰처럼 낮은 화면에서도 화면 밖으로 잘리지 않게 — 넘치면 안에서 스크롤 */
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   transform-origin: var(--radix-dropdown-menu-content-transform-origin);
 }
 .menu-content[data-state="open"] {

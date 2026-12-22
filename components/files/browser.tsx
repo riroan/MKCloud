@@ -489,7 +489,7 @@ export function Browser({
                 <Plus className="w-5 h-5" aria-hidden />
               </Menu.Trigger>
               <Menu.Portal>
-                <Menu.Content align="end" sideOffset={6} className={menuContentClass}>
+                <Menu.Content align="end" sideOffset={6} collisionPadding={8} className={menuContentClass}>
                   <Menu.Item className={menuItemClass} onSelect={() => fileInput.current?.click()}>
                     <Plus className="w-4 h-4" aria-hidden />
                     사진·파일 올리기
@@ -592,7 +592,7 @@ export function Browser({
                 <ChevronDown className="hidden w-3.5 h-3.5 text-text-4 sm:block" aria-hidden />
               </Menu.Trigger>
               <Menu.Portal>
-                <Menu.Content align="end" sideOffset={4} className={cn(menuContentClass, "min-w-36")}>
+                <Menu.Content align="end" sideOffset={4} collisionPadding={8} className={cn(menuContentClass, "min-w-36")}>
                   <Menu.RadioGroup
                     value={active.sort}
                     onValueChange={(value) => {
@@ -984,7 +984,7 @@ function FolderMenu({ folder, onAction }: { folder: FolderItem; onAction: (dialo
         <MoreHorizontal className="w-4 h-4" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Content align="end" sideOffset={4} className={menuContentClass}>
+        <Menu.Content align="end" sideOffset={4} collisionPadding={8} className={menuContentClass}>
           <Menu.Item className={menuItemClass} onSelect={() => onAction({ mode: "rename", folder })}>
             <Pencil className="w-4 h-4" aria-hidden />
             이름 바꾸기
