@@ -48,7 +48,7 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions }: 
           {timeLabel(last.createdAt)} · 사진 {items.length}장 · {formatBytes(items.reduce((n, i) => n + i.size, 0))}
         </p>
       </div>
-      <div className="mb-6 flex shrink-0 items-center">
+      <div className={cn("bubble-tools mb-6 flex shrink-0 items-center", mine && "flex-row-reverse")}>
         {/* 폰에서는 사진 앱에 한꺼번에 저장 (zip 은 폰에서 쓸모가 없어서) */}
         <SaveToPhone items={items} />
         <a

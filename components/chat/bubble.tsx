@@ -195,8 +195,8 @@ export const Bubble = memo(function Bubble({
         )}
       </div>
 
-      {/* 빠른 동작: 글은 복사, 파일은 내려받기. 한 번만 누르면 되게 항상 보인다. */}
-      <div className={cn("bubble-tools flex shrink-0 items-center", hasMeta ? "mb-6" : "mb-1")}>
+      {/* 빠른 동작: 글은 복사, 파일은 내려받기. 한 번만 누르면 되게 항상 보인다. 좌우 어느 쪽이든 말풍선 바로 옆에. */}
+      <div className={cn("bubble-tools flex shrink-0 items-center", mine && "flex-row-reverse", hasMeta ? "mb-6" : "mb-1")}>
         {isNote ? (
           <button type="button" aria-label="복사" title="복사" className={iconButtonClass} onClick={() => actions.copy(item)}>
             <Copy className="w-4 h-4" aria-hidden />
