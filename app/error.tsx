@@ -38,7 +38,8 @@ export default function ErrorScreen({ reset }: { reset: () => void }) {
         icon={CloudOff}
         title="지금은 열 수 없어"
         action={
-          <Button variant="tonal" onClick={retry}>
+          // 방금 다시 받았는데도 또 이 화면이면 켜져 있는 앱이 잘못된 것이다 — 통째로 새로 연다
+          <Button variant="tonal" onClick={() => (performance.now() - lastRetry < RETRY_GAP_MS ? location.reload() : retry())}>
             다시 열기
           </Button>
         }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import { preload } from "react-dom";
 import Link from "next/link";
 import * as RD from "@radix-ui/react-dialog";
@@ -17,12 +16,10 @@ import { downloadUrl, viewSrc } from "./api";
 import { copyText } from "./clipboard";
 import { handOver } from "./item-menu";
 import { ImageStage } from "./image-stage";
+import { PdfPreview } from "./pdf-preview";
 import { SaveToPhone } from "./save-to-phone";
 import { savePoster } from "./video-frame";
 import type { ItemActions } from "./use-item-actions";
-
-// PDF 를 열 때만 받는다 (그리는 코드가 크다)
-const PdfView = dynamic(() => import("./pdf-view"), { ssr: false, loading: () => <p className="text-body-s text-white/60">불러오는 중…</p> });
 
 const viewable = (i: FileItem) => i.text === null && opensInApp(i.name);
 const toolClass = cn(iconButtonClass, "h-11 w-11 text-white/85 hover:bg-white/10 hover:text-white sm:h-9 sm:w-9");
@@ -256,7 +253,7 @@ export function PreviewDialog({
                 ) : kind === "text" ? (
                   <TextPreview item={item} />
                 ) : kind === "pdf" ? (
-                  <PdfView item={item} />
+                  <PdfPreview key={item.id} item={item} />
                 ) : kind === "audio" ? (
                   <div
                     className="flex w-full max-w-md flex-col items-center gap-5 rounded-xl border border-white/10 bg-white/5 px-5 pb-5 pt-10"

@@ -61,10 +61,13 @@ type Lock = { wrong: boolean; answer: (password: string) => void };
  * PDF 를 앱 안에서 본다. 폰의 홈 화면 앱에서 새 탭으로 열면 앱 밖으로 나가 버려서.
  * 위아래로 넘겨 보고, 두 손가락·두 번 누르기로 키운다. 보이는 쪽만 그리고 지나간 쪽은 지운다 (폰 메모리).
  */
-export default function PdfView({ item }: { item: FileItem }) {
+export default function PdfView({ item, onFailed }: { item: FileItem; onFailed: (code: boolean) => void }) {
   const [doc, setDoc] = useState<Doc | null>(null);
   const [lock, setLock] = useState<Lock | null>(null);
-  const [failed, setFailed] = useState(false);
+  const fail = useRef(onFailed);
+  useEffect(() => {
+    fail.current = onFailed;
+  });
 
   useEffect(() => {
     let stopped = false;
@@ -73,7 +76,9 @@ export default function PdfView({ item }: { item: FileItem }) {
     let range: SteadyRange | undefined;
     const load = async () => {
       worker = new Worker(new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url), { type: "module" });
-      range = new SteadyRange(downloadUrl(item.id, true), item.size, () => !stopped && setFailed(true));
+      // 이 조각을 못 받으면 pdf.js 는 알지 못하고 하염없이 기다린다
+      worker.onerror = () => !stopped && fail.current(true);
+      range = new SteadyRange(downloadUrl(item.id, true), item.size, () => !stopped && fail.current(false));
       const loading = pdfjs.getDocument({
         range,
         worker: pdfjs.PDFWorker.create({ port: worker }),
@@ -95,7 +100,7 @@ export default function PdfView({ item }: { item: FileItem }) {
       setLock(null);
       setDoc({ pdf, ratio: width / height });
     };
-    load().catch(() => !stopped && setFailed(true));
+    load().catch(() => !stopped && fail.current(false));
     return () => {
       stopped = true;
       range?.abort();
@@ -105,16 +110,6 @@ export default function PdfView({ item }: { item: FileItem }) {
     };
   }, [item.id, item.size]);
 
-  if (failed) {
-    return (
-      <div className="flex flex-col items-center gap-4 text-body-s text-white/80" onClick={(e) => e.stopPropagation()}>
-        열지 못했어 — 손상됐거나 연결이 끊겼을 수 있어
-        <a href={downloadUrl(item.id, true)} target="_blank" rel="noopener" className="rounded-full bg-white/10 px-4 py-2 text-caption font-semibold">
-          새 탭에서 열어 보기
-        </a>
-      </div>
-    );
-  }
   if (lock) return <PasswordForm lock={lock} />;
   if (!doc) return <p className="text-body-s text-white/60">불러오는 중…</p>;
   return <Pages doc={doc} />;
