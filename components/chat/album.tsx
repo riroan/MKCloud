@@ -1,8 +1,10 @@
 "use client";
 
 import { memo, useState } from "react";
-import { Download, Laptop, Smartphone } from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { Download, FolderInput, Laptop, MoreHorizontal, Smartphone, Trash2 } from "lucide-react";
 import { setDownloadDrag } from "@/components/items/api";
+import { keepDialogFocus, menuContentClass, menuItemClass } from "@/components/items/item-menu";
 import { dropLocalPreview, localPreview } from "@/components/items/local-previews";
 import { SaveToPhone } from "@/components/items/save-to-phone";
 import type { ItemActions } from "@/components/items/use-item-actions";
@@ -24,6 +26,7 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions }: 
   const more = items.length - tiles.length;
   const wide = wideTiles(tiles.length);
   const last = items[items.length - 1];
+  const zip = `/api/zip?ids=${items.map((i) => i.id).join(",")}`;
   const DeviceIcon = last.device === "mobile" ? Smartphone : Laptop;
   return (
     <div data-keep className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}>
@@ -49,14 +52,39 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions }: 
         {/* 폰에서는 사진 앱에 한꺼번에 저장 (zip 은 폰에서 쓸모가 없어서) */}
         <SaveToPhone items={items} />
         <a
-          href={`/api/zip?ids=${items.map((i) => i.id).join(",")}`}
+          href={zip}
           download
           aria-label={`사진 ${items.length}장 zip 으로 받기`}
           title="모두 받기 (zip)"
-          className={iconButtonClass}
+          className={cn(iconButtonClass, "pointer-coarse:hidden")}
         >
           <Download className="w-4 h-4" aria-hidden />
         </a>
+        <Menu.Root>
+          <Menu.Trigger aria-label={`사진 ${items.length}장 더 보기`} title="더 보기" className={iconButtonClass}>
+            <MoreHorizontal className="h-4 w-4" aria-hidden />
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Content align={mine ? "end" : "start"} sideOffset={4} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={keepDialogFocus}>
+              <Menu.Label className="px-2.5 pb-1 pt-1.5 text-micro text-text-4">사진 {items.length}장 모두</Menu.Label>
+              <Menu.Item className={menuItemClass} onSelect={() => actions.move(items)}>
+                <FolderInput className="h-4 w-4" aria-hidden />
+                폴더로 옮기기
+              </Menu.Item>
+              <Menu.Item asChild className={menuItemClass}>
+                <a href={zip} download>
+                  <Download className="h-4 w-4" aria-hidden />
+                  zip 으로 받기
+                </a>
+              </Menu.Item>
+              <Menu.Separator className="mx-1 my-1 h-px bg-line" />
+              <Menu.Item className={cn(menuItemClass, "text-danger data-[highlighted]:text-danger")} onSelect={() => actions.trash(items)}>
+                <Trash2 className="h-4 w-4" aria-hidden />
+                휴지통으로
+              </Menu.Item>
+            </Menu.Content>
+          </Menu.Portal>
+        </Menu.Root>
       </div>
     </div>
   );

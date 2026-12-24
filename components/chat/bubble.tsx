@@ -5,7 +5,7 @@ import { ArrowUpRight, Copy, Download, Folder, Globe, Laptop, Link2, Play, Smart
 import { Highlight } from "@/components/highlight";
 import { KindIcon } from "@/components/kind-icon";
 import { brokenImageRef, downloadUrl, setDownloadDrag } from "@/components/items/api";
-import { SaveToPhone } from "@/components/items/save-to-phone";
+import { SaveToPhone, SHARE_LIMIT } from "@/components/items/save-to-phone";
 import { ItemMenu, useContextMenu } from "@/components/items/item-menu";
 import { VideoFrame } from "@/components/items/video-frame";
 import { dropLocalPreview, localPreview } from "@/components/items/local-previews";
@@ -205,7 +205,14 @@ export const Bubble = memo(function Bubble({
           <>
             {/* 폰에서는 사진 앱에 바로 저장 (내려받기는 '파일' 앱으로 간다) */}
             {(item.kind === "image" || item.kind === "video") && <SaveToPhone items={[item]} />}
-            <a href={downloadUrl(item.id)} download={item.name} aria-label="내려받기" title="내려받기" className={iconButtonClass}>
+            <a
+              href={downloadUrl(item.id)}
+              download={item.name}
+              aria-label="내려받기"
+              title="내려받기"
+              // 폰에서 사진·영상은 위의 저장 버튼이면 된다 (아주 큰 건 그 버튼이 없다) — 내려받기는 ⋯ 안에 있다
+              className={cn(iconButtonClass, (item.kind === "image" || item.kind === "video") && item.size <= SHARE_LIMIT && "pointer-coarse:hidden")}
+            >
               <Download className="w-4 h-4" aria-hidden />
             </a>
           </>

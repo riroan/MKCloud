@@ -3,7 +3,7 @@
 import { useState } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import Link from "next/link";
-import { CircleCheck, Copy, ExternalLink, FolderInput, FolderOpen, Info, Link2, MoreHorizontal, Pencil, Settings2, Star, StarOff, Trash2 } from "lucide-react";
+import { CircleCheck, Copy, Download, ExternalLink, FolderInput, FolderOpen, Info, Link2, MoreHorizontal, Pencil, Settings2, Star, StarOff, Trash2 } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { inlineType, previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
@@ -74,6 +74,14 @@ function FullMenu({
             <Menu.Item className={menuItemClass} onSelect={onPick}>
               <CircleCheck className="w-4 h-4" aria-hidden />
               선택
+            </Menu.Item>
+          )}
+          {!isNote && (
+            <Menu.Item asChild className={menuItemClass}>
+              <a href={downloadUrl(item.id)} download={item.name}>
+                <Download className="w-4 h-4" aria-hidden />
+                내려받기
+              </a>
             </Menu.Item>
           )}
           {/* PDF, 그리고 브라우저가 바로 보여주는 글(txt·md·csv·json) */}
