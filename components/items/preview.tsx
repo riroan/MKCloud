@@ -15,6 +15,7 @@ import { formatBytes, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { downloadUrl, viewSrc } from "./api";
 import { copyText } from "./clipboard";
+import { handOver } from "./item-menu";
 import { ImageStage } from "./image-stage";
 import { SaveToPhone } from "./save-to-phone";
 import { savePoster } from "./video-frame";
@@ -35,7 +36,9 @@ export function PreviewDialog({
   actions,
   onClose,
   onNeedMore,
+  onNeedNewer,
   showInChat,
+  onShowInChat,
 }: {
   item: FileItem | null;
   /** 지금 화면에 보이는 항목 (보이는 순서대로) — 이 중 미리 볼 수 있는 것끼리 넘긴다 */
@@ -48,6 +51,9 @@ export function PreviewDialog({
   onNeedMore?: (() => void) | null;
   /** "채팅에서 보기" 버튼 */
   showInChat?: boolean;
+  onShowInChat?: (id: number) => void;
+  /** 더 새로운 항목이 남아 있으면 — 뒤쪽 끝이 가까워질 때 */
+  onNeedNewer?: (() => void) | null;
 }) {
   const item = useKeep(opened);
   const kind = item ? previewKind(item.name) : null;
@@ -59,6 +65,10 @@ export function PreviewDialog({
   useEffect(() => {
     if (nearStart) onNeedMore?.();
   }, [nearStart, onNeedMore]);
+  const nearEnd = !!opened && index >= 0 && index >= gallery.length - 5;
+  useEffect(() => {
+    if (nearEnd) onNeedNewer?.();
+  }, [nearEnd, onNeedNewer]);
   // 넘긴 방향 — 새 사진이 그쪽에서 들어온다
   const [enter, setEnter] = useState<"left" | "right" | null>(null);
   const [bars, setBars] = useState(true);
@@ -123,7 +133,7 @@ export function PreviewDialog({
                 <RD.Title className="truncate text-body-s font-medium">{item.name}</RD.Title>
                 <p className="truncate text-micro tabular-nums text-white/60" suppressHydrationWarning>
                   {/* 아직 다 불러오지 않았으면 몇 번째인지 말할 수 없다 */}
-                  {gallery.length > 1 && index >= 0 && !onNeedMore && `${index + 1}/${gallery.length} · `}
+                  {gallery.length > 1 && index >= 0 && !onNeedMore && !onNeedNewer && `${index + 1}/${gallery.length} · `}
                   {formatBytes(item.size)} · {formatDate(item.createdAt)}
                 </p>
               </div>
@@ -158,7 +168,7 @@ export function PreviewDialog({
                   </a>
                 )}
                 {showInChat && (
-                  <Link href={`/?at=${item.id}`} prefetch={false} aria-label="채팅에서 보기" title="채팅에서 보기" className={toolClass} onClick={close}>
+                  <Link href={`/?at=${item.id}`} prefetch={false} aria-label="채팅에서 보기" title="채팅에서 보기" className={toolClass} onClick={close} onNavigate={handOver(item.id, onShowInChat)}>
                     <MessageCircle className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                   </Link>
                 )}

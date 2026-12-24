@@ -47,6 +47,10 @@ const scrollToBottom = (smooth = false) =>
 // 서버가 시각을 적고 저장을 마칠 때까지 걸릴 수 있는 시간
 const SAVE_MS = 50;
 
+type Seen = { id: number; asOf: number };
+/** 그 뒤에 새로 온 것인지. 옛 대화를 이어 받으면 더 큰 id 가 들어오지만 새로 온 건 아니라, 저장된 시각도 본다 */
+const arrivedAfter = (item: FileItem, seen: Seen) => item.id > seen.id && +new Date(item.createdAt) + SAVE_MS > seen.asOf;
+
 const distanceToBottom = () => document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
 const isAtBottom = () => distanceToBottom() <= 160;
 
@@ -60,6 +64,7 @@ export function Chat({
   query,
   kind,
   at,
+  hasNewer,
   newerHref,
   moreHref,
   folders,
@@ -75,7 +80,8 @@ export function Chat({
   kind: string;
   /** "채팅에서 보기" 로 연 항목 (아니면 0) — items 는 그 앞뒤 */
   at: number;
-  /** at 일 때 아직 못 받은 더 새로운 것이 있으면 */
+  /** at 일 때 아직 못 받은 더 새로운 것이 있는지, 있으면 이어 받을 주소 (너무 많이 받았으면 없다) */
+  hasNewer: boolean;
   newerHref: string | null;
   moreHref: string | null;
   folders: FolderItem[];
@@ -91,15 +97,21 @@ export function Chat({
   const [search, setSearch] = useState(query);
   const [searchOpen, setSearchOpen] = useState(!!query);
   const { focus, viewKey } = useJump(`${kind}|${query}`, at);
+  // 옛 대화를 보다가 무언가 보내 최신 대화로 옮겨 가는 중 — 끊겨 있으면 오래 걸릴 수 있으니 보낸 것은 바로 보여준다
+  const [leaving, setLeaving] = useState(false);
   // 검색 결과 ↔ 앞뒤 대화를 오가면 검색 칸도 주소를 따라간다
   const [searchAt, setSearchAt] = useState(at);
   if (searchAt !== at) {
     setSearchAt(at);
     setSearch(query);
     setSearchOpen(!!query);
+    setLeaving(false);
   }
+  // 끝까지 내려와 최신에 닿았으면 그 뒤로 새 글이 쌓여도 계속 최신을 보는 것이다 (받는 개수를 넘으면 이어 받을 뿐)
+  const [reached, setReached] = useState({ viewKey, yes: !hasNewer });
+  if (reached.viewKey !== viewKey || (!hasNewer && !reached.yes)) setReached({ viewKey, yes: !hasNewer });
   // 옛 대화를 보는 중이라 맨 아래가 최신이 아니다
-  const detached = newerHref !== null;
+  const detached = hasNewer && !(reached.yes && newerHref);
   // `/` — 검색 열기 (글을 쓰는 중이 아닐 때, 파일 보기와 같게)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -120,9 +132,9 @@ export function Chat({
     const known = new Set(items.map((i) => i.id));
     // 보낸 뒤에 읽은 목록에 없으면 지웠거나 필터에 안 맞는 것. 보내기 전에 읽기 시작한 목록이 늦게 온 거라면 아직 보여준다
     const notYet = (s: FileItem) => +new Date(s.createdAt) + SAVE_MS > asOf;
-    if (detached) return applyLocal(items);
+    if (detached && !leaving) return applyLocal(items);
     return applyLocal([...items, ...sent.filter((s) => !known.has(s.id) && notYet(s))]);
-  }, [items, sent, asOf, applyLocal, detached]);
+  }, [items, sent, asOf, applyLocal, detached, leaving]);
   const lastId = list.length ? list[list.length - 1].id : 0;
 
   // 처음 열 때 있던 항목은 애니메이션 없이, 그 뒤 도착한 것만 떠오르게
@@ -180,25 +192,29 @@ export function Chat({
   };
 
   // ─── 다른 탭을 보는 사이 들어온 항목 수를 탭 제목에 — "(2) MKCloud" ───
-  // hiddenSince: 탭이 가려진 순간의 마지막 항목 id (보고 있으면 null)
-  const [hiddenSince, setHiddenSince] = useState<number | null>(null);
+  // hiddenSince: 탭이 가려진 순간의 마지막 항목 id 와 그 목록을 읽은 시각 (보고 있으면 null)
+  const [hiddenSince, setHiddenSince] = useState<Seen | null>(null);
+  const asOfRef = useRef(asOf);
   useEffect(() => {
-    const onVisibility = () => setHiddenSince(document.hidden ? lastIdRef.current : null);
+    asOfRef.current = asOf;
+  }, [asOf]);
+  useEffect(() => {
+    const onVisibility = () => setHiddenSince(document.hidden ? { id: lastIdRef.current, asOf: asOfRef.current } : null);
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
   const sentIds = new Set(sent.map((s) => s.id));
-  const unseen = hiddenSince === null ? 0 : list.filter((i) => i.id > hiddenSince && !sentIds.has(i.id)).length;
+  const unseen = hiddenSince === null ? 0 : list.filter((i) => arrivedAfter(i, hiddenSince) && !sentIds.has(i.id)).length;
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\) /, "");
     document.title = unseen > 0 ? `(${unseen}) ${base}` : base;
   }, [unseen]);
 
   // 가려진 사이 다른 기기에서 온 항목은 시스템 알림으로도 (설정에서 켰을 때만)
-  const notifiedRef = useRef(lastId);
+  const notifiedRef = useRef<Seen>({ id: lastId, asOf });
   useEffect(() => {
-    const fresh = list.filter((i) => i.id > notifiedRef.current && !sentIds.has(i.id));
-    notifiedRef.current = Math.max(notifiedRef.current, lastId);
+    const fresh = list.filter((i) => arrivedAfter(i, notifiedRef.current) && !sentIds.has(i.id));
+    notifiedRef.current = { id: Math.max(notifiedRef.current.id, lastId), asOf };
     if (fresh.length === 0 || !document.hidden || !notifyEnabled()) return;
     const latest = fresh[fresh.length - 1];
     const body = (latest.text ?? latest.name).slice(0, 120);
@@ -219,13 +235,18 @@ export function Chat({
     if (grew && stickRef.current) follow();
   }, [lastId, detached, follow]);
 
+  const [switching, startSwitch] = useTransition();
+
   // ─── 보내기 ───
   // 보낸 것이 보이게 맨 아래로. 옛 대화를 보던 중이면 최신 대화로 돌아가서
   const toLatest = useCallback(() => {
     stickRef.current = true;
-    if (detached) router.replace("/", { scroll: false });
-    else follow();
-  }, [detached, router, follow]);
+    if (detached) {
+      setLeaving(true);
+      startSwitch(() => router.replace("/", { scroll: false }));
+    }
+    follow();
+  }, [detached, router, follow, startSwitch]);
   const addFiles = useCallback(
     (files: File[]) => {
       if (files.length === 0) return;
@@ -292,17 +313,24 @@ export function Chat({
     return qs ? `/?${qs}` : "/";
   };
   // 필터를 누르면 결과를 기다리지 않고 누른 칩이 바로 켜지고, 목록은 새 결과가 올 때까지 흐려진다
-  const [switching, startSwitch] = useTransition();
   const [activeKind, setActiveKind] = useOptimistic(kind);
+  // "채팅에서 보기" 도 같은 이동으로 다룬다
+  const showInChat = useCallback((id: number) => startSwitch(() => router.push(`/?at=${id}`)), [router, startSwitch]);
   const go = (href: string, nextKind?: string) =>
     startSwitch(() => {
       if (nextKind !== undefined) setActiveKind(nextKind);
       router.replace(href, { scroll: false });
     });
   const [loadingMore, startMore] = useTransition();
+  const [loadingNewer, startNewer] = useTransition();
+  // 화면을 옮겨 가는 중(switching)에 이어 받기를 하면 그 이동이 취소된다 — 그동안은 받지 않는다
   const loadMore = useMemo(
-    () => (moreHref ? () => stillAt(viewKey) && startMore(() => router.replace(moreHref, { scroll: false })) : null),
-    [moreHref, viewKey, router],
+    () => (moreHref && !switching ? () => stillAt(viewKey) && startMore(() => router.replace(moreHref, { scroll: false })) : null),
+    [moreHref, switching, viewKey, router],
+  );
+  const loadNewer = useMemo(
+    () => (newerHref && !switching && !loadingNewer ? () => stillAt(viewKey) && startNewer(() => router.replace(newerHref, { scroll: false })) : null),
+    [newerHref, switching, loadingNewer, viewKey, router],
   );
   const { shown, sentinel } = useTimelineWindow(
     list,
@@ -314,17 +342,15 @@ export function Chat({
   );
   // 옛 대화를 보며 내려가면 다음 것을 이어 받는다
   const newerSentinel = useRef<HTMLParagraphElement>(null);
-  const [loadingNewer, startNewer] = useTransition();
   useEffect(() => {
+    if (!loadNewer) return;
+    if (!detached) return void loadNewer(); // 최신을 보고 있는데 받는 개수를 넘었다
     const el = newerSentinel.current;
-    if (!el || !newerHref || loadingNewer) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => entry.isIntersecting && stillAt(viewKey) && startNewer(() => router.replace(newerHref, { scroll: false })),
-      { rootMargin: "0px 0px 1500px 0px" },
-    );
+    if (!el) return;
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && loadNewer(), { rootMargin: "0px 0px 1500px 0px" });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [newerHref, loadingNewer, viewKey, router]);
+  }, [loadNewer, detached]);
   const days = useMemo(() => groupByDay(shown).map((day) => ({ ...day, runs: groupRuns(day.items) })), [shown]);
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const onSearch = (value: string) => {
@@ -336,7 +362,7 @@ export function Chat({
   const folderNames = new Map(folders.map((f) => [f.id, f.name]));
   const filtered = !!query || !!kind;
   const full = (usage.used + usage.trash) / usage.capacity;
-  const showLatest = at !== 0 && (detached || !atBottom);
+  const showLatest = at !== 0 && !leaving && (detached || !atBottom);
   const showJump = !atBottom && lastId > seenId;
 
   return (
@@ -488,17 +514,19 @@ export function Chat({
                     tail={run.tail}
                     folderName={item.folderId === null ? undefined : folderNames.get(item.folderId)}
                     query={query}
-                    showInChat={filtered}
+                    onShowInChat={filtered ? showInChat : undefined}
                   />
                 );
               })}
             </section>
           ))}
 
-        {detached ? (
-          <p ref={newerSentinel} role="status" className="py-2 text-center text-caption text-text-4">
-            다음 항목 불러오는 중…
-          </p>
+        {detached && !leaving ? (
+          newerHref && (
+            <p ref={newerSentinel} role="status" className="py-2 text-center text-caption text-text-4">
+              다음 항목 불러오는 중…
+            </p>
+          )
         ) : (
           <>
             {pendingNotes.map((note) => (
@@ -543,7 +571,7 @@ export function Chat({
 
       {dragging && <DropOverlay label="놓으면 바로 보내" />}
 
-      <ItemDialogs state={itemState} folders={folders} items={list} onNeedMore={loadMore} showInChat={filtered} />
+      <ItemDialogs state={itemState} folders={folders} items={list} onNeedMore={loadMore} onNeedNewer={loadNewer} showInChat={filtered} onShowInChat={showInChat} />
     </div>
   );
 }

@@ -27,6 +27,8 @@ type ItemMenuProps = {
   showLocation?: boolean;
   /** "채팅에서 보기" — 앞뒤로 무엇을 주고받았는지. 채팅을 거르지 않고 보는 중에는 필요 없다 */
   showInChat?: boolean;
+  /** 이미 채팅 화면이면 그쪽에서 옮겨 간다 */
+  onShowInChat?: (id: number) => void;
   /** "선택" — 여러 개 고르기 시작 (폰에서는 길게 누르기와 같다) */
   onPick?: () => void;
 };
@@ -63,6 +65,7 @@ function FullMenu({
   onOpenChange,
   showLocation,
   showInChat,
+  onShowInChat,
   onPick,
 }: ItemMenuProps) {
   const isNote = item.text !== null;
@@ -107,7 +110,7 @@ function FullMenu({
           </Menu.Item>
           {showInChat && (
             <Menu.Item asChild className={menuItemClass}>
-              <Link href={`/?at=${item.id}`} prefetch={false}>
+              <Link href={`/?at=${item.id}`} prefetch={false} onNavigate={handOver(item.id, onShowInChat)}>
                 <MessageCircle className="w-4 h-4" aria-hidden />
                 채팅에서 보기
               </Link>
@@ -158,6 +161,14 @@ function FullMenu({
     </Menu.Root>
   );
 }
+
+/** 새 탭으로 열기 등이 아닌 보통 이동만 넘겨받는다 */
+export const handOver = (id: number, go?: (id: number) => void) =>
+  go &&
+  ((e: { preventDefault: () => void }) => {
+    e.preventDefault();
+    go(id);
+  });
 
 /** 항목을 오른쪽 클릭(길게 누르기 아님)하면 ⋯ 메뉴를 연다 — 파인더·드라이브처럼 */
 export function useContextMenu() {

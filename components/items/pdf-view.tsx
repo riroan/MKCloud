@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import { LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,44 @@ const MAX_ZOOM = 5;
 const MAX_PIXELS = 12_000_000;
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+/**
+ * 필요한 조각만 받아 주되, 연결이 끊기면 돌아올 때까지 다시 받는다. pdf.js 에 주소만 주면 조각 하나를 놓쳤을 때
+ * 그 쪽이 끝까지 하얗게 남는다 (다시 청하지 않는다).
+ */
+class SteadyRange extends pdfjs.PDFDataRangeTransport {
+  private readonly ctrl = new AbortController();
+  constructor(
+    private readonly url: string,
+    size: number,
+    /** 서버가 거절했다 (지워진 파일 등) — 다시 해도 안 된다 */
+    private readonly onRefused: () => void,
+  ) {
+    super(size, null);
+  }
+
+  override requestDataRange(begin: number, end: number) {
+    void this.load(begin, end);
+  }
+
+  private async load(begin: number, end: number) {
+    const { signal } = this.ctrl;
+    while (!signal.aborted) {
+      try {
+        const res = await fetch(this.url, { signal, headers: { Range: `bytes=${begin}-${end - 1}` } });
+        if (res.status === 206) return this.onDataRange(begin, new Uint8Array(await res.arrayBuffer()));
+        if (res.status < 500) return this.onRefused();
+      } catch {
+        // 끊겼다 — 조금 뒤에 다시
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+  }
+
+  override abort() {
+    this.ctrl.abort();
+  }
+}
 
 type Doc = { pdf: PDFDocumentProxy; /** 첫 쪽의 가로÷세로 — 나머지 쪽은 그려질 때까지 이만큼 자리를 잡아 둔다 */ ratio: number };
 type Lock = { wrong: boolean; answer: (password: string) => void };
@@ -32,16 +70,17 @@ export default function PdfView({ item }: { item: FileItem }) {
     let stopped = false;
     let task: PDFDocumentLoadingTask | undefined;
     let worker: Worker | undefined;
+    let range: SteadyRange | undefined;
     const load = async () => {
       worker = new Worker(new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url), { type: "module" });
+      range = new SteadyRange(downloadUrl(item.id, true), item.size, () => !stopped && setFailed(true));
       const loading = pdfjs.getDocument({
-        url: downloadUrl(item.id, true),
+        range,
         worker: pdfjs.PDFWorker.create({ port: worker }),
         // 큰 문서는 보는 쪽만 받는다
         disableAutoFetch: true,
         disableStream: true,
         verbosity: pdfjs.VerbosityLevel.ERRORS,
-        rangeChunkSize: 256 * 1024,
         cMapUrl: `${ASSETS}/cmaps/`,
         standardFontDataUrl: `${ASSETS}/standard_fonts/`,
         wasmUrl: `${ASSETS}/wasm/`,
@@ -59,11 +98,12 @@ export default function PdfView({ item }: { item: FileItem }) {
     load().catch(() => !stopped && setFailed(true));
     return () => {
       stopped = true;
+      range?.abort();
       void Promise.resolve(task?.destroy())
         .catch(() => {})
         .then(() => worker?.terminate());
     };
-  }, [item.id]);
+  }, [item.id, item.size]);
 
   if (failed) {
     return (
@@ -138,11 +178,14 @@ function Pages({ doc: { pdf, ratio } }: { doc: Doc }) {
     // 두 손가락을 하나씩 떼도, 다 뗄 때까지는 확대 동작이다
     let pinching = false;
     let factor = 1;
+    let down = { at: 0, x: 0, y: 0 };
     let tapped = { at: 0, x: 0, y: 0 };
+    let wheel = 1;
     const zoomTo = (next: number, left: number, top: number) => {
       const target = clamp(next, 1, MAX_ZOOM);
       inner.style.transform = "";
       if (Math.abs(target - zoomRef.current) < 0.02) return;
+      zoomRef.current = target;
       anchor.current = { x: (box.scrollLeft + left) / box.scrollWidth, y: (box.scrollTop + top) / box.scrollHeight, left, top };
       setZoom(target);
     };
@@ -156,6 +199,7 @@ function Pages({ doc: { pdf, ratio } }: { doc: Doc }) {
       };
     };
     const onStart = (e: TouchEvent) => {
+      down = { at: performance.now(), x: e.touches[0].clientX, y: e.touches[0].clientY };
       if (e.touches.length !== 2) return;
       pinching = true;
       pinch = between(e);
@@ -180,7 +224,10 @@ function Pages({ doc: { pdf, ratio } }: { doc: Doc }) {
       if (zoomRef.current > 1) e.stopPropagation();
       const t = e.changedTouches[0];
       const now = performance.now();
-      if (now - tapped.at < 300 && Math.hypot(t.clientX - tapped.x, t.clientY - tapped.y) < 30) {
+      // 연달아 휙휙 넘기는 것도 손을 뗀 자리만 보면 두 번 누른 것 같다 — 움직이지 않고 짧게 누른 것만
+      const tap = e.type === "touchend" && now - down.at < 250 && Math.hypot(t.clientX - down.x, t.clientY - down.y) < 10;
+      if (!tap) tapped = { at: 0, x: 0, y: 0 };
+      else if (now - tapped.at < 300 && Math.hypot(t.clientX - tapped.x, t.clientY - tapped.y) < 30) {
         e.preventDefault();
         const rect = box.getBoundingClientRect();
         zoomTo(zoomRef.current > 1 ? 1 : 2.2, t.clientX - rect.left, t.clientY - rect.top);
@@ -192,7 +239,12 @@ function Pages({ doc: { pdf, ratio } }: { doc: Doc }) {
       if (!e.ctrlKey) return;
       e.preventDefault();
       const rect = box.getBoundingClientRect();
-      zoomTo(zoomRef.current * Math.exp(-e.deltaY / 100), e.clientX - rect.left, e.clientY - rect.top);
+      // 천천히 벌리면 한 번에 아주 조금씩 온다 — 모아서
+      wheel *= Math.exp(-e.deltaY / 100);
+      if (Math.abs(wheel - 1) < 0.03) return;
+      const next = zoomRef.current * wheel;
+      wheel = 1;
+      zoomTo(next, e.clientX - rect.left, e.clientY - rect.top);
     };
     box.addEventListener("touchstart", onStart, { passive: true });
     box.addEventListener("touchmove", onMove, { passive: false });
@@ -257,6 +309,7 @@ function Page({
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [own, setOwn] = useState(ratio);
+  const drawn = useRef<PDFPageProxy | null>(null);
 
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { root: root.current, rootMargin: "100% 0px" });
@@ -268,16 +321,18 @@ function Page({
     if (!near) return;
     const el = box.current!;
     let task: RenderTask | undefined;
+    let canvas: HTMLCanvasElement | undefined;
     let stopped = false;
     const draw = async () => {
       const page = await pdf.getPage(number);
+      drawn.current = page;
       if (stopped) return;
       const base = page.getViewport({ scale: 1 });
       setOwn(base.width / base.height);
       const sharp = (el.clientWidth / base.width) * Math.min(window.devicePixelRatio || 1, 3);
       const scale = Math.min(sharp, Math.sqrt(MAX_PIXELS / (base.width * base.height)));
       const viewport = page.getViewport({ scale });
-      const canvas = document.createElement("canvas");
+      canvas = document.createElement("canvas");
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
       canvas.className = "block h-full w-full";
@@ -290,14 +345,20 @@ function Page({
     return () => {
       stopped = true;
       task?.cancel();
+      // 그리다 만 것은 화면에 붙은 적이 없어 clear 가 못 본다
+      if (canvas && !canvas.isConnected) canvas.width = canvas.height = 0;
     };
   }, [near, pdf, number, zoom]);
 
-  // 멀어지면 지운다
+  // 멀어지면 지운다. pdf.js 가 쥐고 있는 그 쪽의 그림도 놓게 한다 — 스캔한 문서는 한 쪽에 수십 MB 다
   useEffect(() => {
+    if (!near) return;
     const el = box.current!;
-    if (!near) clear(el);
-    return () => clear(el);
+    return () => {
+      clear(el);
+      drawn.current?.cleanup();
+      drawn.current = null;
+    };
   }, [near]);
 
   return <div ref={box} className="w-full shrink-0 overflow-hidden bg-white" style={{ aspectRatio: own }} />;

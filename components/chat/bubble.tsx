@@ -37,7 +37,7 @@ export const Bubble = memo(function Bubble({
   query,
   head,
   tail,
-  showInChat,
+  onShowInChat,
 }: {
   item: FileItem;
   mine: boolean;
@@ -51,7 +51,7 @@ export const Bubble = memo(function Bubble({
   head: boolean;
   tail: boolean;
   /** 메뉴에 "채팅에서 보기" — 걸러 보는 중일 때 */
-  showInChat?: boolean;
+  onShowInChat?: (id: number) => void;
 }) {
   const isNote = item.text !== null;
   const preview = isNote ? null : previewKind(item.name);
@@ -219,7 +219,7 @@ export const Bubble = memo(function Bubble({
             </a>
           </>
         )}
-        <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} showLocation showInChat={showInChat} {...menu} />
+        <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} showLocation showInChat={!!onShowInChat} onShowInChat={onShowInChat} {...menu} />
       </div>
     </div>
   );

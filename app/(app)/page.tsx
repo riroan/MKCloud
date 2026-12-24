@@ -13,7 +13,8 @@ const AROUND = 60;
 
 type SearchParams = Promise<{ q?: string; kind?: string; n?: string; at?: string; a?: string; b?: string }>;
 
-const count = (value: string | undefined, min: number) => Math.min(Math.max(Number.parseInt(value ?? "", 10) || min, min), 2000);
+const MOST = 2000;
+const count = (value: string | undefined, min: number) => Math.min(Math.max(Number.parseInt(value ?? "", 10) || min, min), MOST);
 
 // 홈 — 나에게 보내는 채팅방. 최근 PAGE 개를 오래된 순(아래가 최신)으로.
 export default async function HomePage({ searchParams }: { searchParams: SearchParams }) {
@@ -71,7 +72,8 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
         query={q}
         kind={kind}
         at={at}
-        newerHref={newer.length > after ? atHref(limit, after + PAGE) : null}
+        hasNewer={newer.length > after}
+        newerHref={newer.length > after && after < MOST ? atHref(limit, after + PAGE) : null}
         moreHref={!hasMore ? null : at ? atHref(limit + PAGE, after) : `/?${new URLSearchParams({ ...(q && { q }), ...(kind && { kind }), n: String(limit + PAGE) })}`}
       />
       {/* 화면 코드(JS)가 준비되기 전에도 맨 아래(최신)부터 보이게 — 없으면 옛 항목이 잠깐 보였다가 튄다 */}
