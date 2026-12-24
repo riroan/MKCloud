@@ -88,7 +88,7 @@ function FullMenu({
             </Menu.Item>
           )}
           {/* PDF, 그리고 브라우저가 바로 보여주는 글(txt·md·csv·json) */}
-          {!isNote && (previewKind(item.name) === "tab" || (previewKind(item.name) === "text" && inlineType(item.name))) && (
+          {!isNote && (previewKind(item.name) === "pdf" || (previewKind(item.name) === "text" && inlineType(item.name))) && (
             <Menu.Item asChild className={menuItemClass}>
               <a href={downloadUrl(item.id, true)} target="_blank" rel="noopener">
                 <ExternalLink className="w-4 h-4" aria-hidden />새 탭에서 열기

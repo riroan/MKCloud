@@ -64,7 +64,7 @@ test("파일 종류와 inline 허용 형식", () => {
   expect(inlineType("x.svg")).toBeNull();
   expect(inlineType("x.PNG")).toBe("image/png");
   expect(previewKind("x.mp4")).toBe("video");
-  expect(previewKind("x.pdf")).toBe("tab");
+  expect(previewKind("x.pdf")).toBe("pdf");
   // 글·코드는 앱 안에서 글자로 보여준다 (HTML 도 실행하지 않고 글자로만)
   expect(previewKind("x.md")).toBe("text");
   expect(previewKind("x.py")).toBe("text");

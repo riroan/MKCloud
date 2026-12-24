@@ -24,7 +24,7 @@ RUN npm run build
 # (init container 의 prisma CLI, 썸네일용 sharp 네이티브 바이너리, seed 용 tsx 포함).
 RUN npm prune --omit=dev
 # 화면 쪽 패키지와 Next 빌드 도구는 뺀다 — 서버가 쓰는 부분은 standalone 에 이미 들어 있다 (이미지 약 480MB 절약)
-RUN rm -rf node_modules/next node_modules/@next node_modules/lucide-react node_modules/@radix-ui
+RUN rm -rf node_modules/next node_modules/@next node_modules/lucide-react node_modules/@radix-ui node_modules/pdfjs-dist node_modules/@napi-rs
 
 # ---------- runner ----------
 FROM node:22-alpine AS runner

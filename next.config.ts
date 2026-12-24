@@ -10,6 +10,13 @@ const nextConfig: NextConfig = {
   // HEIC 풀기는 따로 띄운 스레드에서만 불러 번들러가 모른다 (lib/heic.ts) — standalone 에 직접 넣는다
   outputFileTracingIncludes: {
     "/**": ["./node_modules/heic-decode/**", "./node_modules/libheif-js/**"],
+    // PDF 를 그릴 때 브라우저가 가져가는 글자표·글꼴
+    "/api/pdf-assets/**": ["./node_modules/pdfjs-dist/{cmaps,standard_fonts,wasm,iccs}/**"],
+  },
+
+  // 뷰어 코드는 화면 쪽 묶음에 이미 들어 있다 — 서버 이미지에는 위의 자료만
+  outputFileTracingExcludes: {
+    "/**": ["./node_modules/pdfjs-dist/{build,legacy,web,image_decoders,types}/**", "./node_modules/@napi-rs/canvas*/**"],
   },
 
   async headers() {

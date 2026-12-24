@@ -1,0 +1,310 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import { LockKeyhole } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { FileItem } from "@/lib/files";
+import { downloadUrl } from "./api";
+
+const ASSETS = `/api/pdf-assets/${pdfjs.version}`;
+const MAX_ZOOM = 5;
+// 아이폰은 캔버스가 이보다 크면 아예 못 그린다 — 넘으면 조금 흐리게라도
+const MAX_PIXELS = 12_000_000;
+
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+type Doc = { pdf: PDFDocumentProxy; /** 첫 쪽의 가로÷세로 — 나머지 쪽은 그려질 때까지 이만큼 자리를 잡아 둔다 */ ratio: number };
+type Lock = { wrong: boolean; answer: (password: string) => void };
+
+/**
+ * PDF 를 앱 안에서 본다. 폰의 홈 화면 앱에서 새 탭으로 열면 앱 밖으로 나가 버려서.
+ * 위아래로 넘겨 보고, 두 손가락·두 번 누르기로 키운다. 보이는 쪽만 그리고 지나간 쪽은 지운다 (폰 메모리).
+ */
+export default function PdfView({ item }: { item: FileItem }) {
+  const [doc, setDoc] = useState<Doc | null>(null);
+  const [lock, setLock] = useState<Lock | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let stopped = false;
+    let task: PDFDocumentLoadingTask | undefined;
+    let worker: Worker | undefined;
+    const load = async () => {
+      worker = new Worker(new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url), { type: "module" });
+      const loading = pdfjs.getDocument({
+        url: downloadUrl(item.id, true),
+        worker: pdfjs.PDFWorker.create({ port: worker }),
+        // 큰 문서는 보는 쪽만 받는다
+        disableAutoFetch: true,
+        disableStream: true,
+        verbosity: pdfjs.VerbosityLevel.ERRORS,
+        rangeChunkSize: 256 * 1024,
+        cMapUrl: `${ASSETS}/cmaps/`,
+        standardFontDataUrl: `${ASSETS}/standard_fonts/`,
+        wasmUrl: `${ASSETS}/wasm/`,
+        iccUrl: `${ASSETS}/iccs/`,
+      });
+      task = loading;
+      loading.onPassword = (answer: (password: string) => void, reason: number) =>
+        setLock({ answer, wrong: reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD });
+      const pdf = await loading.promise;
+      const { width, height } = (await pdf.getPage(1)).getViewport({ scale: 1 });
+      if (stopped) return;
+      setLock(null);
+      setDoc({ pdf, ratio: width / height });
+    };
+    load().catch(() => !stopped && setFailed(true));
+    return () => {
+      stopped = true;
+      void Promise.resolve(task?.destroy())
+        .catch(() => {})
+        .then(() => worker?.terminate());
+    };
+  }, [item.id]);
+
+  if (failed) {
+    return (
+      <div className="flex flex-col items-center gap-4 text-body-s text-white/80" onClick={(e) => e.stopPropagation()}>
+        열지 못했어 — 손상됐거나 연결이 끊겼을 수 있어
+        <a href={downloadUrl(item.id, true)} target="_blank" rel="noopener" className="rounded-full bg-white/10 px-4 py-2 text-caption font-semibold">
+          새 탭에서 열어 보기
+        </a>
+      </div>
+    );
+  }
+  if (lock) return <PasswordForm lock={lock} />;
+  if (!doc) return <p className="text-body-s text-white/60">불러오는 중…</p>;
+  return <Pages doc={doc} />;
+}
+
+function PasswordForm({ lock }: { lock: Lock }) {
+  const [password, setPassword] = useState("");
+  return (
+    <form
+      className="flex w-full max-w-xs flex-col items-center gap-3 rounded-xl border border-line bg-surface p-5 text-text"
+      onClick={(e) => e.stopPropagation()}
+      // 크게 보기의 단축키(← → · Delete 로 휴지통)가 글자를 치는 동안 먹지 않게
+      onKeyDown={(e) => e.key !== "Escape" && e.stopPropagation()}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (password) lock.answer(password);
+      }}
+    >
+      <LockKeyhole className="h-6 w-6 text-text-3" aria-hidden />
+      <label htmlFor="pdf-password" className="text-center text-body-s">
+        비밀번호가 걸린 문서야
+      </label>
+      <Input id="pdf-password" type="password" autoFocus autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
+      {lock.wrong && (
+        <p role="alert" className="text-caption text-danger">
+          비밀번호가 맞지 않아
+        </p>
+      )}
+      <Button type="submit" className="w-full" disabled={!password}>
+        열기
+      </Button>
+    </form>
+  );
+}
+
+function Pages({ doc: { pdf, ratio } }: { doc: Doc }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(1);
+  const [page, setPage] = useState(1);
+  // 키우거나 줄인 뒤에도 손가락 밑에 있던 곳이 그대로 있게 — 다시 그려진 직후에 스크롤을 맞춘다
+  const anchor = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const zoomRef = useRef(1);
+
+  useLayoutEffect(() => {
+    zoomRef.current = zoom;
+    const box = scroller.current!;
+    const to = anchor.current;
+    anchor.current = null;
+    if (!to) return;
+    sheet.current!.style.transform = "";
+    box.scrollLeft = to.x * box.scrollWidth - to.left;
+    box.scrollTop = to.y * box.scrollHeight - to.top;
+  }, [zoom]);
+
+  // 두 손가락: 움직이는 동안은 화면만 늘려 보이고, 떼면 그 크기로 또렷하게 다시 그린다
+  useEffect(() => {
+    const box = scroller.current!;
+    const inner = sheet.current!;
+    let pinch: { distance: number; left: number; top: number } | null = null;
+    // 두 손가락을 하나씩 떼도, 다 뗄 때까지는 확대 동작이다
+    let pinching = false;
+    let factor = 1;
+    let tapped = { at: 0, x: 0, y: 0 };
+    const zoomTo = (next: number, left: number, top: number) => {
+      const target = clamp(next, 1, MAX_ZOOM);
+      inner.style.transform = "";
+      if (Math.abs(target - zoomRef.current) < 0.02) return;
+      anchor.current = { x: (box.scrollLeft + left) / box.scrollWidth, y: (box.scrollTop + top) / box.scrollHeight, left, top };
+      setZoom(target);
+    };
+    const between = (e: TouchEvent) => {
+      const [a, b] = [e.touches[0], e.touches[1]];
+      const rect = box.getBoundingClientRect();
+      return {
+        distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+        left: (a.clientX + b.clientX) / 2 - rect.left,
+        top: (a.clientY + b.clientY) / 2 - rect.top,
+      };
+    };
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      pinching = true;
+      pinch = between(e);
+      factor = 1;
+      inner.style.transformOrigin = `${box.scrollLeft + pinch.left}px ${box.scrollTop + pinch.top}px`;
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      factor = clamp(between(e).distance / pinch.distance, 0.8 / zoomRef.current, MAX_ZOOM / zoomRef.current);
+      inner.style.transform = `scale(${factor})`;
+    };
+    const onEnd = (e: TouchEvent) => {
+      if (pinching) {
+        // 확대하던 손가락을 뗀 것이 "옆으로 밀기" 로 읽히지 않게
+        e.stopPropagation();
+        if (pinch) zoomTo(zoomRef.current * factor, pinch.left, pinch.top);
+        pinch = null;
+        if (e.touches.length === 0) pinching = false;
+        return;
+      }
+      if (zoomRef.current > 1) e.stopPropagation();
+      const t = e.changedTouches[0];
+      const now = performance.now();
+      if (now - tapped.at < 300 && Math.hypot(t.clientX - tapped.x, t.clientY - tapped.y) < 30) {
+        e.preventDefault();
+        const rect = box.getBoundingClientRect();
+        zoomTo(zoomRef.current > 1 ? 1 : 2.2, t.clientX - rect.left, t.clientY - rect.top);
+        tapped = { at: 0, x: 0, y: 0 };
+      } else tapped = { at: now, x: t.clientX, y: t.clientY };
+    };
+    // 맥 트랙패드로 벌리기
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      const rect = box.getBoundingClientRect();
+      zoomTo(zoomRef.current * Math.exp(-e.deltaY / 100), e.clientX - rect.left, e.clientY - rect.top);
+    };
+    box.addEventListener("touchstart", onStart, { passive: true });
+    box.addEventListener("touchmove", onMove, { passive: false });
+    box.addEventListener("touchend", onEnd);
+    box.addEventListener("touchcancel", onEnd);
+    box.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      box.removeEventListener("touchstart", onStart);
+      box.removeEventListener("touchmove", onMove);
+      box.removeEventListener("touchend", onEnd);
+      box.removeEventListener("touchcancel", onEnd);
+      box.removeEventListener("wheel", onWheel);
+    };
+  }, []);
+
+  const onScroll = () => {
+    const box = scroller.current!;
+    const middle = box.getBoundingClientRect().top + box.clientHeight / 2;
+    const pages = [...sheet.current!.children];
+    const at = pages.findIndex((p) => p.getBoundingClientRect().bottom >= middle);
+    setPage(at < 0 ? pages.length : at + 1);
+  };
+
+  return (
+    <div className="relative h-full w-full" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={scroller}
+        tabIndex={0}
+        role="document"
+        aria-label={`PDF ${pdf.numPages}쪽`}
+        onScroll={onScroll}
+        className="h-full w-full overflow-auto overscroll-contain rounded-md outline-none [touch-action:pan-x_pan-y]"
+      >
+        <div ref={sheet} className="mx-auto flex flex-col gap-2" style={{ width: `${zoom * 100}%`, maxWidth: `${zoom * 56}rem` }}>
+          {Array.from({ length: pdf.numPages }, (_, i) => (
+            <Page key={i} pdf={pdf} number={i + 1} ratio={ratio} zoom={zoom} root={scroller} />
+          ))}
+        </div>
+      </div>
+      {pdf.numPages > 1 && (
+        <p className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-caption tabular-nums text-white">
+          {page} / {pdf.numPages}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Page({
+  pdf,
+  number,
+  ratio,
+  zoom,
+  root,
+}: {
+  pdf: PDFDocumentProxy;
+  number: number;
+  ratio: number;
+  zoom: number;
+  root: React.RefObject<HTMLDivElement | null>;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  const [own, setOwn] = useState(ratio);
+
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { root: root.current, rootMargin: "100% 0px" });
+    observer.observe(box.current!);
+    return () => observer.disconnect();
+  }, [root]);
+
+  useEffect(() => {
+    if (!near) return;
+    const el = box.current!;
+    let task: RenderTask | undefined;
+    let stopped = false;
+    const draw = async () => {
+      const page = await pdf.getPage(number);
+      if (stopped) return;
+      const base = page.getViewport({ scale: 1 });
+      setOwn(base.width / base.height);
+      const sharp = (el.clientWidth / base.width) * Math.min(window.devicePixelRatio || 1, 3);
+      const scale = Math.min(sharp, Math.sqrt(MAX_PIXELS / (base.width * base.height)));
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      canvas.className = "block h-full w-full";
+      task = page.render({ canvas, viewport });
+      await task.promise;
+      // 다 그린 뒤에 갈아 끼운다 — 키운 직후에는 앞의 그림이 늘어난 채 보이다가 또렷해진다
+      if (!stopped) clear(el, canvas);
+    };
+    draw().catch(() => {}); // 지나가서 그만둔 것
+    return () => {
+      stopped = true;
+      task?.cancel();
+    };
+  }, [near, pdf, number, zoom]);
+
+  // 멀어지면 지운다
+  useEffect(() => {
+    const el = box.current!;
+    if (!near) clear(el);
+    return () => clear(el);
+  }, [near]);
+
+  return <div ref={box} className="w-full shrink-0 overflow-hidden bg-white" style={{ aspectRatio: own }} />;
+}
+
+/** 사파리는 화면에서 떼도 캔버스 메모리를 바로 돌려주지 않는다 — 크기를 0 으로 줄여서 */
+function clear(el: HTMLElement, next?: HTMLCanvasElement) {
+  for (const old of el.querySelectorAll("canvas")) old.width = old.height = 0;
+  el.replaceChildren(...(next ? [next] : []));
+}

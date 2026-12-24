@@ -4,7 +4,7 @@ import { memo, useState } from "react";
 import { ArrowUpRight, Copy, Download, Folder, Globe, Laptop, Link2, Play, Smartphone, Star } from "lucide-react";
 import { Highlight } from "@/components/highlight";
 import { KindIcon } from "@/components/kind-icon";
-import { brokenImageRef, downloadUrl, setDownloadDrag } from "@/components/items/api";
+import { brokenImageRef, downloadUrl, pdfLinkProps, setDownloadDrag } from "@/components/items/api";
 import { SaveToPhone, SHARE_LIMIT } from "@/components/items/save-to-phone";
 import { ItemMenu, useContextMenu } from "@/components/items/item-menu";
 import { VideoFrame } from "@/components/items/video-frame";
@@ -138,15 +138,14 @@ export const Bubble = memo(function Bubble({
         <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden />
       </span>
     </button>
-  ) : preview && preview !== "tab" ? (
+  ) : preview && preview !== "pdf" ? (
     <button type="button" onClick={() => actions.preview(item)} className="block w-full text-left">
       <FileRow item={item} playable={preview === "video" || preview === "audio"} query={query} />
     </button>
   ) : (
-    // 그 외 파일은 누르면 바로 내려받기 (PDF 는 새 탭에서 열림)
+    // 그 외 파일은 누르면 바로 내려받기 (PDF 는 새 탭, 폰에서는 크게 보기)
     <a
-      href={downloadUrl(item.id, preview === "tab")}
-      {...(preview === "tab" ? { target: "_blank", rel: "noopener" } : { download: item.name })}
+      {...(preview === "pdf" ? pdfLinkProps(item, actions.preview) : { href: downloadUrl(item.id), download: item.name })}
       className="block"
     >
       <FileRow item={item} query={query} />

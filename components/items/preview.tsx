@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { preload } from "react-dom";
 import Link from "next/link";
 import * as RD from "@radix-ui/react-dialog";
-import { ChevronLeft, ChevronRight, Copy, Download, Link2, MessageCircle, Music, Star, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Link2, MessageCircle, Music, Star, Trash2, X } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useKeep } from "@/components/ui/use-keep";
@@ -19,10 +20,13 @@ import { SaveToPhone } from "./save-to-phone";
 import { savePoster } from "./video-frame";
 import type { ItemActions } from "./use-item-actions";
 
+// PDF 를 열 때만 받는다 (그리는 코드가 크다)
+const PdfView = dynamic(() => import("./pdf-view"), { ssr: false, loading: () => <p className="text-body-s text-white/60">불러오는 중…</p> });
+
 const viewable = (i: FileItem) => i.text === null && opensInApp(i.name);
 const toolClass = cn(iconButtonClass, "h-11 w-11 text-white/85 hover:bg-white/10 hover:text-white sm:h-9 sm:w-9");
 
-// 사진·영상·음악·글·코드를 화면 가득 보기. 지금 화면의 볼 수 있는 항목끼리 ← → 키, 양옆 버튼, 좌우로 밀기로 넘겨 본다.
+// 사진·영상·음악·글·코드·PDF 를 화면 가득 보기. 지금 화면의 볼 수 있는 항목끼리 ← → 키, 양옆 버튼, 좌우로 밀기로 넘겨 본다.
 // 버튼은 폰에서는 엄지가 닿는 아래에, 맥에서는 위 오른쪽에.
 export function PreviewDialog({
   item: opened,
@@ -148,6 +152,11 @@ export function PreviewDialog({
                 >
                   <Download className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                 </a>
+                {kind === "pdf" && (
+                  <a href={downloadUrl(item.id, true)} target="_blank" rel="noopener" aria-label="새 탭에서 열기" title="새 탭에서 열기" className={toolClass}>
+                    <ExternalLink className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
+                  </a>
+                )}
                 {showInChat && (
                   <Link href={`/?at=${item.id}`} prefetch={false} aria-label="채팅에서 보기" title="채팅에서 보기" className={toolClass} onClick={close}>
                     <MessageCircle className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
@@ -200,7 +209,8 @@ export function PreviewDialog({
                 key={item.id}
                 className={cn(
                   "flex min-h-0 items-center justify-center",
-                  kind === "image" ? "absolute inset-0 sm:top-14" : "relative col-span-full row-start-2 p-4",
+                  kind === "image" ? "absolute inset-0 sm:top-14" : "relative col-span-full row-start-2",
+                  kind !== "image" && (kind === "pdf" ? "px-2 pb-2 sm:px-4" : "p-4"),
                   enter === "left" && "slide-from-left",
                   enter === "right" && "slide-from-right",
                 )}
@@ -215,7 +225,7 @@ export function PreviewDialog({
                   const dx = e.changedTouches[0].clientX - start.x;
                   const dy = e.changedTouches[0].clientY - start.y;
                   // 아래로 쓸어내리면 닫기, 좌우로 밀면 앞뒤로 (사진은 ImageStage 가 직접 다룬다)
-                  if (dy > 80 && dy > Math.abs(dx) * 1.5 && kind !== "text") return close();
+                  if (dy > 80 && dy > Math.abs(dx) * 1.5 && kind !== "text" && kind !== "pdf") return close();
                   if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
                   go(dx > 0 ? prev : next);
                 }}
@@ -235,6 +245,8 @@ export function PreviewDialog({
                   />
                 ) : kind === "text" ? (
                   <TextPreview item={item} />
+                ) : kind === "pdf" ? (
+                  <PdfView item={item} />
                 ) : kind === "audio" ? (
                   <div
                     className="flex w-full max-w-md flex-col items-center gap-5 rounded-xl border border-white/10 bg-white/5 px-5 pb-5 pt-10"
