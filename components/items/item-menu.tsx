@@ -69,7 +69,7 @@ function FullMenu({
         <MoreHorizontal className="w-4 h-4" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Content align={align} sideOffset={4} collisionPadding={8} className={menuContentClass}>
+        <Menu.Content align={align} sideOffset={4} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={keepDialogFocus}>
           {onPick && (
             <Menu.Item className={menuItemClass} onSelect={onPick}>
               <CircleCheck className="w-4 h-4" aria-hidden />
@@ -152,4 +152,12 @@ export function useContextMenu() {
       setOpen(true);
     },
   };
+}
+
+/**
+ * 메뉴에서 창(이름 바꾸기 등)을 열었으면, 닫히는 메뉴가 포커스를 자기 버튼으로 되돌리지 않게 한다.
+ * 창이 포커스를 도로 가져오면서 입력칸 글을 통째로 선택해, "확장자 앞까지만 선택" 이 풀린다.
+ */
+export function keepDialogFocus(e: Event) {
+  if (document.querySelector('[role="dialog"]')) e.preventDefault();
 }

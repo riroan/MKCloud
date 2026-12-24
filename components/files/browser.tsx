@@ -33,7 +33,7 @@ import { api, downloadUrl, setDownloadDrag } from "@/components/items/api";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
 import { SaveToPhone } from "@/components/items/save-to-phone";
 import { placeDropped } from "@/components/items/drop-upload";
-import { ItemMenu, menuContentClass, menuItemClass, useContextMenu } from "@/components/items/item-menu";
+import { ItemMenu, keepDialogFocus, menuContentClass, menuItemClass, useContextMenu } from "@/components/items/item-menu";
 import { ItemOpen } from "@/components/items/item-open";
 import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
 import { FolderMoveDialog } from "@/components/items/move-dialog";
@@ -489,7 +489,7 @@ export function Browser({
                 <Plus className="w-5 h-5" aria-hidden />
               </Menu.Trigger>
               <Menu.Portal>
-                <Menu.Content align="end" sideOffset={6} collisionPadding={8} className={menuContentClass}>
+                <Menu.Content align="end" sideOffset={6} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={keepDialogFocus}>
                   <Menu.Item className={menuItemClass} onSelect={() => fileInput.current?.click()}>
                     <Plus className="w-4 h-4" aria-hidden />
                     사진·파일 올리기
@@ -984,7 +984,7 @@ function FolderMenu({ folder, onAction }: { folder: FolderItem; onAction: (dialo
         <MoreHorizontal className="w-4 h-4" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Content align="end" sideOffset={4} collisionPadding={8} className={menuContentClass}>
+        <Menu.Content align="end" sideOffset={4} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={keepDialogFocus}>
           <Menu.Item className={menuItemClass} onSelect={() => onAction({ mode: "rename", folder })}>
             <Pencil className="w-4 h-4" aria-hidden />
             이름 바꾸기
@@ -1036,6 +1036,7 @@ function FolderNameForm({
     >
       <Input
         autoFocus
+        data-autofocus
         value={name}
         onChange={(e) => setName(e.target.value)}
         onFocus={(e) => e.target.select()}

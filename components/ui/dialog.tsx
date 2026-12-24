@@ -50,12 +50,13 @@ export function Dialog({
         <RD.Overlay className="dialog-overlay fixed inset-0 z-50 bg-black/60" />
         <RD.Content
           // 열릴 때 첫 버튼에 포커스 링이 생겨 "선택된 것"처럼 보이지 않게 상자 자체에 포커스를 둔다.
-          // (autoFocus 로 이미 입력칸에 포커스가 있으면 그대로 둔다)
+          // 입력칸이 있는 창은 거기로(data-autofocus) — 메뉴에서 열면 닫히던 메뉴가 포커스를 도로 가져가서
+          // autoFocus 만으로는 안 되고, 바로 쓰려면 입력칸을 한 번 더 눌러야 했다
           onOpenAutoFocus={(e) => {
             const content = e.currentTarget as HTMLElement;
             if (content.contains(document.activeElement) && document.activeElement !== content) return;
             e.preventDefault();
-            content.focus();
+            (content.querySelector<HTMLElement>("[data-autofocus]") ?? content).focus();
           }}
           tabIndex={-1}
           // 닫히는 애니메이션 동안에도 버튼이 화면에 남아 있다 — 두 번 눌러도 다시 실행되지 않게 막는다

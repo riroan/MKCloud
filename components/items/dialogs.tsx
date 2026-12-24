@@ -106,6 +106,7 @@ function RenameForm({ item, onClose, onRename }: { item: FileItem; onClose: () =
         aria-label="파일 이름"
         maxLength={255}
         autoFocus
+        data-autofocus
         // 확장자 앞까지만 선택 — 이름만 바로 고칠 수 있게
         onFocus={(e) => {
           const dot = item.name.lastIndexOf(".");
@@ -305,6 +306,9 @@ function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () =
     >
       <textarea
         autoFocus
+        data-autofocus
+        // 이어 쓰기 좋게 글 끝에
+        onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
         value={text}
         onChange={(e) => setText(e.target.value)}
         aria-label="메모 내용"

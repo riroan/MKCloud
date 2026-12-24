@@ -44,6 +44,8 @@ export default async function SettingsPage() {
   const total = usage.used + usage.trash;
   const pct = (n: number) => `${Math.min(100, (n / usage.capacity) * 100)}%`;
 
+  const visible = (n: number) => n / usage.capacity > 0.003;
+
   return (
     <>
       <AppHeader title="설정" narrow />
@@ -64,11 +66,12 @@ export default async function SettingsPage() {
             aria-valuetext={`${formatBytes(total)} / ${formatBytes(usage.capacity)}`}
             className="mt-3 flex h-3 gap-px overflow-hidden rounded-full bg-elevated"
           >
-            {/* 아래 목록의 아이콘과 같은 색 — 무엇이 자리를 차지하는지. 0 이 아니면 보이기는 하게 최소 2px */}
-            {kinds.filter((k) => k.size > 0).map((k) => (
+            {/* 아래 목록의 아이콘과 같은 색 — 무엇이 자리를 차지하는지.
+                막대에서 티도 안 날 만큼 작은 건 뺀다 (최소 너비로 그리면 줄무늬가 되어 비율이 거짓말이 된다) */}
+            {kinds.filter((k, i) => k.size > 0 && (i === 0 || visible(k.size))).map((k) => (
               <div key={k.kind} className="h-full min-w-[2px]" style={{ width: pct(k.size), background: KIND_COLORS[k.kind] ?? KIND_COLORS.other }} />
             ))}
-            {usage.trash > 0 && <div className="h-full min-w-[2px] bg-text-4" style={{ width: pct(usage.trash) }} />}
+            {visible(usage.trash) && <div className="h-full min-w-[2px] bg-text-4" style={{ width: pct(usage.trash) }} />}
           </div>
           {kinds.length > 0 && (
             <ul className="mt-4 space-y-2 border-t border-line pt-4">
@@ -81,7 +84,7 @@ export default async function SettingsPage() {
                   >
                     <KindIcon kind={k.kind} className="h-7 w-7" />
                     <span className="flex-1 text-text-2">{KIND_LABELS[k.kind] ?? "기타"}</span>
-                    <span className="text-caption tabular-nums text-text-3">{k.count}개</span>
+                    <span className="text-caption tabular-nums text-text-3">{k.count.toLocaleString()}개</span>
                     <span className="w-20 text-right text-caption tabular-nums">{formatBytes(k.size)}</span>
                   </Link>
                 </li>
