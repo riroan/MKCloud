@@ -54,6 +54,7 @@ import { folderPathLabel, folderTrail, type FolderItem } from "@/lib/folders";
 import { formatBytes, formatDate, formatEta, itemTitle } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { isLeaving, markLeaving, useLeaving } from "@/components/items/leaving";
 import { useGrow } from "@/components/items/use-grow";
 import { sameItemProps } from "@/lib/same-item";
 
@@ -226,11 +227,13 @@ export function Browser({
     });
   const [loadingMore, startMore] = useTransition();
   const viewKey = [folderId, query, starred, shared, sort].join("|");
+  useLeaving(viewKey);
   const { count, sentinel } = useGrow(
     list.length,
     viewKey,
-    hasMore && !loadingMore
+    hasMore && !loadingMore && !switching
       ? () =>
+          !isLeaving() &&
           startMore(() => {
             const href = hrefFor({});
             router.replace(`${href}${href.includes("?") ? "&" : "?"}n=${files.length + 1000}`, { scroll: false });
@@ -300,6 +303,7 @@ export function Browser({
       } else if (e.key === "ArrowUp" && (e.metaKey || e.altKey) && trail.length > 0 && !everywhere) {
         // ⌘↑ — 위 폴더로 (파인더처럼)
         e.preventDefault();
+        markLeaving();
         router.push(folderHref(trail.length > 1 ? trail[trail.length - 2].id : null));
       } else if (e.key.startsWith("Arrow") && !e.metaKey && !e.altKey) {
         // 화살표로 항목 사이를 옮겨 다니고 Enter 로 연다 (리스트·그리드 모두 화면 위치 기준)

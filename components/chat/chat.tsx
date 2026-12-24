@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
 import { placeDropped } from "@/components/items/drop-upload";
 import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
+import { isLeaving, useLeaving } from "@/components/items/leaving";
 import { notifyEnabled } from "@/components/items/notify";
 import { useItemActions } from "@/components/items/use-item-actions";
 import { useUploads } from "@/components/items/use-uploads";
@@ -324,12 +325,13 @@ export function Chat({
   const [loadingMore, startMore] = useTransition();
   const [loadingNewer, startNewer] = useTransition();
   // 화면을 옮겨 가는 중(switching)에 이어 받기를 하면 그 이동이 취소된다 — 그동안은 받지 않는다
+  useLeaving(viewKey);
   const loadMore = useMemo(
-    () => (moreHref && !switching ? () => stillAt(viewKey) && startMore(() => router.replace(moreHref, { scroll: false })) : null),
+    () => (moreHref && !switching ? () => stillAt(viewKey) && !isLeaving() && startMore(() => router.replace(moreHref, { scroll: false })) : null),
     [moreHref, switching, viewKey, router],
   );
   const loadNewer = useMemo(
-    () => (newerHref && !switching && !loadingNewer ? () => stillAt(viewKey) && startNewer(() => router.replace(newerHref, { scroll: false })) : null),
+    () => (newerHref && !switching && !loadingNewer ? () => stillAt(viewKey) && !isLeaving() && startNewer(() => router.replace(newerHref, { scroll: false })) : null),
     [newerHref, switching, loadingNewer, viewKey, router],
   );
   const { shown, sentinel } = useTimelineWindow(
