@@ -113,6 +113,7 @@ export function Chat({
   const lastIdRef = useRef(lastId);
   // 맨 아래를 보고 있는지 — 그렇다면 새 항목을 따라 내려간다. 내가 보내면 항상 true 로.
   const stickRef = useRef(true);
+  const lastYRef = useRef(0);
 
   const { uploads, add, addTo, cancel, retry } = useUploads(device, ({ item, duplicate }) => {
     if (duplicate) return toast(`"${item.name}" 은 이미 있는 파일이야 — 새로 올리지 않았어`);
@@ -127,19 +128,25 @@ export function Chat({
   }, [query, kind]);
 
   useEffect(() => {
-    let lastY = window.scrollY;
+    lastYRef.current = window.scrollY;
     const onScroll = () => {
       const bottom = isAtBottom();
       // 부드럽게 내려가는 도중에도 스크롤 이벤트가 온다 — 위로 올렸을 때만 그만 따라간다
       if (bottom) stickRef.current = true;
-      else if (window.scrollY < lastY) stickRef.current = false;
-      lastY = window.scrollY;
+      else if (window.scrollY < lastYRef.current) stickRef.current = false;
+      lastYRef.current = window.scrollY;
       setAtBottom(bottom);
       if (bottom) setSeenId(lastIdRef.current);
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+
+  // 보던 자리를 지키려고 스크롤을 옮긴 건 사용자가 올린 게 아니다. 내려가던 중이었다면 그게 취소됐으니 마저 내려간다
+  const onPlaceKept = () => {
+    lastYRef.current = window.scrollY;
+    if (stickRef.current) requestAnimationFrame(() => scrollToBottom(true));
+  };
 
   // ─── 다른 탭을 보는 사이 들어온 항목 수를 탭 제목에 — "(2) MKCloud" ───
   // hiddenSince: 탭이 가려진 순간의 마지막 항목 id (보고 있으면 null)
@@ -365,7 +372,7 @@ export function Chat({
         {/* 여기가 가까워지면 이전 항목을 이어서 그리거나 받아온다 */}
         {kind !== "image" && kind !== "video" && <FloatingDate />}
         <div ref={sentinel} aria-hidden className="h-px" />
-        <KeepPlace first={shown[0]?.id} viewKey={`${kind}|${query}`} />
+        <KeepPlace first={shown[0]?.id} viewKey={`${kind}|${query}`} onMoved={onPlaceKept} />
         {(moreHref || shown.length < list.length) && (
           <p role="status" className="py-2 text-center text-caption text-text-4">
             이전 항목 불러오는 중…

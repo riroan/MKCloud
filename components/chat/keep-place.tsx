@@ -1,6 +1,6 @@
 import { Component } from "react";
 
-type Props = { first: number | undefined; viewKey: string };
+type Props = { first: number | undefined; viewKey: string; /** 스크롤을 옮긴 뒤 */ onMoved: () => void };
 type Snapshot = { el: Element; top: number }[] | null;
 
 /**
@@ -29,7 +29,9 @@ export class KeepPlace extends Component<Props> {
     const kept = seen?.find(({ el }) => el.isConnected);
     if (!kept) return;
     const moved = kept.el.getBoundingClientRect().top - kept.top;
-    if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: "instant" });
+    if (Math.abs(moved) < 1) return;
+    window.scrollBy({ top: moved, behavior: "instant" });
+    this.props.onMoved();
   }
 
   render() {
