@@ -65,8 +65,10 @@ export async function appendChunk(userId: number, id: string, body: ReadableStre
   });
   try {
     await pipeline(Readable.fromWeb(body as unknown as NodeWebStream), limit, createWriteStream(/*turbopackIgnore: true*/ p.data, { flags: "a" }));
-  } catch {
-    // 도중에 끊기면 받은 데까지만 남는다 — 클라이언트가 offset 을 다시 물어 거기서 이어 보낸다
+  } catch (e) {
+    // 도중에 끊기면 받은 데까지만 남는다 — 클라이언트가 offset 을 다시 물어 거기서 이어 보낸다.
+    // 디스크에 쓰지 못한 것은 다르다. 조용히 넘기면 받는 쪽은 "0바이트 받았다" 고만 답하고, 보내는 쪽은 같은 조각을 끝없이 다시 보낸다
+    if (["open", "write"].includes((e as NodeJS.ErrnoException).syscall ?? "")) throw e;
   }
   return (await stat(/*turbopackIgnore: true*/ p.data)).size;
 }

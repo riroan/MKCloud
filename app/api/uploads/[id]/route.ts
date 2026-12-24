@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { ApiError, notFound, withUser } from "@/lib/api";
 import { publish } from "@/lib/bus";
-import { registerStored } from "@/lib/ingest";
+import { diskFull, registerStored } from "@/lib/ingest";
+import { isDiskFull } from "@/lib/storage";
 import { appendChunk, finishPartial, partialInfo, removePartial } from "@/lib/partial";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +31,9 @@ export const PATCH = withUser<Ctx>(
 
     let received = info.offset;
     if (req.body && info.offset < info.meta.size) {
-      received = await appendChunk(userId, id, req.body, info.meta.size - info.offset);
+      received = await appendChunk(userId, id, req.body, info.meta.size - info.offset).catch((e) => {
+        throw isDiskFull(e) ? diskFull() : e;
+      });
     }
     if (received < info.meta.size) return NextResponse.json({ offset: received });
 

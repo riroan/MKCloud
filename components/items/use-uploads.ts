@@ -32,6 +32,7 @@ const RETRY_DELAYS = [1, 2, 4, 8, 15, 30, 30, 30];
 
 const ERRORS: Record<string, string> = {
   quota_exceeded: "저장 공간이 부족해",
+  disk_full: "서버 디스크가 꽉 찼어",
   invalid_name: "파일 이름을 읽을 수 없어",
 };
 
@@ -265,8 +266,8 @@ class UploadQueue {
       goLogin();
       throw new Fatal("로그인이 끝났어");
     }
-    // 5xx·응답 없음은 일시적일 수 있으니 다시 시도, 4xx 는 다시 해도 같다
-    if (status >= 500 || status === 0) throw new Error("server");
+    // 5xx·응답 없음은 일시적일 수 있으니 다시 시도, 4xx 와 507(디스크가 꽉 참)은 다시 해도 같다
+    if ((status >= 500 && status !== 507) || status === 0) throw new Error("server");
     throw new Fatal(ERRORS[String(body?.error)] ?? "보내지 못했어");
   }
 
@@ -321,8 +322,10 @@ class UploadQueue {
         continue;
       }
       if (res.status !== 200 || typeof res.body?.offset !== "number") this.fail(res.status, res.body);
+      // 하나도 안 늘었으면 쉬지 않고 같은 조각을 되풀이하지 않게 실패로 센다
+      if (res.body.offset <= base) throw new Error("stuck");
       job.attempts = 0; // 진행이 있었으니 재시도 횟수 초기화
-      offset = res.body.offset as number;
+      offset = res.body.offset;
       this.progress(key, offset / file.size);
     }
   }

@@ -7,14 +7,20 @@ import { fileKind, isHeic } from "@/lib/file-kind";
 import { imageSize, thumbnail } from "@/lib/thumb";
 import { FILE_SELECT, getUsage, toFileItem, type FileItem } from "@/lib/files";
 import { numberedName } from "@/lib/names";
-import { removeStored, saveStream, storagePath, TooLargeError } from "@/lib/storage";
+import { isDiskFull, removeStored, saveStream, storagePath, TooLargeError } from "@/lib/storage";
 
 export type Ingested = { item: FileItem; duplicate: boolean };
 
-export async function remainingBytes(userId: number): Promise<number> {
+/** 새 파일이 들어갈 자리가 있는지. 없으면 왜 없는지 알린다. pending: 올리는 중인 것이 앞으로 차지할 한도 */
+export async function checkRoom(userId: number, size: number, pending = 0): Promise<number> {
   const usage = await getUsage(userId);
-  return usage.capacity - usage.used - usage.trash;
+  const quota = usage.quota - usage.used - usage.trash;
+  if (size > quota - pending) throw new ApiError(413, "quota_exceeded");
+  if (size > usage.capacity - usage.used - usage.trash) throw diskFull();
+  return quota;
 }
+
+export const diskFull = () => new ApiError(507, "disk_full");
 
 /** 같은 폴더에 같은 이름이 있으면 "이름 (1).ext" 처럼 번호를 붙인 이름 */
 async function freeName(userId: number, folderId: number | null, name: string): Promise<string> {
@@ -93,8 +99,7 @@ export async function ingestStream(
   body: ReadableStream<Uint8Array>,
   meta: { name: string; mime: string; device: string; folderId: number | null; declaredSize?: number },
 ): Promise<Ingested> {
-  const remaining = await remainingBytes(userId);
-  if ((meta.declaredSize ?? 0) > remaining) throw new ApiError(413, "quota_exceeded");
+  const remaining = await checkRoom(userId, meta.declaredSize ?? 0);
 
   const storeName = randomUUID();
   let saved: { size: number; hash: string };
@@ -102,6 +107,7 @@ export async function ingestStream(
     saved = await saveStream(body, userId, storeName, remaining);
   } catch (e) {
     if (e instanceof TooLargeError) throw new ApiError(413, "quota_exceeded");
+    if (isDiskFull(e)) throw diskFull();
     // 업로드 도중 연결이 끊긴 경우 등 — 반쯤 쓴 파일은 saveStream 이 지웠다
     throw new ApiError(400, "upload_failed");
   }
@@ -132,7 +138,9 @@ export async function createNote(userId: number, text: string, device: string, k
     if (known) return toFileItem(known);
   }
   const size = Buffer.byteLength(text, "utf8");
-  if (size > (await remainingBytes(userId))) throw new ApiError(413, "quota_exceeded");
+  // 글은 DB 에 들어가니 파일 디스크가 꽉 차도 받는다
+  const usage = await getUsage(userId);
+  if (size > usage.quota - usage.used - usage.trash) throw new ApiError(413, "quota_exceeded");
   const create = prisma.file.create({
     data: {
       userId,

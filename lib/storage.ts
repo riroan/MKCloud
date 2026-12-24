@@ -2,7 +2,7 @@
 // 경로: STORAGE_DIR/<userId>/<storeName>. storeName 은 서버가 만든 UUID 라 경로 조작 여지가 없다.
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rm, stat } from "node:fs/promises";
+import { mkdir, rm, stat, statfs } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -16,6 +16,19 @@ export function storagePath(userId: number, storeName: string): string {
   if (!/^[0-9a-f-]{36}$/.test(storeName)) throw new Error("bad storeName");
   return path.join(storageDir(), String(userId), storeName);
 }
+
+/** 저장하는 디스크에 실제로 남은 자리. 알 수 없으면 (아직 폴더가 없는 등) 제한하지 않는다 */
+export async function freeBytes(): Promise<number> {
+  try {
+    const disk = await statfs(/*turbopackIgnore: true*/ storageDir());
+    return disk.bavail * disk.bsize;
+  } catch {
+    return Infinity;
+  }
+}
+
+/** 디스크가 꽉 차서 난 오류인지 — 다시 보내도 안 되니 연결 문제와 구분한다 */
+export const isDiskFull = (e: unknown) => ["ENOSPC", "EDQUOT"].includes((e as NodeJS.ErrnoException | null)?.code ?? "");
 
 export class TooLargeError extends Error {}
 

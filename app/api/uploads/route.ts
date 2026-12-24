@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ApiError, parseBody, withUser } from "@/lib/api";
 import { deviceOf, ownedFolderId } from "@/lib/files";
-import { remainingBytes } from "@/lib/ingest";
+import { checkRoom, diskFull } from "@/lib/ingest";
+import { isDiskFull } from "@/lib/storage";
 import { cleanName } from "@/lib/names";
 import { CHUNK_BYTES, createPartial, partialBytes, sweepPartials } from "@/lib/partial";
 
@@ -25,13 +26,15 @@ export const POST = withUser(
     if (!name) throw new ApiError(400, "invalid_name");
     await sweepPartials(userId);
     // 올리는 중인 다른 조각 업로드도 자리를 차지한다
-    if (input.size > (await remainingBytes(userId)) - (await partialBytes(userId))) throw new ApiError(413, "quota_exceeded");
+    await checkRoom(userId, input.size, await partialBytes(userId));
     const id = await createPartial(userId, {
       name,
       mime: input.type || "application/octet-stream",
       size: input.size,
       device: deviceOf(input.device),
       folderId: await ownedFolderId(userId, input.folderId ?? null),
+    }).catch((e) => {
+      throw isDiskFull(e) ? diskFull() : e;
     });
     return NextResponse.json({ id, chunkSize: CHUNK_BYTES }, { status: 201 });
   },
