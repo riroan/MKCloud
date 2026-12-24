@@ -89,6 +89,8 @@ export function Composer({
 
   return (
     <div
+      role="region"
+      aria-label="보내기"
       className="sticky bottom-0 z-20 border-t border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_88%,transparent)]"
       style={{
         paddingBottom: "max(env(safe-area-inset-bottom), 0.625rem)",
@@ -109,7 +111,7 @@ export function Composer({
         />
         <button
           type="button"
-          aria-label="사진·파일 보내기"
+          aria-label="파일 추가"
           title="사진·파일 보내기"
           onClick={() => fileRef.current?.click()}
           className="pressable flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-elevated text-text border border-line hover:border-line-2 sm:px-4"

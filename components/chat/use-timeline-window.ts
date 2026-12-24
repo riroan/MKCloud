@@ -8,10 +8,14 @@ const STEP = 60;
 /**
  * 타임라인을 최근 것부터 조금씩 그린다. 처음엔 마지막 first 개만, 위로 올라가면 60개씩 더.
  * 가진 걸 다 그렸고 서버에 더 있으면 onNeedMore 를 부른다.
+ * focus 를 주면 그 항목 조금 앞부터 그린다.
  * 위에 끼워 넣어도 보던 자리가 밀리지 않게 하는 건 KeepPlace 가 맡는다.
  */
-export function useTimelineWindow(list: FileItem[], viewKey: string, onNeedMore: (() => void) | null, first = 40) {
-  const start = () => list[Math.max(0, list.length - first)]?.id ?? 0;
+export function useTimelineWindow(list: FileItem[], viewKey: string, onNeedMore: (() => void) | null, first = 40, focus = 0) {
+  const start = () => {
+    const target = focus ? list.findIndex((i) => i.id >= focus) : -1;
+    return list[Math.max(0, target < 0 ? list.length - first : Math.min(target - first / 2, list.length - first))]?.id ?? 0;
+  };
   // 개수가 아니라 "여기 id 부터" 로 기억한다 — 아래에 새 항목이 와도 위쪽이 잘려 나가지 않게
   const [window_, setWindow] = useState(() => ({ viewKey, from: start() }));
   // 필터·검색이 바뀌면 다시 최근 것부터

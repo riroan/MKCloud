@@ -3,7 +3,7 @@
 import { useState } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import Link from "next/link";
-import { CircleCheck, Copy, Download, ExternalLink, FolderInput, FolderOpen, Info, Link2, MoreHorizontal, Pencil, Settings2, Star, StarOff, Trash2 } from "lucide-react";
+import { CircleCheck, Copy, Download, ExternalLink, FolderInput, FolderOpen, Info, Link2, MessageCircle, MoreHorizontal, Pencil, Settings2, Star, StarOff, Trash2 } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { inlineType, previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
@@ -25,6 +25,8 @@ type ItemMenuProps = {
   onOpenChange: (open: boolean) => void;
   /** "폴더에서 보기" — 채팅·검색 결과처럼 담긴 폴더 밖에서 볼 때 */
   showLocation?: boolean;
+  /** "채팅에서 보기" — 앞뒤로 무엇을 주고받았는지. 채팅을 거르지 않고 보는 중에는 필요 없다 */
+  showInChat?: boolean;
   /** "선택" — 여러 개 고르기 시작 (폰에서는 길게 누르기와 같다) */
   onPick?: () => void;
 };
@@ -60,6 +62,7 @@ function FullMenu({
   open,
   onOpenChange,
   showLocation,
+  showInChat,
   onPick,
 }: ItemMenuProps) {
   const isNote = item.text !== null;
@@ -102,6 +105,14 @@ function FullMenu({
             {item.starred ? <StarOff className="w-4 h-4" aria-hidden /> : <Star className="w-4 h-4" aria-hidden />}
             {item.starred ? "즐겨찾기 해제" : "즐겨찾기"}
           </Menu.Item>
+          {showInChat && (
+            <Menu.Item asChild className={menuItemClass}>
+              <Link href={`/?at=${item.id}`} prefetch={false}>
+                <MessageCircle className="w-4 h-4" aria-hidden />
+                채팅에서 보기
+              </Link>
+            </Menu.Item>
+          )}
           {showLocation && (
             <Menu.Item asChild className={menuItemClass}>
               <Link href={item.folderId === null ? "/files" : `/files?folder=${item.folderId}`}>

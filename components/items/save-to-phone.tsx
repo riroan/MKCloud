@@ -57,6 +57,7 @@ export function SaveToPhone({ items, className }: { items: FileItem[]; className
   };
   return (
     <button
+      data-save
       type="button"
       aria-label={items.length > 1 ? `사진 ${items.length}장 사진 앱에 저장·공유` : "사진 앱에 저장·공유"}
       title="사진 앱에 저장·공유"

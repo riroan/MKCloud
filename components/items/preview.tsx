@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
+import Link from "next/link";
 import * as RD from "@radix-ui/react-dialog";
-import { ChevronLeft, ChevronRight, Copy, Download, Link2, Music, Star, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Download, Link2, MessageCircle, Music, Star, Trash2, X } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useKeep } from "@/components/ui/use-keep";
@@ -30,6 +31,7 @@ export function PreviewDialog({
   actions,
   onClose,
   onNeedMore,
+  showInChat,
 }: {
   item: FileItem | null;
   /** 지금 화면에 보이는 항목 (보이는 순서대로) — 이 중 미리 볼 수 있는 것끼리 넘긴다 */
@@ -40,6 +42,8 @@ export function PreviewDialog({
   onClose: () => void;
   /** 서버에 더 오래된 항목이 남아 있으면 — 앞쪽 끝이 가까워질 때 불러 이어서 넘기게 */
   onNeedMore?: (() => void) | null;
+  /** "채팅에서 보기" 버튼 */
+  showInChat?: boolean;
 }) {
   const item = useKeep(opened);
   const kind = item ? previewKind(item.name) : null;
@@ -134,9 +138,21 @@ export function PreviewDialog({
                 )}
               >
                 {(kind === "image" || kind === "video") && <SaveToPhone items={[item]} className={toolClass} />}
-                <a href={downloadUrl(item.id)} download={item.name} aria-label="내려받기" title="내려받기" className={cn(toolClass, "sm:order-last")}>
+                <a
+                  href={downloadUrl(item.id)}
+                  download={item.name}
+                  aria-label="내려받기"
+                  title="내려받기"
+                  // 폰에서는 앞에 사진 앱 저장 버튼이 있으면 그걸로 된다
+                  className={cn(toolClass, "sm:order-last pointer-coarse:[[data-save]+&]:hidden")}
+                >
                   <Download className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                 </a>
+                {showInChat && (
+                  <Link href={`/?at=${item.id}`} prefetch={false} aria-label="채팅에서 보기" title="채팅에서 보기" className={toolClass} onClick={close}>
+                    <MessageCircle className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
+                  </Link>
+                )}
                 {actions && (
                   <>
                     {kind === "image" && (

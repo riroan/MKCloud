@@ -406,6 +406,7 @@ export function Browser({
     <div className="flex min-w-0 flex-1 flex-col" data-selecting={picked.length > 0 ? "" : undefined}>
       {/* 도구 줄 */}
       <div
+        role="search"
         className="sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
         style={{ top: "var(--header-h)" }}
       >
@@ -848,7 +849,7 @@ export function Browser({
             }}
           >
             <Trash2 className="w-4 h-4" aria-hidden />
-            <span className="hidden sm:inline">휴지통</span>
+            <span className="hidden sm:inline">휴지통으로</span>
           </Button>
           <button type="button" aria-label="선택 해제" className={iconButtonClass} onClick={clearSelection}>
             <X className="w-4 h-4" aria-hidden />
@@ -868,7 +869,7 @@ export function Browser({
         />
       )}
 
-      <ItemDialogs state={itemState} folders={folders} items={list} onMoved={clearSelection} />
+      <ItemDialogs state={itemState} folders={folders} items={list} onMoved={clearSelection} showInChat />
       <Dialog open={helpOpen} onOpenChange={setHelpOpen} title="단축키">
         <dl className="mt-4 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-body-s">
           {SHORTCUTS.map(([keys, label]) => (
@@ -1190,7 +1191,7 @@ const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where
         </span>
       </ItemOpen>
       <QuickAction item={item} actions={actions} />
-      <ItemMenu item={item} actions={actions} showLocation={!!where} onPick={() => onToggle(item.id, false)} {...menu} />
+      <ItemMenu item={item} actions={actions} showLocation={!!where} showInChat onPick={() => onToggle(item.id, false)} {...menu} />
     </li>
   );
 }, sameItemProps);
@@ -1242,7 +1243,7 @@ const GridCard = memo(function GridCard({ item, actions, selected, onToggle, whe
         </span>
       </ItemOpen>
       <span className="absolute bottom-1.5 right-1">
-        <ItemMenu item={item} actions={actions} showLocation={!!where} onPick={() => onToggle(item.id, false)} {...menu} />
+        <ItemMenu item={item} actions={actions} showLocation={!!where} showInChat onPick={() => onToggle(item.id, false)} {...menu} />
       </span>
       <span className="card-tool absolute right-2 top-2">
         <QuickAction item={item} actions={actions} className="bg-overlay/90 text-text" />

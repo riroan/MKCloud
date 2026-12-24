@@ -335,6 +335,7 @@ export function ItemDialogs({
   items,
   onMoved,
   onNeedMore,
+  showInChat,
 }: {
   state: ReturnType<typeof useItemActions>;
   folders: FolderItem[];
@@ -344,6 +345,8 @@ export function ItemDialogs({
   onMoved?: () => void;
   /** 미리보기에서 앞쪽 끝까지 넘겼을 때 더 불러오기 (없으면 다 불러온 것) */
   onNeedMore?: (() => void) | null;
+  /** 미리보기에 "채팅에서 보기" */
+  showInChat?: boolean;
 }) {
   return (
     <>
@@ -354,6 +357,7 @@ export function ItemDialogs({
         actions={state.actions}
         onClose={state.closePreview}
         onNeedMore={onNeedMore}
+        showInChat={showInChat}
       />
       <InfoDialog item={state.inspecting} folders={folders} onClose={state.closeInfo} />
       <RenameDialog item={state.renaming} onClose={state.closeRename} onRename={state.rename} />

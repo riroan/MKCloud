@@ -37,6 +37,7 @@ export const Bubble = memo(function Bubble({
   query,
   head,
   tail,
+  showInChat,
 }: {
   item: FileItem;
   mine: boolean;
@@ -49,6 +50,8 @@ export const Bubble = memo(function Bubble({
   /** 이어 보낸 묶음의 처음·끝 — 처음 앞에만 간격을 두고, 시각은 끝에만 */
   head: boolean;
   tail: boolean;
+  /** 메뉴에 "채팅에서 보기" — 걸러 보는 중일 때 */
+  showInChat?: boolean;
 }) {
   const isNote = item.text !== null;
   const preview = isNote ? null : previewKind(item.name);
@@ -152,7 +155,7 @@ export const Bubble = memo(function Bubble({
 
   return (
     <div
-      data-keep
+      data-keep={item.id}
       onContextMenu={onContextMenu}
       className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}
     >
@@ -217,7 +220,7 @@ export const Bubble = memo(function Bubble({
             </a>
           </>
         )}
-        <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} showLocation {...menu} />
+        <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} showLocation showInChat={showInChat} {...menu} />
       </div>
     </div>
   );

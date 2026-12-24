@@ -26,7 +26,7 @@ export function PhotoGrid({ items, actions }: { items: FileItem[]; actions: Item
       <ul className="grid grid-cols-3 gap-0.5 overflow-hidden rounded-lg sm:grid-cols-4 md:grid-cols-5">
         {day.items.map((item) => (
           // 화면 밖 칸은 그리지 않는다. 비율을 칸 자체에 줘서 안 그려도 높이가 같다 — 스크롤이 튀지 않게
-          <li key={item.id} data-keep className="aspect-square [content-visibility:auto]">
+          <li key={item.id} data-keep={item.id} className="aspect-square [content-visibility:auto]">
             <Tile item={item} actions={actions} />
           </li>
         ))}

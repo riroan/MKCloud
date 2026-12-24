@@ -24,6 +24,7 @@ import { FloatingDate } from "./floating-date";
 import { Composer } from "./composer";
 import { discard, enqueue, retryNote, useOutbox } from "./outbox";
 import { OutgoingUploads, PendingBubble } from "./outgoing";
+import { scrollToItem, stillAt, useJump } from "./use-jump";
 import { PhotoGrid } from "./photo-grid";
 import { KeepPlace } from "./keep-place";
 import { useTimelineWindow } from "./use-timeline-window";
@@ -58,6 +59,8 @@ export function Chat({
   device,
   query,
   kind,
+  at,
+  newerHref,
   moreHref,
   folders,
   kinds,
@@ -70,6 +73,10 @@ export function Chat({
   device: string;
   query: string;
   kind: string;
+  /** "채팅에서 보기" 로 연 항목 (아니면 0) — items 는 그 앞뒤 */
+  at: number;
+  /** at 일 때 아직 못 받은 더 새로운 것이 있으면 */
+  newerHref: string | null;
   moreHref: string | null;
   folders: FolderItem[];
   /** 가진 항목의 종류들 — 없는 종류의 칩은 보여주지 않는다 */
@@ -83,6 +90,16 @@ export function Chat({
   const [sent, setSent] = useState<FileItem[]>([]);
   const [search, setSearch] = useState(query);
   const [searchOpen, setSearchOpen] = useState(!!query);
+  const { focus, viewKey } = useJump(`${kind}|${query}`, at);
+  // 검색 결과 ↔ 앞뒤 대화를 오가면 검색 칸도 주소를 따라간다
+  const [searchAt, setSearchAt] = useState(at);
+  if (searchAt !== at) {
+    setSearchAt(at);
+    setSearch(query);
+    setSearchOpen(!!query);
+  }
+  // 옛 대화를 보는 중이라 맨 아래가 최신이 아니다
+  const detached = newerHref !== null;
   // `/` — 검색 열기 (글을 쓰는 중이 아닐 때, 파일 보기와 같게)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -103,12 +120,14 @@ export function Chat({
     const known = new Set(items.map((i) => i.id));
     // 보낸 뒤에 읽은 목록에 없으면 지웠거나 필터에 안 맞는 것. 보내기 전에 읽기 시작한 목록이 늦게 온 거라면 아직 보여준다
     const notYet = (s: FileItem) => +new Date(s.createdAt) + SAVE_MS > asOf;
+    if (detached) return applyLocal(items);
     return applyLocal([...items, ...sent.filter((s) => !known.has(s.id) && notYet(s))]);
-  }, [items, sent, asOf, applyLocal]);
+  }, [items, sent, asOf, applyLocal, detached]);
   const lastId = list.length ? list[list.length - 1].id : 0;
 
   // 처음 열 때 있던 항목은 애니메이션 없이, 그 뒤 도착한 것만 떠오르게
-  const [initialLastId] = useState(lastId);
+  const [openedAt] = useState(asOf);
+  const isFresh = (item: FileItem) => +new Date(item.createdAt) > openedAt && !sentIds.has(item.id);
   const [atBottom, setAtBottom] = useState(true);
   const [seenId, setSeenId] = useState(lastId);
   const lastIdRef = useRef(lastId);
@@ -131,10 +150,12 @@ export function Chat({
 
   // ─── 스크롤: 처음엔 맨 아래(최신). 새 항목이 오면 맨 아래에 있을 때만 따라 내려간다 ───
   useLayoutEffect(() => {
-    scrollToBottom();
+    const place = (flash = false) => (focus ? scrollToItem(focus, flash) : scrollToBottom());
+    stickRef.current = !focus;
+    place();
     // 다른 화면에서 넘어온 거면 Next 가 바로 뒤에 맨 위로 되돌린다 — 그다음, 그려지기 전에 한 번 더
-    queueMicrotask(() => scrollToBottom());
-  }, [query, kind]);
+    queueMicrotask(() => place(true));
+  }, [viewKey, focus]);
 
   useEffect(() => {
     lastYRef.current = window.scrollY;
@@ -188,22 +209,30 @@ export function Chat({
     };
   });
 
+  const wasDetached = useRef(detached);
   useEffect(() => {
-    const grew = lastId > lastIdRef.current;
+    // 옛 대화를 보다 이어 받은 것은 새로 온 게 아니다
+    const grew = lastId > lastIdRef.current && !wasDetached.current;
+    wasDetached.current = detached;
     lastIdRef.current = lastId;
     // 새 항목이 그려진 뒤에는 이미 문서가 길어져 있으므로, 그 전에 맨 아래였는지(stickRef)로 판단
     if (grew && stickRef.current) follow();
-  }, [lastId, follow]);
+  }, [lastId, detached, follow]);
 
   // ─── 보내기 ───
+  // 보낸 것이 보이게 맨 아래로. 옛 대화를 보던 중이면 최신 대화로 돌아가서
+  const toLatest = useCallback(() => {
+    stickRef.current = true;
+    if (detached) router.replace("/", { scroll: false });
+    else follow();
+  }, [detached, router, follow]);
   const addFiles = useCallback(
     (files: File[]) => {
       if (files.length === 0) return;
       add(nameClipboardFiles(files));
-      stickRef.current = true;
-      follow();
+      toLatest();
     },
-    [add, follow],
+    [add, toLatest],
   );
 
   // ─── 글: 누르는 즉시 말풍선으로 보이고 뒤에서 보낸다 (outbox.ts) ───
@@ -214,8 +243,7 @@ export function Chat({
   });
   const sendText = (text: string) => {
     enqueue(text, device);
-    stickRef.current = true;
-    follow();
+    toLatest();
   };
 
   // 화면 어디에든 붙여넣기: 파일·스크린샷은 바로 보내고, 글은 작성 칸에 넣는다
@@ -244,13 +272,12 @@ export function Chat({
       if (dropped.length === 0) return;
       try {
         addTo(await placeDropped(dropped, null, folders));
-        stickRef.current = true;
-        follow();
+        toLatest();
       } catch {
         toast("폴더를 만들지 못했어 — 연결을 확인해줘", "error");
       }
     },
-    [addTo, folders, toast, follow],
+    [addTo, folders, toast, toLatest],
   );
   const dragging = useFileDrop(onDropped);
 
@@ -274,16 +301,30 @@ export function Chat({
     });
   const [loadingMore, startMore] = useTransition();
   const loadMore = useMemo(
-    () => (moreHref ? () => startMore(() => router.replace(moreHref, { scroll: false })) : null),
-    [moreHref, router],
+    () => (moreHref ? () => stillAt(viewKey) && startMore(() => router.replace(moreHref, { scroll: false })) : null),
+    [moreHref, viewKey, router],
   );
   const { shown, sentinel } = useTimelineWindow(
     list,
-    `${kind}|${query}`,
+    viewKey,
     loadingMore ? null : loadMore,
     // 바둑판은 한 줄에 여러 장이라 화면을 채우려면 더 많이 필요하다
     kind === "image" || kind === "video" ? 100 : 40,
+    focus,
   );
+  // 옛 대화를 보며 내려가면 다음 것을 이어 받는다
+  const newerSentinel = useRef<HTMLParagraphElement>(null);
+  const [loadingNewer, startNewer] = useTransition();
+  useEffect(() => {
+    const el = newerSentinel.current;
+    if (!el || !newerHref || loadingNewer) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => entry.isIntersecting && stillAt(viewKey) && startNewer(() => router.replace(newerHref, { scroll: false })),
+      { rootMargin: "0px 0px 1500px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [newerHref, loadingNewer, viewKey, router]);
   const days = useMemo(() => groupByDay(shown).map((day) => ({ ...day, runs: groupRuns(day.items) })), [shown]);
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const onSearch = (value: string) => {
@@ -295,6 +336,7 @@ export function Chat({
   const folderNames = new Map(folders.map((f) => [f.id, f.name]));
   const filtered = !!query || !!kind;
   const full = (usage.used + usage.trash) / usage.capacity;
+  const showLatest = at !== 0 && (detached || !atBottom);
   const showJump = !atBottom && lastId > seenId;
 
   return (
@@ -348,7 +390,7 @@ export function Chat({
                       if (e.metaKey || e.ctrlKey || e.shiftKey) return; // 새 탭으로 열기는 그대로
                       e.preventDefault();
                       // 이미 켜진 칩을 또 누르면 맨 아래(최신)로
-                      if (kind === f.kind) return scrollToBottom(true);
+                      if (kind === f.kind) return at ? go("/") : scrollToBottom(true);
                       go(hrefFor({ kind: f.kind }), f.kind);
                       e.currentTarget.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
                     }}
@@ -382,7 +424,7 @@ export function Chat({
         {/* 여기가 가까워지면 이전 항목을 이어서 그리거나 받아온다 */}
         {kind !== "image" && kind !== "video" && <FloatingDate />}
         <div ref={sentinel} aria-hidden className="h-px" />
-        <KeepPlace first={shown[0]?.id} viewKey={`${kind}|${query}`} onMoved={onPlaceKept} />
+        <KeepPlace first={shown[0]?.id} viewKey={viewKey} onMoved={onPlaceKept} />
         {(moreHref || shown.length < list.length) && (
           <p role="status" className="py-2 text-center text-caption text-text-4">
             이전 항목 불러오는 중…
@@ -432,7 +474,7 @@ export function Chat({
                     items={run.items}
                     head={run.head}
                     mine={item.device === device}
-                    fresh={item.id > initialLastId && !sentIds.has(item.id)}
+                    fresh={isFresh(item)}
                     actions={actions}
                   />
                 ) : (
@@ -440,31 +482,41 @@ export function Chat({
                     key={item.id}
                     item={item}
                     mine={item.device === device}
-                    fresh={item.id > initialLastId && !sentIds.has(item.id)}
+                    fresh={isFresh(item)}
                     actions={actions}
                     head={run.head}
                     tail={run.tail}
                     folderName={item.folderId === null ? undefined : folderNames.get(item.folderId)}
                     query={query}
+                    showInChat={filtered}
                   />
                 );
               })}
             </section>
           ))}
 
-        {pendingNotes.map((note) => (
-          <PendingBubble key={note.key} note={note} onRetry={() => retryNote(note.key)} onDiscard={() => discard(note.key)} />
-        ))}
-        <OutgoingUploads uploads={uploads} onRetry={retry} onCancel={cancel} />
+        {detached ? (
+          <p ref={newerSentinel} role="status" className="py-2 text-center text-caption text-text-4">
+            다음 항목 불러오는 중…
+          </p>
+        ) : (
+          <>
+            {pendingNotes.map((note) => (
+              <PendingBubble key={note.key} note={note} onRetry={() => retryNote(note.key)} onDiscard={() => discard(note.key)} />
+            ))}
+            <OutgoingUploads uploads={uploads} onRetry={retry} onCancel={cancel} />
+          </>
+        )}
       </main>
 
-      {showJump && (
+      {(showJump || showLatest) && (
         <button
           type="button"
-          onClick={() => scrollToBottom(true)}
+          onClick={() => (detached ? go("/") : scrollToBottom(true))}
           className="pressable fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-caption font-semibold text-accent-ink shadow-float"
         >
-          <ArrowDown className="w-4 h-4" aria-hidden />새 항목
+          <ArrowDown className="w-4 h-4" aria-hidden />
+          {showLatest ? "최신 대화로" : "새 항목"}
         </button>
       )}
 
@@ -483,6 +535,7 @@ export function Chat({
         onFiles={addFiles}
         inputRef={inputRef}
         onEditLast={() => {
+          if (detached) return;
           const last = list.findLast((i) => i.text !== null && i.device === device);
           if (last) actions.edit(last);
         }}
@@ -490,7 +543,7 @@ export function Chat({
 
       {dragging && <DropOverlay label="놓으면 바로 보내" />}
 
-      <ItemDialogs state={itemState} folders={folders} items={list} onNeedMore={loadMore} />
+      <ItemDialogs state={itemState} folders={folders} items={list} onNeedMore={loadMore} showInChat={filtered} />
     </div>
   );
 }

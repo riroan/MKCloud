@@ -29,7 +29,7 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions }: 
   const zip = `/api/zip?ids=${items.map((i) => i.id).join(",")}`;
   const DeviceIcon = last.device === "mobile" ? Smartphone : Laptop;
   return (
-    <div data-keep className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}>
+    <div data-keep={items[0].id} className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}>
       <div className={cn("flex min-w-0 flex-col", mine ? "items-end" : "items-start")}>
         <ul
           className={cn(
