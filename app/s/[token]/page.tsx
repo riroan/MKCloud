@@ -2,7 +2,7 @@ import { cache } from "react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { Download, Lock } from "lucide-react";
+import { Download, ExternalLink, Lock } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { KindIcon } from "@/components/kind-icon";
 import { isGif, previewKind } from "@/lib/file-kind";
@@ -127,8 +127,15 @@ export default async function SharedPage({
           </form>
         ) : (
           <>
+            {/* PDF 는 받지 않고 브라우저에서 바로 */}
+            {preview === "pdf" && (
+              <a href={src} target="_blank" rel="noopener" className={buttonClass}>
+                <ExternalLink className="w-5 h-5" aria-hidden />
+                바로 보기
+              </a>
+            )}
             {file.text !== null && <CopyButton text={file.text} className={buttonClass} />}
-            <a href={`/s/${token}/download`} className={file.text === null ? buttonClass : quietButtonClass}>
+            <a href={`/s/${token}/download`} className={file.text === null && preview !== "pdf" ? buttonClass : quietButtonClass}>
               <Download className="w-5 h-5" aria-hidden />
               {file.text === null ? "내려받기" : "파일로 받기"}
             </a>
