@@ -152,6 +152,7 @@ export const Bubble = memo(function Bubble({
 
   return (
     <div
+      data-keep
       onContextMenu={onContextMenu}
       className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}
     >

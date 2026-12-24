@@ -26,7 +26,7 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions }: 
   const last = items[items.length - 1];
   const DeviceIcon = last.device === "mobile" ? Smartphone : Laptop;
   return (
-    <div className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}>
+    <div data-keep className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}>
       <div className={cn("flex min-w-0 flex-col", mine ? "items-end" : "items-start")}>
         <ul
           className={cn(

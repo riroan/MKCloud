@@ -25,7 +25,7 @@ export function PhotoGrid({ items, actions }: { items: FileItem[]; actions: Item
       </h2>
       <ul className="grid grid-cols-3 gap-0.5 overflow-hidden rounded-lg sm:grid-cols-4 md:grid-cols-5">
         {day.items.map((item) => (
-          <li key={item.id}>
+          <li key={item.id} data-keep>
             <Tile item={item} actions={actions} />
           </li>
         ))}

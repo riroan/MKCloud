@@ -25,6 +25,7 @@ import { Composer } from "./composer";
 import { discard, enqueue, retryNote, useOutbox } from "./outbox";
 import { OutgoingUploads, PendingBubble } from "./outgoing";
 import { PhotoGrid } from "./photo-grid";
+import { KeepPlace } from "./keep-place";
 import { useTimelineWindow } from "./use-timeline-window";
 
 const FILTERS = [
@@ -364,6 +365,7 @@ export function Chat({
         {/* 여기가 가까워지면 이전 항목을 이어서 그리거나 받아온다 */}
         {kind !== "image" && kind !== "video" && <FloatingDate />}
         <div ref={sentinel} aria-hidden className="h-px" />
+        <KeepPlace first={shown[0]?.id} viewKey={`${kind}|${query}`} />
         {(moreHref || shown.length < list.length) && (
           <p role="status" className="py-2 text-center text-caption text-text-4">
             이전 항목 불러오는 중…
