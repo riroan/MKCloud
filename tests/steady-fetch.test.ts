@@ -53,3 +53,23 @@ test("steady: 본문을 받다가 끊겨도 다시 받고, 주소는 그대로 �
   expect(calls).toBe(2);
   expect([await res.text(), res.url, res.redirected, res.headers.get("content-type")]).toEqual(["앞", "http://x/login", true, "text/x-component"]);
 });
+
+test("steady: 서버가 화면을 그리다 실패한 응답은 몇 번 더 받아 보고, 계속 그러면 넘긴다", async () => {
+  const bodies = (...list: string[]) => {
+    let calls = 0;
+    const fetcher = (async () => new Response(list[Math.min(calls++, list.length - 1)])) as typeof fetch;
+    return { fetcher, count: () => calls };
+  };
+  const text = (f: typeof fetch) => steady(f, async () => {})("/", rsc).then((r) => r.text());
+  const failed = '0:{"b":"x"}\n1f:E{"digest":"2955446541"}\n';
+
+  const brief = bodies(failed, "0:ok");
+  expect(await text(brief.fetcher)).toBe("0:ok");
+  const long = bodies(failed);
+  expect(await text(long.fetcher)).toBe(failed);
+  expect(long.count()).toBe(5);
+  // redirect·404 는 실패가 아니다
+  const redirect = bodies('12:E{"digest":"NEXT_REDIRECT;replace;/files;307;"}\n', "x");
+  await text(redirect.fetcher);
+  expect(redirect.count()).toBe(1);
+});
