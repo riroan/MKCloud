@@ -24,10 +24,12 @@ export function SaveToPhone({ items, className }: { items: FileItem[]; className
   const toast = useToast();
   // 받는 중이면 몇 개나 받았는지 — 여러 장이면 몇 초 걸린다
   const [loaded, setLoaded] = useState<number | null>(null);
+  const attempt = useRef(0);
   // 공유하려면 통째로 메모리에 받아야 해서, 아주 큰 영상은 내려받기로
   if (!supported || items.reduce((n, i) => n + i.size, 0) > SHARE_LIMIT) return null;
   const key = items.map((i) => i.id).join(",");
   const share = async () => {
+    const mine = ++attempt.current;
     try {
       if (ready.current?.key !== key) {
         setLoaded(0);
@@ -36,7 +38,8 @@ export function SaveToPhone({ items, className }: { items: FileItem[]; className
             const res = await fetch(downloadUrl(item.id));
             if (!res.ok) throw new Error(String(res.status));
             const blob = await res.blob();
-            setLoaded((n) => (n ?? 0) + 1);
+            // 하나가 실패해 그만둔 뒤에도 나머지는 계속 받아진다 — 그건 세지 않는다
+            setLoaded((n) => (n === null || mine !== attempt.current ? n : n + 1));
             return new File([blob], item.name, { type: inlineType(item.name) ?? blob.type });
           }),
         );
@@ -63,13 +66,13 @@ export function SaveToPhone({ items, className }: { items: FileItem[]; className
       onClick={share}
     >
       {loaded === null ? (
-        <Share className="w-[18px] h-[18px]" aria-hidden />
+        <Share className="w-4.5 h-4.5" aria-hidden />
       ) : items.length > 1 ? (
         <span className="text-micro font-semibold tabular-nums text-accent">
           {loaded}/{items.length}
         </span>
       ) : (
-        <LoaderCircle className="h-[18px] w-[18px] animate-spin text-accent" aria-hidden />
+        <LoaderCircle className="h-4.5 w-4.5 animate-spin text-accent" aria-hidden />
       )}
     </button>
   );

@@ -39,6 +39,7 @@ type Job = {
   /** 기기에 맡길 때 쓰는 이름 (upload-store.ts) */
   id: string;
   kept?: "saving" | "saved" | "no";
+  keepTries?: number;
   file: File;
   folderId: number | null;
   /** 조각 업로드의 서버 쪽 id — 있으면 이어 올릴 수 있다 */
@@ -49,6 +50,7 @@ type Job = {
 
 // 금방 끝나는 건 기기에 맡기지 않는다
 const KEEP_AFTER_MS = 1500;
+const KEEP_TRIES = 5;
 
 class Fatal extends Error {}
 
@@ -142,11 +144,19 @@ class UploadQueue {
   keepAll = async () => {
     if (this.keeping) return;
     this.keeping = true;
+    void forgetFile(); // 지난번에 못 지운 것
     for (let job; (job = [...this.jobs.values()].find((j) => !j.kept)); ) {
       job.kept = "saving";
-      const saved = await keepFile(job);
-      job.kept = saved ? "saved" : "no";
-      if (!saved) continue;
+      const result = await keepFile(job);
+      if (result === "failed") {
+        job.keepTries = (job.keepTries ?? 0) + 1;
+        job.kept = job.keepTries < KEEP_TRIES ? undefined : "no";
+        // 지금은 계속 안 될 것이다 — 조금 뒤에, 또는 앱으로 돌아왔을 때 다시
+        setTimeout(this.keepAll, KEEP_AFTER_MS * 4);
+        break;
+      }
+      job.kept = result;
+      if (result === "no") continue;
       // 맡기는 사이 끝났거나, 서버 쪽 번호를 받았을 수 있다
       if (![...this.jobs.values()].includes(job)) void forgetFile(job.id);
       else if (job.uploadId) void keepProgress(job.id, job.uploadId, job.chunkSize);
@@ -342,10 +352,10 @@ export function useUploads(device: string, onDone: (done: UploadDone) => void, f
   const toast = useToast();
   useEffect(() => {
     void queue.restore().then((n) => n > 0 && toast(`올리다 만 파일 ${n}개를 이어서 올릴게`));
-    // 다른 앱으로 넘어가면 언제 꺼질지 모른다 — 기다리지 않고 바로 맡긴다
-    const onHide = () => document.visibilityState === "hidden" && void queue.keepAll();
-    document.addEventListener("visibilitychange", onHide);
-    return () => document.removeEventListener("visibilitychange", onHide);
+    // 다른 앱으로 넘어가면 언제 꺼질지 모른다 — 기다리지 않고 바로 맡긴다. 돌아왔을 때는 쓰다 만 것을 다시
+    const onSwitch = () => void queue.keepAll();
+    document.addEventListener("visibilitychange", onSwitch);
+    return () => document.removeEventListener("visibilitychange", onSwitch);
   }, [toast]);
 
   // 보내는 중에 탭을 닫으려 하면 확인

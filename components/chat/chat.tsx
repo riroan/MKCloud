@@ -46,7 +46,8 @@ const scrollToBottom = (smooth = false) =>
 // 서버가 시각을 적고 저장을 마칠 때까지 걸릴 수 있는 시간
 const SAVE_MS = 50;
 
-const isAtBottom = () => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
+const distanceToBottom = () => document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+const isAtBottom = () => distanceToBottom() <= 160;
 
 // 나에게 보내는 채팅방. 글·파일을 보내면 로그인한 모든 기기에 몇 초 안에 나타난다.
 export function Chat({
@@ -114,6 +115,12 @@ export function Chat({
   // 맨 아래를 보고 있는지 — 그렇다면 새 항목을 따라 내려간다. 내가 보내면 항상 true 로.
   const stickRef = useRef(true);
   const lastYRef = useRef(0);
+  // 지금 부드럽게 내려가는 중인지
+  const goingDown = useRef(false);
+  const follow = useCallback(() => {
+    goingDown.current = true;
+    requestAnimationFrame(() => scrollToBottom(true));
+  }, []);
 
   const { uploads, add, addTo, cancel, retry } = useUploads(device, ({ item, duplicate }) => {
     if (duplicate) return toast(`"${item.name}" 은 이미 있는 파일이야 — 새로 올리지 않았어`);
@@ -125,6 +132,8 @@ export function Chat({
   // ─── 스크롤: 처음엔 맨 아래(최신). 새 항목이 오면 맨 아래에 있을 때만 따라 내려간다 ───
   useLayoutEffect(() => {
     scrollToBottom();
+    // 다른 화면에서 넘어온 거면 Next 가 바로 뒤에 맨 위로 되돌린다 — 그다음, 그려지기 전에 한 번 더
+    queueMicrotask(() => scrollToBottom());
   }, [query, kind]);
 
   useEffect(() => {
@@ -134,6 +143,7 @@ export function Chat({
       // 부드럽게 내려가는 도중에도 스크롤 이벤트가 온다 — 위로 올렸을 때만 그만 따라간다
       if (bottom) stickRef.current = true;
       else if (window.scrollY < lastYRef.current) stickRef.current = false;
+      if (window.scrollY < lastYRef.current || distanceToBottom() < 4) goingDown.current = false;
       lastYRef.current = window.scrollY;
       setAtBottom(bottom);
       if (bottom) setSeenId(lastIdRef.current);
@@ -145,7 +155,7 @@ export function Chat({
   // 보던 자리를 지키려고 스크롤을 옮긴 건 사용자가 올린 게 아니다. 내려가던 중이었다면 그게 취소됐으니 마저 내려간다
   const onPlaceKept = () => {
     lastYRef.current = window.scrollY;
-    if (stickRef.current) requestAnimationFrame(() => scrollToBottom(true));
+    if (goingDown.current) follow();
   };
 
   // ─── 다른 탭을 보는 사이 들어온 항목 수를 탭 제목에 — "(2) MKCloud" ───
@@ -182,8 +192,8 @@ export function Chat({
     const grew = lastId > lastIdRef.current;
     lastIdRef.current = lastId;
     // 새 항목이 그려진 뒤에는 이미 문서가 길어져 있으므로, 그 전에 맨 아래였는지(stickRef)로 판단
-    if (grew && stickRef.current) requestAnimationFrame(() => scrollToBottom(true));
-  }, [lastId]);
+    if (grew && stickRef.current) follow();
+  }, [lastId, follow]);
 
   // ─── 보내기 ───
   const addFiles = useCallback(
@@ -191,9 +201,9 @@ export function Chat({
       if (files.length === 0) return;
       add(nameClipboardFiles(files));
       stickRef.current = true;
-      requestAnimationFrame(() => scrollToBottom(true));
+      follow();
     },
-    [add],
+    [add, follow],
   );
 
   // ─── 글: 누르는 즉시 말풍선으로 보이고 뒤에서 보낸다 (outbox.ts) ───
@@ -205,7 +215,7 @@ export function Chat({
   const sendText = (text: string) => {
     enqueue(text, device);
     stickRef.current = true;
-    requestAnimationFrame(() => scrollToBottom(true));
+    follow();
   };
 
   // 화면 어디에든 붙여넣기: 파일·스크린샷은 바로 보내고, 글은 작성 칸에 넣는다
@@ -235,12 +245,12 @@ export function Chat({
       try {
         addTo(await placeDropped(dropped, null, folders));
         stickRef.current = true;
-        requestAnimationFrame(() => scrollToBottom(true));
+        follow();
       } catch {
         toast("폴더를 만들지 못했어 — 연결을 확인해줘", "error");
       }
     },
-    [addTo, folders, toast],
+    [addTo, folders, toast, follow],
   );
   const dragging = useFileDrop(onDropped);
 
@@ -353,7 +363,7 @@ export function Chat({
                 ))}
               </nav>
               <button type="button" aria-label="검색" title="검색" className={iconButtonClass} onClick={() => setSearchOpen(true)}>
-                <Search className="w-[18px] h-[18px]" aria-hidden />
+                <Search className="w-4.5 h-4.5" aria-hidden />
               </button>
             </>
           )}

@@ -51,7 +51,7 @@ export default async function SettingsPage() {
       <AppHeader title="설정" narrow />
       <main className="mx-auto w-full max-w-xl flex-1 space-y-4 px-4 py-4 pb-safe">
         <Section title="저장 공간">
-          <p className="flex items-baseline justify-between gap-3">
+          <p className="flex flex-wrap items-baseline justify-between gap-x-3">
             <span className="text-heading font-semibold tabular-nums">{formatBytes(Math.max(0, usage.capacity - total))} 남음</span>
             <span className="text-caption tabular-nums text-text-3">
               {formatBytes(total)} / {formatBytes(usage.capacity)}
@@ -83,9 +83,9 @@ export default async function SettingsPage() {
                     className="-mx-2 flex items-center gap-3 rounded-md px-2 py-0.5 text-body-s transition-colors hover:bg-elevated"
                   >
                     <KindIcon kind={k.kind} className="h-7 w-7" />
-                    <span className="flex-1 text-text-2">{KIND_LABELS[k.kind] ?? "기타"}</span>
-                    <span className="text-caption tabular-nums text-text-3">{k.count.toLocaleString()}개</span>
-                    <span className="w-20 text-right text-caption tabular-nums">{formatBytes(k.size)}</span>
+                    <span className="flex-1 whitespace-nowrap text-text-2">{KIND_LABELS[k.kind] ?? "기타"}</span>
+                    <span className="whitespace-nowrap text-caption tabular-nums text-text-3">{k.count.toLocaleString()}개</span>
+                    <span className="min-w-16 whitespace-nowrap text-right text-caption tabular-nums">{formatBytes(k.size)}</span>
                   </Link>
                 </li>
               ))}
@@ -96,7 +96,7 @@ export default async function SettingsPage() {
                       <Trash2 className="h-1/2 w-1/2" />
                     </span>
                     <span className="flex-1 text-text-2">휴지통</span>
-                    <span className="w-20 text-right text-caption tabular-nums">{formatBytes(usage.trash)}</span>
+                    <span className="min-w-16 whitespace-nowrap text-right text-caption tabular-nums">{formatBytes(usage.trash)}</span>
                   </Link>
                 </li>
               )}

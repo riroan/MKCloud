@@ -135,13 +135,13 @@ export function PreviewDialog({
               >
                 {(kind === "image" || kind === "video") && <SaveToPhone items={[item]} className={toolClass} />}
                 <a href={downloadUrl(item.id)} download={item.name} aria-label="내려받기" title="내려받기" className={cn(toolClass, "sm:order-last")}>
-                  <Download className="h-5 w-5 sm:h-[18px] sm:w-[18px]" aria-hidden />
+                  <Download className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                 </a>
                 {actions && (
                   <>
                     {kind === "image" && (
                       <button type="button" aria-label="이미지 복사" title="이미지 복사" className={toolClass} onClick={() => actions.copyImage(current)}>
-                        <Copy className="h-5 w-5 sm:h-[18px] sm:w-[18px]" aria-hidden />
+                        <Copy className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                       </button>
                     )}
                     {/* 다 보여주는 크기까지만 — 아주 큰 글을 통째로 클립보드에 넣지 않게 */}
@@ -156,11 +156,11 @@ export function PreviewDialog({
                           toast(ok ? "내용을 복사했어" : "복사하지 못했어", ok ? "ok" : "error");
                         }}
                       >
-                        <Copy className="h-5 w-5 sm:h-[18px] sm:w-[18px]" aria-hidden />
+                        <Copy className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                       </button>
                     )}
                     <button type="button" aria-label="공유 링크 복사" title="공유 링크 복사" className={toolClass} onClick={() => actions.share(current)}>
-                      <Link2 className="h-5 w-5 sm:h-[18px] sm:w-[18px]" aria-hidden />
+                      <Link2 className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                     </button>
                     <button
                       type="button"
@@ -170,10 +170,10 @@ export function PreviewDialog({
                       className={cn(toolClass, current.starred && "text-[#f3b755] hover:text-[#f3b755]")}
                       onClick={() => actions.star(current)}
                     >
-                      <Star className={cn("h-5 w-5 sm:h-[18px] sm:w-[18px]", current.starred && "fill-current")} aria-hidden />
+                      <Star className={cn("h-5 w-5 sm:h-4.5 sm:w-4.5", current.starred && "fill-current")} aria-hidden />
                     </button>
                     <button type="button" aria-label="휴지통으로" title="휴지통으로 (Delete)" className={toolClass} onClick={trash}>
-                      <Trash2 className="h-5 w-5 sm:h-[18px] sm:w-[18px]" aria-hidden />
+                      <Trash2 className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                     </button>
                   </>
                 )}

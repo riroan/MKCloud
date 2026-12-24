@@ -28,7 +28,10 @@ function open(): Promise<IDBDatabase> {
       req.result.createObjectStore("files"); // 큰 것과 자주 바뀌는 것을 나눠 둔다
       req.result.createObjectStore("meta", { keyPath: "id" });
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      req.result.onclose = () => (opened = undefined);
+      resolve(req.result);
+    };
     req.onerror = () => reject(req.error);
   });
   opened.catch(() => (opened = undefined));
@@ -36,9 +39,13 @@ function open(): Promise<IDBDatabase> {
 }
 
 async function run<T>(mode: IDBTransactionMode, work: (files: IDBObjectStore, meta: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
-  const db = await open();
+  const begin = async () => (await open()).transaction(["files", "meta"], mode);
+  // 아이폰은 앱이 뒤에 있는 동안 저장소 쪽만 먼저 끊기도 한다 — 화면은 살아 있어도 연결은 죽어 있으니 새로 연다
+  const tx = await begin().catch(() => {
+    opened = undefined;
+    return begin();
+  });
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(["files", "meta"], mode);
     const req = work(tx.objectStore("files"), tx.objectStore("meta"));
     tx.oncomplete = () => resolve(req?.result);
     tx.onerror = tx.onabort = () => reject(tx.error);
@@ -55,20 +62,20 @@ const holdLock = () =>
     });
   }));
 
-/** 파일을 맡긴다. 못 맡겼으면 false */
-export async function keepFile({ file, ...meta }: KeptUpload): Promise<boolean> {
-  if (!usable() || file.size > MAX_SIZE) return false;
+/** 파일을 맡긴다. no: 맡길 수 없는 파일·환경, failed: 이번엔 안 됐다 (앱이 멈추며 쓰던 게 취소되는 등) — 다시 해 볼 만하다 */
+export async function keepFile({ file, ...meta }: KeptUpload): Promise<"saved" | "no" | "failed"> {
+  if (!usable() || file.size > MAX_SIZE) return "no";
   try {
     const { quota = 0, usage = 0 } = (await navigator.storage?.estimate?.()) ?? {};
-    if (quota && file.size > (quota - usage) / 4) return false;
+    if (quota && file.size > (quota - usage) / 4) return "no";
     await holdLock();
     await run("readwrite", (files, metas) => {
       files.put(file, meta.id);
       metas.put({ ...meta, owner: tab, at: Date.now() } satisfies Meta);
     });
-    return true;
+    return "saved";
   } catch {
-    return false;
+    return "failed";
   }
 }
 
@@ -82,11 +89,22 @@ export async function keepProgress(id: string, uploadId: string | undefined, chu
   }).catch(() => {});
 }
 
-export async function forgetFile(id: string) {
+// 지우지 못한 채 남으면 다 올린 파일이 다음에 또 올라간다 — 될 때까지 기억해 둔다
+const leftover = new Set<string>();
+
+export async function forgetFile(id?: string) {
+  if (id) leftover.add(id);
+  const ids = [...leftover];
+  if (ids.length === 0) return;
   await run("readwrite", (files, metas) => {
-    files.delete(id);
-    metas.delete(id);
-  }).catch(() => {});
+    for (const i of ids) {
+      files.delete(i);
+      metas.delete(i);
+    }
+  }).then(
+    () => ids.forEach((i) => leftover.delete(i)),
+    () => {},
+  );
 }
 
 /** 주인 없이 남은 것들을 넘겨받는다 (먼저 넣은 순서대로) */
@@ -103,13 +121,17 @@ export async function takeOver(): Promise<KeptUpload[]> {
       const metas = (await run<Meta[]>("readonly", (_, m) => m.getAll())) ?? [];
       const taken: KeptUpload[] = [];
       for (const meta of metas.filter((m) => !living.has(lockName(m.owner))).sort((a, b) => a.at - b.at)) {
-        const file = Date.now() - meta.at < KEEP_MS ? await run<File>("readonly", (f) => f.get(meta.id)) : undefined;
-        if (!file) {
-          await forgetFile(meta.id);
-          continue;
+        try {
+          const file = Date.now() - meta.at < KEEP_MS ? await run<File>("readonly", (f) => f.get(meta.id)) : undefined;
+          if (!file) {
+            await forgetFile(meta.id);
+            continue;
+          }
+          await run("readwrite", (_, m) => m.put({ ...meta, owner: tab }));
+          taken.push({ id: meta.id, file, folderId: meta.folderId, uploadId: meta.uploadId, chunkSize: meta.chunkSize });
+        } catch {
+          // 이것만 다음에 — 앞서 넘겨받은 것까지 버리지 않는다
         }
-        await run("readwrite", (_, m) => m.put({ ...meta, owner: tab }));
-        taken.push({ id: meta.id, file, folderId: meta.folderId, uploadId: meta.uploadId, chunkSize: meta.chunkSize });
       }
       return taken;
     });

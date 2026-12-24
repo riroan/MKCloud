@@ -235,7 +235,7 @@ function FileRow({ item, playable, query }: { item: FileItem; playable?: boolean
         )}
       </span>
       <span className="min-w-0">
-        <span className="line-clamp-2 break-all text-body-s font-medium leading-snug text-text">
+        <span className="line-clamp-2 wrap-anywhere text-body-s font-medium leading-snug text-text">
           <Highlight text={item.name} query={query} />
         </span>
         <span className="mt-0.5 block text-micro tabular-nums text-text-3">{formatBytes(item.size)}</span>
