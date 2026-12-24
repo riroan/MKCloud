@@ -64,3 +64,32 @@ export async function copyText(text: string | Promise<string>): Promise<boolean>
     }
   }
 }
+
+/** 붙여넣기 버튼을 쓸 수 있는지 (HTTPS 이고 읽기를 지원) */
+export const canPaste = () => typeof navigator !== "undefined" && typeof navigator.clipboard?.read === "function";
+
+/**
+ * 복사해 둔 것을 읽는다 — 그림은 파일로, 없으면 글. 아이폰은 글 칸에 그림 붙여넣기가 안 뜨므로 버튼으로 받는다.
+ * 허락하지 않았으면 null (아이폰은 "붙여넣기" 풍선을 눌러야 허락된다)
+ */
+export async function readClipboard(): Promise<{ files: File[]; text: string } | null> {
+  let items: ClipboardItems;
+  try {
+    items = await navigator.clipboard.read();
+  } catch {
+    return null;
+  }
+  const files: File[] = [];
+  const texts: string[] = [];
+  for (const item of items) {
+    const image = item.types.find((t) => t.startsWith("image/") && t !== "image/svg+xml");
+    const text = ["text/plain", "text/uri-list"].find((t) => item.types.includes(t));
+    try {
+      if (image) files.push(new File([await item.getType(image)], `image.${image.slice(6).replace("jpeg", "jpg")}`, { type: image }));
+      else if (text) texts.push(await (await item.getType(text)).text());
+    } catch {
+      // 이 항목만 못 읽음
+    }
+  }
+  return { files, text: texts.join("\n") };
+}

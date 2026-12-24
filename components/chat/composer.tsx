@@ -1,13 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Plus } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowUp, ClipboardPaste, Plus } from "lucide-react";
+import { canPaste, readClipboard } from "@/components/items/clipboard";
+import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 
 const DRAFT_KEY = "mkcloud-draft";
+const never = () => () => {};
 
 // 화면 아래 고정된 작성 칸: ＋(사진·파일) · 글 · 보내기.
 // 맥에서는 Enter 로 보내고 Shift+Enter 로 줄바꿈, 폰에서는 Enter 가 줄바꿈.
+// 폰에서 글이 비어 있으면 보내기 자리가 붙여넣기 버튼이 된다 — 복사한 스크린샷을 바로 보내게 (맥은 ⌘V).
 export function Composer({
   device,
   onSendText,
@@ -35,6 +39,10 @@ export function Composer({
   };
   const fileRef = useRef<HTMLInputElement>(null);
   const canSend = text.trim().length > 0;
+  const toast = useToast();
+  const pasteReady = useSyncExternalStore(never, canPaste, () => false);
+  const pasting = device === "mobile" && pasteReady && text === "";
+  const sentAt = useRef(0);
 
   const resize = () => {
     const el = inputRef.current;
@@ -62,8 +70,21 @@ export function Composer({
     const value = text.trim();
     if (!value) return;
     setText("");
+    sentAt.current = performance.now();
     requestAnimationFrame(resize);
     onSendText(value);
+  };
+
+  const paste = async () => {
+    // 보내기를 두 번 눌렀을 때 두 번째가 붙여넣기가 되지 않게
+    if (performance.now() - sentAt.current < 600) return;
+    const got = await readClipboard();
+    if (!got) return;
+    if (got.files.length) return onFiles(got.files);
+    if (!got.text.trim()) return toast("붙여넣을 게 없어 — 사진이나 글을 먼저 복사해줘");
+    setText(got.text);
+    inputRef.current?.focus();
+    requestAnimationFrame(resize);
   };
 
   return (
@@ -123,18 +144,18 @@ export function Composer({
         </div>
         <button
           type="button"
-          aria-label="보내기"
-          title="보내기"
-          disabled={!canSend}
+          aria-label={pasting ? "붙여넣기" : "보내기"}
+          title={pasting ? "붙여넣기" : "보내기"}
+          disabled={!canSend && !pasting}
           // 폰에서 누를 때 글 칸의 포커스를 뺏지 않는다 — 키보드가 내려갔다 올라오지 않고 이어서 쓰게
           onPointerDown={(e) => e.preventDefault()}
-          onClick={send}
+          onClick={pasting ? paste : send}
           className={cn(
             "pressable flex h-11 w-11 shrink-0 items-center justify-center rounded-full",
-            canSend ? "bg-accent text-accent-ink hover:brightness-110" : "bg-elevated text-text-4",
+            canSend ? "bg-accent text-accent-ink hover:brightness-110" : pasting ? "bg-elevated text-text-2" : "bg-elevated text-text-4",
           )}
         >
-          <ArrowUp className="w-5 h-5" aria-hidden />
+          {pasting ? <ClipboardPaste className="w-5 h-5" aria-hidden /> : <ArrowUp className="w-5 h-5" aria-hidden />}
         </button>
       </div>
     </div>
