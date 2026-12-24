@@ -5,7 +5,7 @@ import { keepAwake } from "./keep-awake";
 import { releaseUploadPreview } from "./local-previews";
 import { forgetFile, keepFile, keepProgress, newUploadId, takeOver } from "./upload-store";
 import { useToast } from "@/components/ui/toast";
-import { goLogin } from "@/lib/go-login";
+import { beforeLogin, goingLogin, goLogin } from "@/lib/go-login";
 import type { FileItem } from "@/lib/files";
 
 export type Upload = {
@@ -162,6 +162,15 @@ class UploadQueue {
       else if (job.uploadId) void keepProgress(job.id, job.uploadId, job.chunkSize);
     }
     this.keeping = false;
+  };
+
+  /** 남은 것을 다 맡길 때까지 (못 맡기는 것은 빼고) */
+  keepNow = async () => {
+    const left = () => [...this.jobs.values()].some((j) => !j.kept || j.kept === "saving");
+    while (left()) {
+      void this.keepAll();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
   };
 
   private restored = false;
@@ -339,6 +348,7 @@ function waitForRetry(seconds: number, signal: AbortSignal): Promise<void> {
 
 // 채팅과 파일 보기가 같이 쓴다 — 올리는 중에 다른 보기로 넘어가도 진행이 그대로 보이고 취소할 수 있다
 const queue = new UploadQueue();
+beforeLogin(queue.keepNow);
 
 const EMPTY: Upload[] = [];
 
@@ -362,7 +372,8 @@ export function useUploads(device: string, onDone: (done: UploadDone) => void, f
   const busy = uploads.some((u) => u.status !== "error");
   useEffect(() => {
     if (!busy) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    // 로그인 화면으로 가는 것은 막지 않는다 — 파일은 맡겨 뒀다
+    const warn = (e: BeforeUnloadEvent) => !goingLogin() && e.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [busy]);
