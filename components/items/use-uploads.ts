@@ -3,6 +3,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { keepAwake } from "./keep-awake";
 import { releaseUploadPreview } from "./local-previews";
+import { forgetFile, keepFile, keepProgress, newUploadId, takeOver } from "./upload-store";
+import { useToast } from "@/components/ui/toast";
 import { goLogin } from "@/lib/go-login";
 import type { FileItem } from "@/lib/files";
 
@@ -34,6 +36,9 @@ const ERRORS: Record<string, string> = {
 };
 
 type Job = {
+  /** 기기에 맡길 때 쓰는 이름 (upload-store.ts) */
+  id: string;
+  kept?: "saving" | "saved" | "no";
   file: File;
   folderId: number | null;
   /** 조각 업로드의 서버 쪽 id — 있으면 이어 올릴 수 있다 */
@@ -41,6 +46,9 @@ type Job = {
   chunkSize?: number;
   attempts: number;
 };
+
+// 금방 끝나는 건 기기에 맡기지 않는다
+const KEEP_AFTER_MS = 1500;
 
 class Fatal extends Error {}
 
@@ -101,6 +109,7 @@ class UploadQueue {
   private drop(key: number, itemId?: number) {
     const job = this.jobs.get(key);
     if (job) releaseUploadPreview(job.file, itemId);
+    if (job?.kept === "saved") void forgetFile(job.id);
     this.jobs.delete(key);
     this.rates.delete(key);
     this.set(this.uploads.filter((u) => u.key !== key));
@@ -110,16 +119,49 @@ class UploadQueue {
   add = (files: File[]) => this.addTo(files.map((file) => ({ file, folderId: this.folderId })));
 
   /** 파일마다 담을 폴더를 정해서 올린다 (폴더째 올리기) */
-  addTo = (entries: { file: File; folderId: number | null }[]) => {
-    const added = entries.map(({ file, folderId }) => {
+  addTo = (entries: { file: File; folderId: number | null }[]) =>
+    this.enqueue(entries.map((entry) => ({ ...entry, id: newUploadId(), attempts: 0 })));
+
+  private enqueue(jobs: Job[]) {
+    const added = jobs.map((job) => {
+      const { file } = job;
       const key = this.nextKey++;
-      this.jobs.set(key, { file, folderId, attempts: 0 });
+      this.jobs.set(key, job);
       this.waiting.push(key);
       const photo = file.type.startsWith("image/") ? file : undefined;
       return { key, name: file.name, size: file.size, progress: 0, status: "queued" as const, photo };
     });
     this.set([...this.uploads, ...added]);
     this.pump();
+    setTimeout(this.keepAll, KEEP_AFTER_MS);
+  }
+
+  // ─── 앱이 꺼져도 다음에 이어 올리게 기기에 맡기기 (upload-store.ts) ───
+  private keeping = false;
+  /** 아직 남은 것들을 차례로 맡긴다 — 여러 개를 한꺼번에 쓰면 폰이 버벅인다 */
+  keepAll = async () => {
+    if (this.keeping) return;
+    this.keeping = true;
+    for (let job; (job = [...this.jobs.values()].find((j) => !j.kept)); ) {
+      job.kept = "saving";
+      const saved = await keepFile(job);
+      job.kept = saved ? "saved" : "no";
+      if (!saved) continue;
+      // 맡기는 사이 끝났거나, 서버 쪽 번호를 받았을 수 있다
+      if (![...this.jobs.values()].includes(job)) void forgetFile(job.id);
+      else if (job.uploadId) void keepProgress(job.id, job.uploadId, job.chunkSize);
+    }
+    this.keeping = false;
+  };
+
+  private restored = false;
+  /** 지난번에 올리다 만 것을 이어서 올린다. 몇 개인지 돌려준다 */
+  restore = async (): Promise<number> => {
+    if (this.restored) return 0;
+    this.restored = true;
+    const kept = await takeOver();
+    if (kept.length) this.enqueue(kept.map((k) => ({ ...k, kept: "saved", attempts: 0 })));
+    return kept.length;
   };
 
   cancel = (key: number) => {
@@ -233,6 +275,7 @@ class UploadQueue {
       if (!res.ok) this.fail(res.status, body);
       job.uploadId = body.id;
       job.chunkSize = body.chunkSize;
+      if (job.kept === "saved") void keepProgress(job.id, job.uploadId, job.chunkSize);
     } else {
       // 이어 올리기: 서버가 어디까지 받았는지 묻는다
       const res = await fetch(`/api/uploads/${job.uploadId}`, { signal, cache: "no-store" });
@@ -295,6 +338,15 @@ export function useUploads(device: string, onDone: (done: UploadDone) => void, f
   useEffect(() => {
     queue.configure(device, onDone, folderId);
   });
+
+  const toast = useToast();
+  useEffect(() => {
+    void queue.restore().then((n) => n > 0 && toast(`올리다 만 파일 ${n}개를 이어서 올릴게`));
+    // 다른 앱으로 넘어가면 언제 꺼질지 모른다 — 기다리지 않고 바로 맡긴다
+    const onHide = () => document.visibilityState === "hidden" && void queue.keepAll();
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, [toast]);
 
   // 보내는 중에 탭을 닫으려 하면 확인
   const busy = uploads.some((u) => u.status !== "error");
