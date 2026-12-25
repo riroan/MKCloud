@@ -26,20 +26,27 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   // ⌘Z — 마지막 휴지통·옮기기를 되돌린다. 알림이 사라진 뒤에도 잠깐은 된다
   const undo = useRef<{ id: number; at: number; run: () => void } | null>(null);
+  const typed = useRef(0); // 마지막으로 글을 쓰거나 지운 때
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const z = e.key.toLowerCase() === "z" || (e.code === "KeyZ" && !/^[a-z]$/i.test(e.key)); // 한글 입력 상태
       const last = undo.current;
       if (!z || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.repeat || !last || Date.now() - last.at > UNDO_MS) return;
       const field = (e.target as Element).closest?.<HTMLInputElement>("input:not([type=checkbox]), textarea");
-      if (field && field.value !== "") return; // 쓰던 글을 되돌리는 것
+      // 글 칸에서는 글을 되돌리는 것이 먼저다 — 비어 있어도 방금 지운 글을 되찾으려는 것일 수 있다
+      if (field && (field.value !== "" || typed.current > last.at)) return;
       e.preventDefault();
       undo.current = null;
       last.run();
       setToasts((all) => all.filter((x) => x.id !== last.id));
     };
+    const onInput = () => (typed.current = Date.now());
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("input", onInput);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("input", onInput);
+    };
   }, []);
 
   return (

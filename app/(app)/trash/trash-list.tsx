@@ -18,7 +18,7 @@ import { opensInApp } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { formatBytes, itemTitle } from "@/lib/format";
 
-type Confirm = { kind: "one"; item: FileItem } | { kind: "picked" } | { kind: "all" } | null;
+type Confirm = { kind: "one"; item: FileItem } | { kind: "picked" } | { kind: "all"; items: FileItem[] } | null;
 
 export function TrashList({ items, daysLeft, stamp }: { items: FileItem[]; stamp: string; /** 항목 id → 완전히 지워지기까지 남은 날 */ daysLeft: Record<number, number> }) {
   const { count, sentinel } = useGrow(items.length, "trash", null);
@@ -66,7 +66,7 @@ export function TrashList({ items, daysLeft, stamp }: { items: FileItem[]; stamp
       const ids = list.map((i) => i.id);
       if ((await bulk(action, ids)).length < ids.length) throw new Error("partial");
     }, done);
-  // 비우기도 화면에 보인 것만 지운다 — 그사이 다른 기기에서 휴지통에 넣은 것까지 말없이 지우지 않게
+  // 비우기도 물어볼 때 화면에 있던 것만 지운다 — 그사이 다른 기기에서 휴지통에 넣은 것까지 말없이 지우지 않게
   const purge = (list: FileItem[], done: string) => all("purge", list, done);
 
   if (items.length === 0) {
@@ -111,7 +111,7 @@ export function TrashList({ items, daysLeft, stamp }: { items: FileItem[]; stamp
             <p className="flex-1 text-body-s text-text-3">
               {items.length.toLocaleString("ko-KR")}개 · {formatBytes(total)}
             </p>
-            <Button variant="danger" size="sm" onClick={() => setConfirm({ kind: "all" })}>
+            <Button variant="danger" size="sm" onClick={() => setConfirm({ kind: "all", items })}>
               비우기
             </Button>
           </>
@@ -180,7 +180,7 @@ export function TrashList({ items, daysLeft, stamp }: { items: FileItem[]; stamp
         onOpenChange={(open) => !open && setConfirm(null)}
         title={
           asked?.kind === "all"
-            ? `${items.length}개를 완전히 삭제할까?`
+            ? `${asked.items.length}개를 완전히 삭제할까?`
             : asked?.kind === "picked"
               ? `${picked.length}개를 완전히 삭제할까?`
               : "완전히 삭제할까?"
@@ -204,7 +204,7 @@ export function TrashList({ items, daysLeft, stamp }: { items: FileItem[]; stamp
               // 무엇을 지울지 분명할 때만 — 닫히는 중(confirm 이 비었을 때)에 눌려도 아무것도 하지 않는다
               if (confirm?.kind === "one") void run(() => api(`/api/files/${confirm.item.id}`, "DELETE"), "삭제했어");
               else if (confirm?.kind === "picked") void purge(picked, `${picked.length}개를 삭제했어`);
-              else if (confirm?.kind === "all") void purge(items, "휴지통을 비웠어");
+              else if (confirm?.kind === "all") void purge(confirm.items, "휴지통을 비웠어");
             }}
           >
             삭제

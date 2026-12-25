@@ -65,6 +65,15 @@ export async function registered(userId: number, storeName: string, bodyId: stri
   return toFileItem(row);
 }
 
+/** 본문을 제자리로 옮기고 등록하기 직전에 서버가 꺼졌으면, 등록만 다시 할 수 있게 받아 둔 자리로 되돌린다 */
+export async function recoverPlaced(userId: number, id: string, size: number): Promise<boolean> {
+  if ((await storedSize(userId, id)) !== size) return false;
+  return unplaceStored(userId, id, id).then(
+    () => true,
+    () => false,
+  );
+}
+
 /**
  * 받아 둔 본문(bodyId, lib/storage.ts partialPath)을 항목으로 등록한다.
  * 같은 폴더에 같은 내용(SHA-256 + 크기)이 이미 있으면 새 본문은 지우고 기존 항목을 돌려준다
@@ -83,6 +92,8 @@ export async function registerStored(input: {
   folderId: number | null;
   /** 같은 내용이 있어도 새로 저장한다 */
   always?: boolean;
+  /** 실패하면 받아 둔 본문을 지우는 길 (조각 업로드는 남겨 두고 등록만 다시 한다) */
+  once?: boolean;
 }): Promise<Ingested> {
   const { userId, bodyId, storeName, size, hash } = input;
   // 올리는 사이 다른 기기에서 폴더를 지웠으면 폴더 밖에 둔다
@@ -124,11 +135,12 @@ export async function registerStored(input: {
       select: FILE_SELECT,
     });
   } catch (e) {
-    await unplaceStored(userId, storeName, bodyId);
-    // 저장은 됐는데 DB 의 답만 끊긴 것일 수 있다
-    const item = await registered(userId, storeName, bodyId).catch(() => null);
-    if (!item) throw e;
-    return { item, duplicate: false };
+    // 저장은 됐는데 DB 의 답만 끊긴 것일 수 있다. undefined = 그것도 확인하지 못했다
+    const item = await registered(userId, storeName, bodyId).catch(() => undefined);
+    if (item) return { item, duplicate: false };
+    // 다시 물어 올 길이 없는 본문은 모르면 제자리에 둔다 — 주인 없는 파일이 본문 없는 항목보다 낫다
+    if (item === null || !input.once) await unplaceStored(userId, storeName, bodyId);
+    throw e;
   }
   // 사진은 미리 썸네일을 만들어 둔다 — 다른 기기에서 열었을 때 바로 뜨게 (응답은 기다리지 않는다)
   if (file.kind === "image") void thumbnail(userId, storeName, "sm", isHeic(name));
@@ -159,7 +171,7 @@ export async function ingestStream(
     try {
       const known = once ? await registered(userId, once, bodyId) : null;
       if (known) return { item: known, duplicate: true };
-      return await registerStored({ userId, bodyId, storeName, ...saved, name, mime, device, folderId, always });
+      return await registerStored({ userId, bodyId, storeName, ...saved, name, mime, device, folderId, always, once: true });
     } finally {
       // 이어 올릴 수 없는 길이라 남겨 둘 까닭이 없다 (등록됐으면 벌써 제자리로 옮겨져 있다)
       await removePartial(userId, bodyId);

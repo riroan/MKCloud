@@ -13,18 +13,20 @@ export function useSearchBox(query: string, place: string, onSearch: (q: string)
   const [text, setText] = useState(query);
   // 마지막으로 찾아 달라고 한 말. 쓰는 중에 앞서 찾은 결과가 늦게 와도 쓰던 글자를 되돌리지 않게, 걸림·풀림이 어긋날 때만 따라간다
   const [asked, setAsked] = useState(query);
+  const [moved, setMoved] = useState(0);
   const [at, setAt] = useState({ query, place });
   if (at.query !== query || at.place !== place) {
     setAt({ query, place });
     if (at.place !== place || (query === "") !== (asked === "")) {
       setText(query);
+      setMoved((n) => n + 1);
       setAsked(query);
       onMoved?.(query);
     }
   }
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // 쓰자마자 다른 곳으로 갔는데 뒤늦게 찾기가 시작돼 도로 끌려오지 않게
-  useEffect(() => () => clearTimeout(timer.current), [place]);
+  useEffect(() => () => clearTimeout(timer.current), [place, moved]);
   const change = (value: string) => {
     setText(value);
     clearTimeout(timer.current);

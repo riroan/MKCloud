@@ -22,7 +22,6 @@ export const GET = withUser(async (req, userId) => {
       const unsubscribe = subscribe(userId, () => send("event: change\ndata: 1\n\n"));
       // 중간의 프록시가 조용한 연결을 끊지 않게 주기적으로 주석 줄
       const beat = setInterval(() => send(": ping\n\n"), 25_000);
-      const forget = onShutdown(() => cleanup());
       cleanup = () => {
         clearInterval(beat);
         unsubscribe();
@@ -34,6 +33,7 @@ export const GET = withUser(async (req, userId) => {
           // 이미 닫힘
         }
       };
+      const forget = onShutdown(() => cleanup());
       req.signal.addEventListener("abort", () => cleanup());
       if (req.signal.aborted) cleanup(); // 로그인을 확인하는 사이 끊겼다
     },

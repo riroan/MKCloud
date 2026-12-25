@@ -6,7 +6,7 @@ import { currentBase, draftSaved, dropEditDraft, readEditDraft, writeEditDraft }
 import { MoveDialog } from "./move-dialog";
 import { NoteText } from "./note-text";
 import { PreviewDialog } from "./preview";
-import type { SaveTextResult, useItemActions } from "./use-item-actions";
+import { isExpired, type SaveTextResult, type useItemActions } from "./use-item-actions";
 import { folderPathLabel, type FolderItem } from "@/lib/folders";
 import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -183,10 +183,11 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
       className="mt-4 space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
+        if (hours === undefined && isExpired(item)) return toast("그사이 기한이 지났어 — 언제까지로 할지 골라줘", "error");
         const body: ShareBody = { shared: true };
         if (hours !== undefined) body.shareExpiresHours = hours;
         if (password) body.sharePassword = password;
-        else if (removePassword) body.sharePassword = null;
+        else if (removePassword || !item.shareHasPassword) body.sharePassword = null;
         void run(() => onSave(item, body));
       }}
     >

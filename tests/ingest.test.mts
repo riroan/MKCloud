@@ -1,6 +1,6 @@
 // 등록이 실패해도 올린 본문이 사라지지 않는지 — DB 를 흉내 내 일부러 실패시킨다
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, utimes, writeFile, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rename, utimes, writeFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, test } from "node:test";
@@ -10,6 +10,7 @@ let rows: Row[] = [];
 let folders: number[] = [];
 let onCreate: () => void = () => {};
 let afterCreate: () => void = () => {};
+let onFind: () => void = () => {};
 const matches = (row: Row, where: Record<string, unknown>) =>
   Object.entries(where).every(([k, v]) => (typeof v === "object" && v !== null ? true : row[k] === v));
 (globalThis as Record<string, unknown>).prisma = {
@@ -19,7 +20,10 @@ const matches = (row: Row, where: Record<string, unknown>) =>
     aggregate: async () => ({ _sum: { size: BigInt(0) } }),
     findMany: async () => [],
     deleteMany: async () => ({}),
-    findFirst: async ({ where }: { where: Record<string, unknown> }) => rows.find((r) => matches(r, where)) ?? null,
+    findFirst: async ({ where }: { where: Record<string, unknown> }) => {
+      onFind();
+      return rows.find((r) => matches(r, where)) ?? null;
+    },
     findUniqueOrThrow: async ({ where }: { where: { id: number } }) => rows.find((r) => r.id === where.id)!,
     update: async ({ where, data }: { where: { id: number }; data: object }) => Object.assign(rows.find((r) => r.id === where.id)!, data),
     create: async ({ data }: { data: object }) => {
@@ -34,7 +38,7 @@ const matches = (row: Row, where: Record<string, unknown>) =>
 
 const root = await mkdtemp(path.join(tmpdir(), "mkcloud-"));
 process.env.STORAGE_DIR = root;
-const { ingestStream, registered, registerStored } = await import("@/lib/ingest");
+const { ingestStream, recoverPlaced, registered, registerStored } = await import("@/lib/ingest");
 const { appendChunk, createPartial, hashPartial, partialInfo, sweepPartials } = await import("@/lib/partial");
 const { storagePath, partialPath } = await import("@/lib/storage");
 
@@ -48,7 +52,7 @@ const fail = () => {
 beforeEach(() => {
   rows = [];
   folders = [];
-  onCreate = afterCreate = () => {};
+  onCreate = afterCreate = onFind = () => {};
 });
 
 async function chunked(text: string, folderId: number | null = null) {
@@ -137,4 +141,24 @@ test("오래 올리는 중인 것은 치우지 않고, 방치된 것은 메타�
   assert.ok(await partialInfo(1, busy));
   await assert.rejects(stat(partialPath(1, dead)));
   await assert.rejects(stat(`${partialPath(1, dead)}.json`));
+});
+
+test("한 번에 올리기: 등록됐는지 끝내 모르면 본문을 지우지 않는다", async () => {
+  afterCreate = () => {
+    onFind = fail;
+    fail();
+  };
+  await assert.rejects(ingestStream(1, bytes("소중한 것"), meta));
+  assert.equal(rows.length, 1);
+  assert.equal(await read(storagePath(1, rows[0].storeName)), "소중한 것");
+});
+
+test("제자리로 옮긴 직후 서버가 꺼졌으면 등록만 다시 할 수 있다", async () => {
+  const { id, register } = await chunked("거의 다 됐는데");
+  await rename(partialPath(1, id), storagePath(1, id));
+  assert.equal(await partialInfo(1, id), null);
+  assert.equal(await recoverPlaced(1, id, 1), false); // 크기가 다르면 건드리지 않는다
+  assert.equal(await recoverPlaced(1, id, Buffer.byteLength("거의 다 됐는데")), true);
+  await register();
+  assert.equal(await read(storagePath(1, id)), "거의 다 됐는데");
 });

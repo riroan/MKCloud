@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { signSession, verifyPassword, getDummyPasswordHash } from "@/lib/auth";
-import { rateLimitHit, rateLimitReset, rateLimitStatus } from "@/lib/rate-limit";
+import { rateLimitHit, rateLimitReset, rateLimitStatus, rateLimitUndo } from "@/lib/rate-limit";
 import { setSessionCookie } from "@/lib/session-cookie";
 import { isSafeInternalPath } from "@/lib/gate";
 import { clientIp, LOGIN_FAIL_LIMIT, LOGIN_WINDOW_MS, loginRateKey } from "@/lib/client-ip";
@@ -36,7 +36,10 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   }
 
   rateLimitHit(rlKey, LOGIN_WINDOW_MS); // 확인하기 전에 센다 — 한꺼번에 보낸 것들이 다 통과하지 않게
-  const user = await prisma.user.findUnique({ where: { email } });
+  const user = await prisma.user.findUnique({ where: { email } }).catch((e) => {
+    rateLimitUndo(rlKey); // 확인하지 못한 것은 틀린 것이 아니다
+    throw e;
+  });
   // 타이밍 공격 완화: 계정이 없어도 더미 해시로 bcrypt 를 실행해 응답 시간을 비슷하게 유지
   const ok = await verifyPassword(password, user?.password ?? (await getDummyPasswordHash()));
   if (!user || !ok) {

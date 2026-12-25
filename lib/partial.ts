@@ -40,6 +40,14 @@ export async function createPartial(userId: number, meta: PartialMeta): Promise<
   return id;
 }
 
+export async function partialMeta(userId: number, id: string): Promise<PartialMeta | null> {
+  if (!ID.test(id)) return null;
+  return readFile(/*turbopackIgnore: true*/ paths(userId, id).meta, "utf8").then(
+    (text) => JSON.parse(text) as PartialMeta,
+    () => null,
+  );
+}
+
 /** 지금까지 받은 크기와 메타데이터. 없는 업로드면 null. */
 export async function partialInfo(userId: number, id: string): Promise<{ meta: PartialMeta; offset: number } | null> {
   if (!ID.test(id)) return null;

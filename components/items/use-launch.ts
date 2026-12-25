@@ -9,6 +9,20 @@ type LaunchQueue = { setConsumer: (consumer: (params: LaunchParams) => void) => 
 let receive: ((files: File[]) => void) | null = null;
 let waiting: File[] = [];
 let listening = false;
+const KEY = "mkcloud-launched";
+
+/** 새로고침하면 크롬이 마지막으로 연 파일을 다시 준다 — 또 올리지 않게 */
+function resent(files: File[]): boolean {
+  const mark = files.map((f) => [f.name, f.size, f.lastModified].join("/")).join("|");
+  try {
+    const before = sessionStorage.getItem(KEY);
+    sessionStorage.setItem(KEY, mark);
+    const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+    return before === mark && entry?.type === "reload" && performance.now() < 5000;
+  } catch {
+    return false; // 저장소를 못 쓰는 창
+  }
+}
 
 function listen() {
   const queue = (window as { launchQueue?: LaunchQueue }).launchQueue;
@@ -17,6 +31,7 @@ function listen() {
   queue.setConsumer(async ({ files = [] }) => {
     const got = await Promise.all(files.filter((f) => f.kind === "file").map((f) => f.getFile().catch(() => null)));
     const ready = got.filter((f) => f !== null);
+    if (ready.length === 0 || resent(ready)) return;
     if (receive) receive(ready);
     else waiting.push(...ready);
   });

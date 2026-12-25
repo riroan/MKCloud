@@ -26,6 +26,9 @@ export type ItemActions = {
 
 const HIDE_MS = 10_000;
 
+/** 공유 기한이 지났는지 — 지나도 목록이 바뀌는 건 아니라서 화면은 옛 값을 들고 있다 */
+export const isExpired = (item: FileItem) => !!item.shareExpiresAt && new Date(item.shareExpiresAt) <= new Date();
+
 type Patched = { item: FileItem };
 
 export type SaveTextResult = { ok: true } | { ok: false; /** 다른 기기가 먼저 고친 본문 */ theirs?: string };
@@ -35,12 +38,15 @@ export type SaveTextResult = { ok: true } | { ok: false; /** 다른 기기가 �
 // items: 서버가 준 지금 목록
 export function useItemActions(refresh: () => void, items: FileItem[]) {
   const toast = useToast();
-  // 휴지통으로 보낸 항목 — 서버 응답을 기다리지 않고 바로 숨긴다. 값은 서버가 옮겼다고 답했는지
-  const [hidden, setHidden] = useState<Map<number, boolean>>(new Map());
-  // 옮겨졌고 서버 목록에서도 빠졌으면 더 숨길 것이 없다 — 계속 숨기면 복원하거나 같은 파일을 다시 올려도 안 보인다
+  // 휴지통으로 보낸 항목 — 서버 응답을 기다리지 않고 바로 숨긴다. 값은 서버가 옮겼다고 답했는지, 답한 뒤에는 그때의 목록
+  const [hidden, setHidden] = useState<Map<number, boolean | FileItem[]>>(new Map());
+  // 옮겨진 뒤 새로 온 목록에서도 빠졌으면 더 숨길 것이 없다 — 계속 숨기면 복원하거나 같은 파일을 다시 올려도 안 보인다.
+  // 답한 때의 목록에 없는 것으로는 모른다: 방금 보낸 것은 아직 목록에 오르지 않았고, 채팅은 그것도 보여주고 있다
   if (hidden.size > 0) {
     const listed = new Set(items.map((i) => i.id));
-    if ([...hidden].some(([id, done]) => done && !listed.has(id))) setHidden(new Map([...hidden].filter(([id, done]) => !done || listed.has(id))));
+    const over = ([id, at]: [number, boolean | FileItem[]]) => Array.isArray(at) && at !== items && !listed.has(id);
+    if ([...hidden].some((e) => e[1] === true || over(e)))
+      setHidden(new Map([...hidden].filter((e) => !over(e)).map(([id, at]) => [id, at === true ? items : at])));
   }
   // 방금 누른 즐겨찾기 — 서버 응답을 기다리지 않고 별을 먼저 바꾼다 (실패하면 되돌린다)
   const [starred, setStarred] = useState<Map<number, boolean>>(new Map());
@@ -82,14 +88,16 @@ export function useItemActions(refresh: () => void, items: FileItem[]) {
       rename: setRenaming,
       move: setMoving,
       share: async (item) => {
-        const link = (
-          item.shareToken && !(item.shareExpiresAt && new Date(item.shareExpiresAt) <= new Date()) ? Promise.resolve(item.shareToken) : patch(item.id, { shared: true }).then((r) => r.item.shareToken!)
-        ).then((token) => `${window.location.origin}/s/${token}`);
-        if (await copyText(link)) toast("공유 링크를 복사했어 — 링크를 아는 사람은 누구나 받을 수 있어");
+        const now = item.shareToken && !isExpired(item) ? Promise.resolve(item) : patch(item.id, { shared: true }).then((r) => r.item);
+        const link = now.then((i) => `${window.location.origin}/s/${i.shareToken}`);
+        if (await copyText(link)) {
+          const locked = (await now).shareHasPassword;
+          toast(`공유 링크를 복사했어 — ${locked ? "비밀번호를 알아야 받을 수 있어" : "링크를 아는 사람은 누구나 받을 수 있어"}`);
+        }
         else toast("링크를 복사하지 못했어", "error");
         refresh();
       },
-      shareSettings: setSharing,
+      shareSettings: (item) => setSharing(isExpired(item) ? { ...item, shareToken: null, shareExpiresAt: null, shareHasPassword: false } : item),
       edit: setEditing,
       info: setInspecting,
       star: async (item) => {
