@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FileItem } from "@/lib/files";
 import { imageSrc, viewSrc } from "./api";
+import { MediaFailed } from "./media-failed";
 
 const MAX_SCALE = 6;
 const DOUBLE_TAP_MS = 280;
@@ -52,6 +53,7 @@ export function ImageStage({
   const original = imageSrc(item);
   const [src, setSrc] = useState(viewSrc(item));
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
   // 방금 누른 목록에 떠 있던 썸네일 — 새로 받지 않고 그 자리에서 바로 보인다
   const [shown] = useState(() => shownThumb(item.id));
   const [zoomed, setZoomed] = useState(false);
@@ -254,6 +256,11 @@ export function ImageStage({
     return () => el?.removeEventListener("wheel", onWheel);
   }, []);
 
+  const retry = () => {
+    setSrc(viewSrc(item));
+    setFailed(false);
+  };
+
   return (
     <div
       ref={box}
@@ -264,38 +271,42 @@ export function ImageStage({
       onPointerCancel={onPointerCancel}
       onDoubleClick={(e) => (e.nativeEvent as PointerEvent).pointerType !== "touch" && matchMedia("(pointer: fine)").matches && toggleZoom(e.clientX, e.clientY)}
     >
-      <div ref={layer} className="pointer-events-none flex h-full w-full items-center justify-center will-change-transform sm:p-4">
-        {/* 다 받을 때까지는 이미 받아 둔 썸네일을 같은 자리에 — 검은 화면에서 기다리지 않게 */}
-        {!loaded && (
-          // eslint-disable-next-line @next/next/no-img-element
+      {failed ? (
+        <MediaFailed id={item.id} message="사진을 열지 못했어 — 손상됐거나 연결이 끊겼을 수 있어" onRetry={retry} />
+      ) : (
+        <div ref={layer} className="pointer-events-none flex h-full w-full items-center justify-center will-change-transform sm:p-4">
+          {/* 다 받을 때까지는 이미 받아 둔 썸네일을 같은 자리에 — 검은 화면에서 기다리지 않게 */}
+          {!loaded && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={`/api/files/${item.id}/thumb`}
+              alt=""
+              aria-hidden
+              style={{
+                // 작은 그림은 제 크기까지만 — 다 받은 뒤와 크기가 같게
+                ...(item.width && item.height && { maxWidth: item.width, maxHeight: item.height }),
+                ...(shown && { backgroundImage: `url("${shown}")` }),
+              }}
+              className="absolute h-full w-full bg-contain bg-center bg-no-repeat object-contain bg-origin-content sm:p-4"
+            />
+          )}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={`/api/files/${item.id}/thumb`}
-            alt=""
-            aria-hidden
-            style={{
-              // 작은 그림은 제 크기까지만 — 다 받은 뒤와 크기가 같게
-              ...(item.width && item.height && { maxWidth: item.width, maxHeight: item.height }),
-              ...(shown && { backgroundImage: `url("${shown}")` }),
+            ref={(el) => {
+              image.current = el;
+              // React 가 붙기 전에 이미 받은 경우
+              if (el?.complete && el.naturalWidth > 0) setLoaded(true);
             }}
-            className="absolute h-full w-full bg-contain bg-center bg-no-repeat object-contain bg-origin-content sm:p-4"
+            src={src}
+            alt={item.name}
+            draggable={false}
+            onLoad={() => setLoaded(true)}
+            // 화면에 맞춘 이미지를 못 만들면 원본으로
+            onError={() => (src !== original ? setSrc(original) : setFailed(true))}
+            className={`pointer-events-auto max-h-full max-w-full object-contain sm:rounded-md ${zoomed ? "cursor-grab active:cursor-grabbing" : "sm:cursor-zoom-in"} ${loaded ? "" : "opacity-0"}`}
           />
-        )}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          ref={(el) => {
-            image.current = el;
-            // React 가 붙기 전에 이미 받은 경우
-            if (el?.complete && el.naturalWidth > 0) setLoaded(true);
-          }}
-          src={src}
-          alt={item.name}
-          draggable={false}
-          onLoad={() => setLoaded(true)}
-          // 화면에 맞춘 이미지를 못 만들면 원본으로
-          onError={() => src !== original && setSrc(original)}
-          className={`pointer-events-auto max-h-full max-w-full object-contain sm:rounded-md ${zoomed ? "cursor-grab active:cursor-grabbing" : "sm:cursor-zoom-in"} ${loaded ? "" : "opacity-0"}`}
-        />
-      </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -4,7 +4,8 @@ import { memo, useState } from "react";
 import { ArrowUpRight, Copy, Download, Folder, Globe, Laptop, Link2, Play, Smartphone, Star } from "lucide-react";
 import { Highlight } from "@/components/highlight";
 import { KindIcon } from "@/components/kind-icon";
-import { brokenImageRef, downloadUrl, pdfLinkProps, setDownloadDrag } from "@/components/items/api";
+import { useBroken } from "@/components/items/use-broken";
+import { downloadUrl, pdfLinkProps, setDownloadDrag } from "@/components/items/api";
 import { SaveToPhone, SHARE_LIMIT } from "@/components/items/save-to-phone";
 import { ItemMenu, useContextMenu } from "@/components/items/item-menu";
 import { VideoFrame } from "@/components/items/video-frame";
@@ -55,13 +56,14 @@ export const Bubble = memo(function Bubble({
 }) {
   const isNote = item.text !== null;
   const preview = isNote ? null : previewKind(item.name);
-  const [thumbFailed, setThumbFailed] = useState(false);
+  const { failed: thumbFailed, onError: onThumbError, ref: thumbRef } = useBroken(item);
   // 긴 메모는 접어 두고 "더 보기" 로 펼친다 — 타임라인이 한 메모로 길게 늘어지지 않게
   const long = isNote && (item.text!.length > 600 || item.text!.split("\n").length > 12);
   const [expanded, setExpanded] = useState(false);
   // 방금 이 기기에서 올린 사진이면 서버 썸네일이 뜰 때까지 원본을 깔아 둔다
   const [local] = useState(() => localPreview(item.id));
-  const showThumb = item.kind === "image" && !thumbFailed;
+  // 크기를 아는 사진이면 그림이 있는 것이다 — 못 받은 건 연결 탓이니 자리를 비워 두고 기다린다 (돌아왔을 때 밀리지 않게)
+  const showThumb = item.kind === "image" && (!thumbFailed || item.width !== null);
   // 재생할 수 있는 영상은 앞부분 장면을 사진처럼 보여준다
   const showFrame = preview === "video" && !thumbFailed;
   // 영상 크기는 첫 장면을 저장해야 안다. 보는 도중에 알게 되면 그대로 두고(자리가 밀린다) 다음에 열 때부터 제 비율로
@@ -119,21 +121,27 @@ export const Bubble = memo(function Bubble({
     </div>
   ) : showThumb ? (
     <button type="button" onClick={() => actions.preview(item)} aria-label={`${item.name} 크게 보기`} className="block">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={`/api/files/${item.id}/thumb`}
-        alt={item.name}
-        loading="lazy"
-        ref={brokenImageRef(() => setThumbFailed(true))}
-        onError={() => setThumbFailed(true)}
-        style={{ ...photoBox(item), ...(local && { backgroundImage: `url(${local})` }) }}
-        onLoad={() => local && dropLocalPreview(item.id)}
-        className="max-w-full rounded-[inherit] bg-elevated bg-cover bg-center object-cover"
-      />
+      {thumbFailed ? (
+        <span style={photoBox(item)} className="flex max-w-full items-center justify-center rounded-[inherit] bg-elevated">
+          <KindIcon kind={item.kind} className="h-12 w-12" />
+        </span>
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={`/api/files/${item.id}/thumb`}
+          alt={item.name}
+          loading="lazy"
+          ref={thumbRef}
+          onError={onThumbError}
+          style={{ ...photoBox(item), ...(local && { backgroundImage: `url(${local})` }) }}
+          onLoad={() => local && dropLocalPreview(item.id)}
+          className="max-w-full rounded-[inherit] bg-elevated bg-cover bg-center object-cover"
+        />
+      )}
     </button>
   ) : showFrame ? (
     <button type="button" onClick={() => actions.preview(item)} aria-label={`${item.name} 재생`} className="relative block">
-      <VideoFrame item={item} size="sm" style={frameSized ? photoBox(item) : undefined} className={cn("max-w-full rounded-[inherit]", !frameSized && "h-56 w-56 sm:h-64 sm:w-64")} onError={() => setThumbFailed(true)} />
+      <VideoFrame item={item} size="sm" style={frameSized ? photoBox(item) : undefined} className={cn("max-w-full rounded-[inherit]", !frameSized && "h-56 w-56 sm:h-64 sm:w-64")} onError={onThumbError} />
       <span className="absolute inset-0 m-auto flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white">
         <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden />
       </span>

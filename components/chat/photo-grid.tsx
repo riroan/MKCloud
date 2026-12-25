@@ -1,9 +1,10 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo } from "react";
 import { Play } from "lucide-react";
 import { KindIcon } from "@/components/kind-icon";
-import { brokenImageRef, downloadUrl } from "@/components/items/api";
+import { downloadUrl } from "@/components/items/api";
+import { useBroken } from "@/components/items/use-broken";
 import { VideoFrame } from "@/components/items/video-frame";
 import type { ItemActions } from "@/components/items/use-item-actions";
 import { opensInApp } from "@/lib/file-kind";
@@ -36,7 +37,7 @@ export function PhotoGrid({ items, actions }: { items: FileItem[]; actions: Item
 }
 
 const Tile = memo(function Tile({ item, actions }: { item: FileItem; actions: ItemActions }) {
-  const [failed, setFailed] = useState(false);
+  const { failed, onError, ref } = useBroken(item);
   const className = "relative flex h-full w-full items-center justify-center overflow-hidden bg-elevated focus-visible:z-10 focus-visible:shadow-[inset_0_0_0_3px_var(--color-accent)]";
   const inner = (
     <>
@@ -46,12 +47,12 @@ const Tile = memo(function Tile({ item, actions }: { item: FileItem; actions: It
           src={`/api/files/${item.id}/thumb?size=md`}
           alt=""
           loading="lazy"
-          ref={brokenImageRef(() => setFailed(true))}
-          onError={() => setFailed(true)}
+          ref={ref}
+          onError={onError}
           className="h-full w-full object-cover"
         />
       ) : item.kind === "video" && opensInApp(item.name) && !failed ? (
-        <VideoFrame item={item} className="h-full w-full" onError={() => setFailed(true)} />
+        <VideoFrame item={item} className="h-full w-full" onError={onError} />
       ) : (
         <KindIcon kind={item.kind} className="h-12 w-12" />
       )}

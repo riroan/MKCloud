@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FileItem } from "@/lib/files";
 import { clock } from "@/lib/format";
 import { downloadUrl } from "./api";
+import { useBroken } from "./use-broken";
 
 const POSTER_WIDTH = 700;
 const sending = new Set<number>();
@@ -47,7 +48,8 @@ export async function savePoster(item: FileItem, video: HTMLVideoElement): Promi
 // 감싸는 요소가 relative 여야 길이가 제자리에 붙는다.
 export function VideoFrame({ item, size = "md", className, style, onError }: { item: FileItem; size?: "md" | "sm"; className?: string; style?: React.CSSProperties; onError: () => void }) {
   const [justSaved, setJustSaved] = useState(false);
-  const [posterFailed, setPosterFailed] = useState(false);
+  const posterUrl = `/api/files/${item.id}/thumb?size=${size}`;
+  const { failed: posterFailed, onError: onPosterError, ref: posterRef } = useBroken(item, posterUrl);
   const [read, setRead] = useState<number | null>(null);
   const seconds = item.duration ?? read;
   const poster = (item.width !== null || justSaved) && !posterFailed;
@@ -67,7 +69,7 @@ export function VideoFrame({ item, size = "md", className, style, onError }: { i
     <>
       {poster ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={`/api/files/${item.id}/thumb?size=${size}`} alt="" loading="lazy" style={style} className={`bg-elevated ${cover}`} onError={() => setPosterFailed(true)} />
+        <img ref={posterRef} src={posterUrl} alt="" loading="lazy" style={style} className={`bg-elevated ${cover}`} onError={onPosterError} />
       ) : near ? (
         <video
           src={`${downloadUrl(item.id, true)}#t=0.5`}

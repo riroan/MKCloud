@@ -6,6 +6,8 @@ import { Download, FolderInput, Laptop, MoreHorizontal, Smartphone, Trash2 } fro
 import { setDownloadDrag } from "@/components/items/api";
 import { keepDialogFocus, menuContentClass, menuItemClass } from "@/components/items/item-menu";
 import { dropLocalPreview, localPreview } from "@/components/items/local-previews";
+import { useBroken } from "@/components/items/use-broken";
+import { KindIcon } from "@/components/kind-icon";
 import { SaveToPhone } from "@/components/items/save-to-phone";
 import type { ItemActions } from "@/components/items/use-item-actions";
 import { iconButtonClass } from "@/components/ui/button";
@@ -100,6 +102,8 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions }: 
 function Tile({ item, wide, more, actions }: { item: FileItem; wide: boolean; more: number; actions: ItemActions }) {
   // 방금 이 기기에서 올린 사진이면 서버 썸네일이 뜰 때까지 원본을 깔아 둔다
   const [local] = useState(() => localPreview(item.id));
+  const { failed, onError, ref } = useBroken(item);
+  const shape = wide ? "aspect-[4/3]" : "aspect-square";
   return (
     <button
       type="button"
@@ -109,15 +113,23 @@ function Tile({ item, wide, more, actions }: { item: FileItem; wide: boolean; mo
       aria-label={more > 0 ? `${item.name} 크게 보기, 그 뒤로 ${more}장 더` : `${item.name} 크게 보기`}
       className="relative block w-full"
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={`/api/files/${item.id}/thumb?size=md`}
-        alt={item.name}
-        loading="lazy"
-        style={local ? { backgroundImage: `url(${local})` } : undefined}
-        onLoad={() => local && dropLocalPreview(item.id)}
-        className={cn("w-full bg-elevated bg-cover bg-center object-cover", wide ? "aspect-[4/3]" : "aspect-square")}
-      />
+      {failed ? (
+        <span className={cn("flex w-full items-center justify-center bg-elevated", shape)}>
+          <KindIcon kind={item.kind} className="h-10 w-10" />
+        </span>
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={`/api/files/${item.id}/thumb?size=md`}
+          alt=""
+          loading="lazy"
+          ref={ref}
+          onError={onError}
+          style={local ? { backgroundImage: `url(${local})` } : undefined}
+          onLoad={() => local && dropLocalPreview(item.id)}
+          className={cn("w-full bg-elevated bg-cover bg-center object-cover", shape)}
+        />
+      )}
       {more > 0 && <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-heading font-semibold text-white">+{more}</span>}
     </button>
   );

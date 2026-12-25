@@ -17,8 +17,8 @@ import { copyText } from "./clipboard";
 import { handOver } from "./item-menu";
 import { ImageStage } from "./image-stage";
 import { PdfPreview } from "./pdf-preview";
+import { Player } from "./player";
 import { SaveToPhone } from "./save-to-phone";
-import { savePoster } from "./video-frame";
 import type { ItemActions } from "./use-item-actions";
 
 const viewable = (i: FileItem) => i.text === null && opensInApp(i.name);
@@ -238,18 +238,7 @@ export function PreviewDialog({
                 }}
               >
                 {kind === "video" ? (
-                  <video
-                    src={downloadUrl(item.id, true)}
-                    // 영상이 오기 전에도 첫 장면이 보이게
-                    poster={current.width !== null ? `/api/files/${item.id}/thumb?size=sm` : undefined}
-                    controls
-                    autoPlay
-                    playsInline
-                    // 목록에서 첫 장면을 못 그린 브라우저라도 재생하면 남길 수 있다
-                    onTimeUpdate={(e) => e.currentTarget.currentTime >= 0.5 && void savePoster(current, e.currentTarget)}
-                    className="max-h-full max-w-full rounded-md"
-                    onClick={(e) => e.stopPropagation()}
-                  />
+                  <Player key={item.id} item={current} />
                 ) : kind === "text" ? (
                   <TextPreview item={item} />
                 ) : kind === "pdf" ? (
@@ -263,7 +252,7 @@ export function PreviewDialog({
                       <Music className="h-10 w-10" />
                     </span>
                     <p className="line-clamp-2 text-center text-body font-medium [overflow-wrap:anywhere]">{item.name.replace(/\.[^.]+$/, "")}</p>
-                    <audio src={downloadUrl(item.id, true)} controls autoPlay className="w-full" />
+                    <Player key={item.id} item={item} />
                   </div>
                 ) : (
                   <ImageStage

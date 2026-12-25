@@ -2,11 +2,10 @@
 
 import { useEffect, useState, type ComponentType } from "react";
 import type { FileItem } from "@/lib/files";
-import { downloadUrl } from "./api";
+import { MediaFailed } from "./media-failed";
 
 type ViewProps = { item: FileItem; onFailed: (code: boolean) => void };
 
-const pillClass = "rounded-full bg-white/10 px-4 py-2 text-caption font-semibold";
 // 한 번 받은 것은 계속 쓴다
 let loaded: ComponentType<ViewProps> | null = null;
 
@@ -43,19 +42,8 @@ export function PdfPreview({ item }: { item: FileItem }) {
   };
 
   if (failed) {
-    return (
-      <div role="alert" className="flex flex-col items-center gap-4 px-6 text-center text-body-s text-white/80" onClick={(e) => e.stopPropagation()}>
-        {failed.code ? "PDF 보기를 불러오지 못했어 — 연결을 확인해줘" : "열지 못했어 — 손상됐거나 연결이 끊겼을 수 있어"}
-        <div className="flex flex-wrap justify-center gap-2">
-          <button type="button" onClick={retry} className={pillClass}>
-            다시 시도
-          </button>
-          <a href={downloadUrl(item.id, true)} target="_blank" rel="noopener" className={pillClass}>
-            새 탭에서 열어 보기
-          </a>
-        </div>
-      </div>
-    );
+    const message = failed.code ? "PDF 보기를 불러오지 못했어 — 연결을 확인해줘" : "열지 못했어 — 손상됐거나 연결이 끊겼을 수 있어";
+    return <MediaFailed id={item.id} message={message} onRetry={retry} open />;
   }
   if (!View) return <p className="text-body-s text-white/60">불러오는 중…</p>;
   return <View key={tries} item={item} onFailed={(code) => setFailed({ code })} />;
