@@ -36,6 +36,7 @@ import { useTimelineWindow } from "./use-timeline-window";
 
 const FILTERS = [
   { kind: "", label: "전체" },
+  { kind: "starred", label: "즐겨찾기" },
   { kind: "note", label: "메모" },
   { kind: "image", label: "사진" },
   { kind: "video", label: "영상" },
@@ -48,6 +49,13 @@ const FILTERS = [
 
 const scrollToBottom = (smooth = false) =>
   window.scrollTo({ top: document.documentElement.scrollHeight, behavior: smooth ? "smooth" : "instant" });
+
+/** 안 본 개수를 탭 제목에. 맥에 앱으로 설치했으면 독 아이콘에도 (못 하는 브라우저·권한이 없을 때는 조용히) */
+function showUnseen(n: number) {
+  const base = document.title.replace(/^\(\d+\) /, "");
+  document.title = n > 0 ? `(${n}) ${base}` : base;
+  void (n > 0 ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => {});
+}
 
 // 서버가 시각을 적고 저장을 마칠 때까지 걸릴 수 있는 시간
 const SAVE_MS = 50;
@@ -229,10 +237,7 @@ export function Chat({
     return () => window.removeEventListener("keydown", onKey);
   });
   const unseen = hiddenSince === null ? 0 : list.filter((i) => arrivedAfter(i, hiddenSince) && !sentIds.has(i.id)).length;
-  useEffect(() => {
-    const base = document.title.replace(/^\(\d+\) /, "");
-    document.title = unseen > 0 ? `(${unseen}) ${base}` : base;
-  }, [unseen]);
+  useEffect(() => showUnseen(unseen), [unseen]);
 
   // 가려진 사이 다른 기기에서 온 항목은 시스템 알림으로도 (설정에서 켰을 때만)
   const notifiedRef = useRef<Seen>({ id: lastId, asOf });

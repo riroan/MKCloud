@@ -6,7 +6,8 @@ import { prisma } from "@/lib/db";
 import { FILE_SELECT, getUsage, listFolders, listStamp, readStart, toFileItem } from "@/lib/files";
 
 const PAGE = 100;
-const KINDS = ["image", "video", "audio", "doc", "archive", "code", "other", "note"];
+// starred: 종류는 아니지만 같은 자리에서 고른다
+const KINDS = ["starred", "image", "video", "audio", "doc", "archive", "code", "other", "note"];
 
 // "채팅에서 보기"(?at=) 로 열면 그 항목 앞뒤로 이만큼씩
 const AROUND = 60;
@@ -33,11 +34,11 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   const where = {
     userId,
     deletedAt: null,
-    ...(kind ? { kind } : {}),
+    ...(kind === "starred" ? { starred: true } : kind ? { kind } : {}),
     ...(q ? { OR: [{ name: { contains: q } }, { text: { contains: q } }] } : {}),
   };
   const asOf = readStart();
-  const [rows, newer, usage, stamp, folders, kinds] = await Promise.all([
+  const [rows, newer, usage, stamp, folders, kinds, starred] = await Promise.all([
     prisma.file.findMany({
       where: { ...where, ...(at && { id: { lte: at } }) },
       select: FILE_SELECT,
@@ -49,6 +50,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
     listStamp(userId),
     listFolders(userId),
     prisma.file.groupBy({ by: ["kind"], where: { userId, deletedAt: null } }),
+    prisma.file.findFirst({ where: { userId, deletedAt: null, starred: true }, select: { id: true } }),
   ]);
   const hasMore = rows.length > limit;
   const items = [...rows.slice(0, limit).reverse(), ...newer.slice(0, after)].map(toFileItem);
@@ -69,7 +71,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
       <Chat
         items={items}
         folders={folders}
-        kinds={kinds.map((k) => k.kind)}
+        kinds={[...(starred ? ["starred"] : []), ...kinds.map((k) => k.kind)]}
         usage={usage}
         stamp={stamp}
         asOf={asOf}
