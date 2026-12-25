@@ -17,6 +17,7 @@ import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type Drop
 import { isLeaving, useLeaving } from "@/components/items/leaving";
 import { notifyEnabled } from "@/components/items/notify";
 import { SelectionBar } from "@/components/items/selection-bar";
+import { useLaunchFiles } from "@/components/items/use-launch";
 import { imageSrc } from "@/components/items/api";
 import { copyImage, copyText, isBareCopy } from "@/components/items/clipboard";
 import { useItemActions } from "@/components/items/use-item-actions";
@@ -315,6 +316,7 @@ export function Chat({
     },
     [add, toLatest],
   );
+  useLaunchFiles(addFiles);
 
   // ─── 글: 누르는 즉시 말풍선으로 보이고 뒤에서 보낸다 (outbox.ts) ───
   const pendingNotes = useOutbox((item) => {

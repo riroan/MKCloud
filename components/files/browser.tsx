@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { api, downloadUrl, setDownloadDrag } from "@/components/items/api";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
+import { useLaunchFiles } from "@/components/items/use-launch";
 import { UploadPanel } from "./upload-panel";
 import { SelectionBar } from "@/components/items/selection-bar";
 import { placeDropped } from "@/components/items/drop-upload";
@@ -182,6 +183,7 @@ export function Browser({
   });
 
   const addFiles = useCallback((picked: File[]) => add(nameClipboardFiles(picked)), [add]);
+  useLaunchFiles(addFiles);
   // 끌어 넣기 — 폴더째 넣으면 지금 폴더 아래에 같은 구조의 폴더를 만들어 담는다
   // 폴더(줄·위치 경로) 위에 놓으면 그 폴더에 담는다 — data-drop-folder 가 붙은 곳
   const onDropped = useCallback(
