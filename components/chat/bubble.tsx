@@ -16,6 +16,7 @@ import { iconButtonClass } from "@/components/ui/button";
 import { previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { sameItemProps } from "@/lib/same-item";
+import { excerpt } from "@/lib/search";
 import { formatBytes, soleLink, splitLinks, timeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -28,6 +29,9 @@ function photoBox(item: FileItem): { width: string; aspectRatio: number } {
   const rem = Math.max(6, Math.min(16, 19 * ratio, item.width / 16));
   return { width: `${rem.toFixed(2)}rem`, aspectRatio: ratio };
 }
+
+/** n 번째 줄이 시작하는 자리 (줄이 모자라면 끝) */
+const nthLine = (text: string, n: number) => text.split("\n", n).join("\n").length;
 
 // 타임라인의 한 항목. 지금 보는 기기에서 보낸 건 오른쪽, 다른 기기에서 온 건 왼쪽.
 export const Bubble = memo(function Bubble({
@@ -66,6 +70,8 @@ export const Bubble = memo(function Bubble({
   // 긴 메모는 접어 두고 "더 보기" 로 펼친다 — 타임라인이 한 메모로 길게 늘어지지 않게
   const long = isNote && (item.text!.length > 600 || item.text!.split("\n").length > 12);
   const [expanded, setExpanded] = useState(false);
+  // 접힌 데서 검색어와 맞았으면 그 언저리부터 보여준다
+  const shown = isNote ? ((long && !expanded && excerpt(item.text!, query, Math.min(300, nthLine(item.text!, 10)))) || item.text!) : "";
   // 방금 이 기기에서 올린 사진이면 서버 썸네일이 뜰 때까지 원본을 깔아 둔다
   const [local] = useState(() => localPreview(item.id));
   // 크기를 아는 사진이면 그림이 있는 것이다 — 못 받은 건 연결 탓이니 자리를 비워 두고 기다린다 (돌아왔을 때 밀리지 않게)
@@ -104,7 +110,7 @@ export const Bubble = memo(function Bubble({
           long && !expanded && "line-clamp-[12]",
         )}
       >
-        {splitLinks(item.text!).map((part, i) =>
+        {splitLinks(shown).map((part, i) =>
           part.type === "link" ? (
             <a key={i} href={part.value} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">
               {part.value}

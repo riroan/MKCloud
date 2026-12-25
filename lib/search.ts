@@ -16,3 +16,21 @@ export function splitMatches(text: string, q: string | undefined): string[] {
   if (terms.length === 0) return [text];
   return text.split(new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi"));
 }
+
+/**
+ * 긴 글에서 맞는 곳이 앞의 visible 자보다 뒤에 있으면 그 언저리부터 — 접힌 글에서 왜 찾아졌는지 보이게.
+ * 앞부분에서 다 보이면 null. lead: 맞는 곳 앞으로 몇 자까지.
+ */
+export function excerpt(text: string, q: string | undefined, visible: number, lead = 16): string | null {
+  const lower = text.toLowerCase();
+  const hidden = searchTerms(q)
+    .map((t) => lower.indexOf(t.toLowerCase()))
+    .filter((i) => i >= visible);
+  if (hidden.length === 0) return null;
+  const at = Math.min(...hidden);
+  // 그 줄의 처음부터, 멀면 낱말의 처음부터
+  const from = Math.max(0, at - lead);
+  const before = text.slice(from, at);
+  const start = before.includes("\n") ? before.lastIndexOf("\n") : before.search(/\s/);
+  return `… ${text.slice(from + start + 1).trimStart()}`;
+}

@@ -55,7 +55,7 @@ import { opensInApp } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { folderPathLabel, folderTrail, type FolderItem } from "@/lib/folders";
 import { formatBytes, formatDate, formatEta, itemTitle } from "@/lib/format";
-import { searchTerms } from "@/lib/search";
+import { excerpt, searchTerms } from "@/lib/search";
 import { cn } from "@/lib/utils";
 
 import { isLeaving, markLeaving, useLeaving } from "@/components/items/leaving";
@@ -1173,6 +1173,10 @@ function QuickAction({ item, actions, className }: Pick<ItemProps, "item" | "act
   );
 }
 
+/** 메모의 뒤쪽 내용이 검색에 맞았으면 제목 대신 그 언저리를 */
+const foundTitle = (item: FileItem, query?: string) =>
+  (query && item.text !== null && excerpt(item.text.replace(/\s+/g, " "), query, 20, 8)) || itemTitle(item);
+
 const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where, query, isSelecting, onDragItem }: ItemProps) {
   const { menu, onContextMenu } = useContextMenu();
   const press = usePressSelect(isSelecting, (range) => onToggle(item.id, range), onContextMenu);
@@ -1195,7 +1199,7 @@ const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
             <span className="truncate text-body-s font-medium">
-              <Highlight text={itemTitle(item)} query={query} />
+              <Highlight text={foundTitle(item, query)} query={query} />
             </span>
             {item.starred && <Star className="h-3 w-3 shrink-0 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           </span>
@@ -1239,7 +1243,7 @@ const GridCard = memo(function GridCard({ item, actions, selected, onToggle, whe
             // 짧은 글은 크게 가운데에 — 구석에 작게 두면 빈 상자처럼 보인다
             <span className={cn("p-3 text-text-2", item.text.length <= 40 ? "text-center text-body font-medium" : "h-full w-full text-caption")}>
               <span className={cn("whitespace-pre-wrap leading-snug [overflow-wrap:anywhere]", item.text.length <= 40 ? "line-clamp-4" : "line-clamp-6")}>
-                {itemTitle({ name: item.text, text: item.text })}
+                <Highlight text={excerpt(item.text, query, 60) ?? itemTitle({ name: item.text, text: item.text })} query={query} />
               </span>
             </span>
           ) : item.kind === "video" && opensInApp(item.name) && !frameFailed ? (
@@ -1256,7 +1260,7 @@ const GridCard = memo(function GridCard({ item, actions, selected, onToggle, whe
         <span className="block py-2 pl-2.5 pr-10">
           <span className="flex items-center gap-1">
             <span className="truncate text-caption font-medium">
-              <Highlight text={itemTitle(item)} query={query} />
+              <Highlight text={foundTitle(item, query)} query={query} />
             </span>
             {item.starred && <Star className="h-3 w-3 shrink-0 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           </span>
