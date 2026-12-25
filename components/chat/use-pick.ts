@@ -47,7 +47,12 @@ export function usePick(list: FileItem[], viewKey: string) {
       return { viewKey, ids: next };
     });
   }, []);
-  const clear = useCallback(() => setState((s) => ({ ...s, ids: NONE })), []);
+  /** 고른 것을 푼다. done 이 false 로 끝나면(휴지통·옮기기를 하지 못했으면) 다시 고른 채로 — 그사이 새로 고르지 않았으면 */
+  const clear = useCallback((done?: Promise<boolean>) => {
+    const was = { viewKey: latest.current.viewKey, ids: new Set(latest.current.picked.map((i) => i.id)) };
+    setState((s) => ({ ...s, ids: NONE }));
+    void done?.then((ok) => ok || setState((s) => (s.viewKey === was.viewKey && s.ids.size === 0 ? was : s)));
+  }, []);
 
   const root = useSweep<HTMLElement>({
     order: () => latest.current.list.map((i) => i.id),

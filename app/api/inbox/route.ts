@@ -47,7 +47,10 @@ export async function POST(req: Request) {
   let count = 0;
   try {
     if (type.startsWith("multipart/form-data")) {
-      const form = await req.formData();
+      // 필드에 이름이 없으면 읽지 못한다 (단축어에서 이름 칸을 비워 두면)
+      const form = await req.formData().catch(() => {
+        throw new ApiError(400, "invalid_form");
+      });
       for (const [key, value] of form.entries()) {
         if (typeof value === "string") {
           if (key === "text" && value.trim()) {

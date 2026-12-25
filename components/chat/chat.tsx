@@ -24,7 +24,7 @@ import { imageSrc } from "@/components/items/api";
 import { copyImage, copyText, isBareCopy } from "@/components/items/clipboard";
 import { useItemActions } from "@/components/items/use-item-actions";
 import { useToday } from "@/components/items/use-today";
-import { duplicateMessage, useUploads } from "@/components/items/use-uploads";
+import { useDuplicateToast, useUploads } from "@/components/items/use-uploads";
 import type { FolderItem } from "@/lib/folders";
 import { Bubble } from "./bubble";
 import { groupRuns } from "@/lib/chat-runs";
@@ -181,10 +181,11 @@ export function Chat({
   // "채팅에서 보기" 도 같은 이동으로 다룬다
   const showInChat = useCallback((id: number) => startSwitch(() => router.push(`/?at=${id}`)), [router, startSwitch]);
 
+  const tellDuplicate = useDuplicateToast((item) => showInChat(item.id));
   const { uploads, add, addTo, cancel, retry } = useUploads(device, ({ item, duplicate, restored }) => {
     if (duplicate) {
       if (restored) refresh();
-      return toast(duplicateMessage(item, restored), "ok", { label: "보기", onClick: () => showInChat(item.id) });
+      return tellDuplicate(item, restored);
     }
     stickRef.current = isAtBottom() || stickRef.current;
     setSent((s) => [...s, item]);
@@ -273,8 +274,7 @@ export function Chat({
       if (e.key === "Escape") pick.clear();
       else if (e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) {
         e.preventDefault();
-        actions.trash(pick.picked);
-        pick.clear();
+        pick.clear(actions.trash(pick.picked));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -407,7 +407,7 @@ export function Chat({
     async (dropped: DroppedFile[]) => {
       if (dropped.length === 0) return;
       try {
-        addTo(await placeDropped(dropped, null, folders));
+        addTo(await placeDropped(dropped, null, folders, (n) => toast(`폴더 ${n}개를 만드는 중…`)));
         toLatest(dropped.map((d) => fileKind(d.file.name)));
       } catch {
         toast("폴더를 만들지 못했어 — 연결을 확인해줘", "error");
@@ -679,8 +679,8 @@ export function Chat({
       {full >= 0.9 && (
         <p className="mx-auto w-full max-w-3xl px-4 pb-2 text-caption text-danger">
           저장 공간이 거의 찼어 ({formatBytes(usage.used + usage.trash)} / {formatBytes(usage.capacity)}).{" "}
-          <Link href="/trash" className="underline underline-offset-2">
-            휴지통 비우기
+          <Link href={usage.trash > 0 ? "/trash" : "/files?all=1&sort=size"} className="underline underline-offset-2">
+            {usage.trash > 0 ? "휴지통 비우기" : "큰 파일부터 보기"}
           </Link>
         </p>
       )}

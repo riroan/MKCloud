@@ -21,7 +21,8 @@ export type ItemActions = {
   star: (item: FileItem) => void;
   /** 정보(종류·크기·날짜·위치·공유) 보기 */
   info: (item: FileItem) => void;
-  trash: (items: FileItem[]) => void;
+  /** 하지 못했으면 false */
+  trash: (items: FileItem[]) => Promise<boolean>;
 };
 
 const HIDE_MS = 10_000;
@@ -127,7 +128,7 @@ export function useItemActions(refresh: () => void, items: FileItem[]) {
       },
       trash: async (items) => {
         const ids = items.map((i) => i.id);
-        if (ids.length === 0) return;
+        if (ids.length === 0) return true;
         setVisible(ids, false);
         try {
           const done = await bulk("trash", ids);
@@ -157,9 +158,11 @@ export function useItemActions(refresh: () => void, items: FileItem[]) {
               }
             },
           });
+          return rest.length === 0;
         } catch {
           setVisible(ids, true);
           failed();
+          return false;
         }
       },
     };
@@ -221,6 +224,7 @@ export function useItemActions(refresh: () => void, items: FileItem[]) {
     }
   };
 
+  /** 하지 못했으면 false */
   const moveTo = async (items: FileItem[], folderId: number | null, folderName: string) => {
     try {
       const done = await bulk("move", items.map((i) => i.id), { folderId });
@@ -243,8 +247,10 @@ export function useItemActions(refresh: () => void, items: FileItem[]) {
           }
         },
       });
+      return left === 0;
     } catch (e) {
       failed(e);
+      return false;
     }
   };
 

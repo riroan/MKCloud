@@ -37,6 +37,18 @@ export function UploadPanel({ uploads, raised, onRetry, onCancel }: { uploads: U
       </button>
       {open && (
         <ul className="max-h-48 overflow-y-auto border-t border-line">
+          {failed > 1 && (
+            <li>
+              <button
+                type="button"
+                className="flex min-h-10 w-full items-center gap-2 px-3 text-caption font-semibold text-accent hover:bg-elevated"
+                onClick={() => uploads.forEach((u) => u.status === "error" && onRetry(u.key))}
+              >
+                <RotateCw className="w-4 h-4" aria-hidden />
+                실패한 {failed}개 모두 다시 올리기
+              </button>
+            </li>
+          )}
           {uploads.map((u) => (
             <li key={u.key} className="relative flex items-center gap-2 px-3 py-2">
               <div className="min-w-0 flex-1">

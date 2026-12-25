@@ -14,12 +14,11 @@ import type { ItemActions } from "./use-item-actions";
 
 // /api/zip 이 한 번에 받는 개수
 const ZIP_MAX = 1000;
-const SAVE_MAX = 20;
 
 /** 고른 항목에 한 번에 할 일 — 채팅 보기와 파일 보기가 같이 쓴다 */
-export function SelectionBar({ picked, actions, onAll, onClear }: { picked: FileItem[]; actions: ItemActions; /** 모두 고르기 (더 고를 게 있을 때만) */ onAll?: () => void; onClear: () => void }) {
+export function SelectionBar({ picked, actions, onAll, onClear }: { picked: FileItem[]; actions: ItemActions; /** 모두 고르기 (더 고를 게 있을 때만) */ onAll?: () => void; /** done 이 false 로 끝나면(하지 못했으면) 다시 고른 채로 */ onClear: (done?: Promise<boolean>) => void }) {
   const toast = useToast();
-  const media = picked.length <= SAVE_MAX && picked.every((p) => p.kind === "image" || p.kind === "video");
+  const media = picked.every((p) => p.kind === "image" || p.kind === "video");
   const notes = picked.every((p) => p.text !== null);
   const copyNotes = async () => {
     const ok = await copyText(picked.map((p) => p.text).join("\n"));
@@ -99,15 +98,12 @@ export function SelectionBar({ picked, actions, onAll, onClear }: { picked: File
         className="text-danger hover:text-danger"
         aria-label="휴지통으로"
         title="휴지통으로 (Delete)"
-        onClick={() => {
-          actions.trash(picked);
-          onClear();
-        }}
+        onClick={() => onClear(actions.trash(picked))}
       >
         <Trash2 className="w-4 h-4" aria-hidden />
         <span className="hidden sm:inline">휴지통으로</span>
       </Button>
-      <button type="button" aria-label="선택 해제" className={iconButtonClass} onClick={onClear}>
+      <button type="button" aria-label="선택 해제" className={iconButtonClass} onClick={() => onClear()}>
         <X className="w-4 h-4" aria-hidden />
       </button>
     </div>

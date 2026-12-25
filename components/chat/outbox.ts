@@ -120,15 +120,9 @@ const subscribe = (l: () => void) => {
   return () => void listeners.delete(l);
 };
 
-/** 아직 못 보낸 글들. 화면에 붙어 있는 동안 연결이 돌아오면 저절로 다시 보낸다. */
-export function useOutbox(handleSent: (item: FileItem) => void): PendingNote[] {
-  const latest = useRef(handleSent);
+/** 연결이 돌아오면 저절로 다시 보낸다. 어느 화면에 있든 — 글을 보내고 파일 화면으로 넘어가 있을 수도 있다 (layout 에 둔다) */
+export function OutboxSender() {
   useEffect(() => {
-    latest.current = handleSent;
-  });
-  useEffect(() => {
-    const handler = (item: FileItem) => latest.current(item);
-    onSent = handler;
     if (!loaded) {
       loaded = true;
       const kept = readStored().filter((s) => !notes.some((n) => n.key === s.key));
@@ -140,10 +134,25 @@ export function useOutbox(handleSent: (item: FileItem) => void): PendingNote[] {
     window.addEventListener("online", resume);
     document.addEventListener("visibilitychange", resume);
     return () => {
-      if (onSent === handler) onSent = null;
       clearInterval(timer);
       window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", resume);
+    };
+  }, []);
+  return null;
+}
+
+/** 아직 못 보낸 글들 */
+export function useOutbox(handleSent: (item: FileItem) => void): PendingNote[] {
+  const latest = useRef(handleSent);
+  useEffect(() => {
+    latest.current = handleSent;
+  });
+  useEffect(() => {
+    const handler = (item: FileItem) => latest.current(item);
+    onSent = handler;
+    return () => {
+      if (onSent === handler) onSent = null;
     };
   }, []);
   return useSyncExternalStore(subscribe, () => notes, () => EMPTY);

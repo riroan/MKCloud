@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { keepAwake } from "./keep-awake";
 import { releaseUploadPreview } from "./local-previews";
 import { forgetFile, keepFile, keepProgress, newUploadId, takeOver } from "./upload-store";
@@ -24,8 +24,25 @@ export type Upload = {
 
 export type UploadDone = { item: FileItem; duplicate: boolean; /** 휴지통에 있던 것을 되살렸다 */ restored?: boolean };
 
-export const duplicateMessage = (item: FileItem, restored?: boolean) =>
-  restored ? `"${item.name}" 은 휴지통에 있던 파일이라 되살렸어` : `"${item.name}" 은 이미 있는 파일이야 — 새로 올리지 않았어`;
+const GATHER_MS = 8000;
+
+/** 이미 있는 파일을 올렸다고 알린다. 여러 개를 다시 보내면 하나로 모아서 — 하나씩 뜨면 폰 화면을 다 덮는다 */
+export function useDuplicateToast(onShow?: (item: FileItem) => void) {
+  const toast = useToast();
+  const gathered = useRef({ at: 0, same: 0, restored: 0 });
+  return (item: FileItem, restored?: boolean) => {
+    const g = Date.now() - gathered.current.at < GATHER_MS ? gathered.current : { at: 0, same: 0, restored: 0 };
+    gathered.current = { at: Date.now(), same: g.same + (restored ? 0 : 1), restored: g.restored + (restored ? 1 : 0) };
+    const { same, restored: back } = gathered.current;
+    const text =
+      same + back === 1
+        ? restored
+          ? `"${item.name}" 은 휴지통에 있던 파일이라 되살렸어`
+          : `"${item.name}" 은 이미 있는 파일이야 — 새로 올리지 않았어`
+        : [same && `${same}개는 이미 있는 파일이라 새로 올리지 않았어`, back && `${back}개는 휴지통에 있던 거라 되살렸어`].filter(Boolean).join(" · ");
+    toast(text, "ok", onShow && { label: "보기", onClick: () => onShow(item) }, "duplicate");
+  };
+}
 
 // 저장은 됐는데 답을 못 들어 다시 보내면 "이미 있다" 고 온다 — 방금 만들어진 것이면 내가 올린 그것이다
 const JUST_NOW_MS = 10 * 60_000;

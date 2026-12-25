@@ -47,7 +47,8 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions, pi
       <div className={cn("flex min-w-0 flex-col", mine ? "items-end" : "items-start")}>
         <ul
           className={cn(
-            "grid w-64 max-w-[calc(100vw-1.5rem)] grid-cols-6 gap-0.5 overflow-hidden rounded-[1.125rem]",
+            // 큰 글자에서도 옆의 단추 둘(⋯·저장)이 사진을 덮지 않게
+            "grid w-64 max-w-[calc(100vw-6.5rem)] grid-cols-6 gap-0.5 overflow-hidden rounded-[1.125rem]",
             mine ? "rounded-br-md" : "rounded-bl-md",
           )}
         >

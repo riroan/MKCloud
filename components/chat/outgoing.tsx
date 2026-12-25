@@ -73,7 +73,7 @@ export function OutgoingUploads({ uploads, ...handlers }: { uploads: Upload[] } 
     <>
       {photos.length > 0 && (
         <div className="bubble-in mt-4 flex flex-col items-end self-end">
-          <ul className={cn("grid max-w-[calc(100vw-1.5rem)] grid-cols-6 gap-0.5 overflow-hidden rounded-[1.125rem] rounded-br-md", photos.length === 1 ? "w-56" : "w-64")}>
+          <ul className={cn("grid max-w-[calc(100vw-6.5rem)] grid-cols-6 gap-0.5 overflow-hidden rounded-[1.125rem] rounded-br-md", photos.length === 1 ? "w-56" : "w-64")}>
             {tiles.map((u, i) => (
               // 다 올라간 뒤의 앨범과 같은 배치 — 넘어갈 때 자리가 바뀌지 않게
               <PhotoTile
@@ -87,7 +87,7 @@ export function OutgoingUploads({ uploads, ...handlers }: { uploads: Upload[] } 
           </ul>
           {/* 실패한 사진은 눌러서 다시 보내므로, 그만두는 길은 여기 */}
           {(photos.length > 1 || failed) && (
-            <p className={cn("mt-1 flex items-center gap-2 px-1 text-micro tabular-nums", failed ? "text-danger" : "text-text-4")}>
+            <p className={cn("mt-1 flex items-center gap-3 px-1 text-micro tabular-nums", failed ? "text-danger" : "text-text-4")}>
               {failed ? failed.error : `${photos.length}장 남음`}
               <button
                 type="button"
@@ -96,6 +96,15 @@ export function OutgoingUploads({ uploads, ...handlers }: { uploads: Upload[] } 
               >
                 {failed ? "보내지 않기" : "모두 취소"}
               </button>
+              {photos.filter((u) => u.status === "error").length > 1 && (
+                <button
+                  type="button"
+                  className="tap-target font-semibold text-text-2 hover:text-text"
+                  onClick={() => photos.forEach((u) => u.status === "error" && handlers.onRetry(u.key))}
+                >
+                  모두 다시
+                </button>
+              )}
             </p>
           )}
         </div>

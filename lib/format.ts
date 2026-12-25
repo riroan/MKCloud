@@ -40,6 +40,7 @@ const hm = lazy("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
 const monthDay = lazy("ko-KR", { month: "long", day: "numeric" });
 const shortYmd = lazy("ko-KR", { year: "numeric", month: "numeric", day: "numeric" });
 const monthDayWeekday = lazy("ko-KR", { month: "long", day: "numeric", weekday: "long" });
+const full = lazy("ko-KR", { dateStyle: "long", timeStyle: "short" });
 const longYmd = lazy("ko-KR", { year: "numeric", month: "long", day: "numeric" });
 
 /** "오늘 14:05" · "어제" · "3월 2일" · "2023. 3. 2." (Asia/Seoul 기준) */
@@ -51,6 +52,9 @@ export function formatDate(iso: string, now = new Date()): string {
   if (key === ymd(new Date(now.getTime() - 86_400_000))) return "어제";
   return key.slice(0, 4) === today.slice(0, 4) ? monthDay(d) : shortYmd(d);
 }
+
+/** "2026년 12월 27일 오전 6:43" — 언제까지인지처럼 시각까지 알아야 할 때 */
+export const fullDate = (iso: string) => full(new Date(iso));
 
 /** 날짜 구분선용 키 ("2026-12-10", Asia/Seoul 기준) */
 export function dayKey(iso: string): string {

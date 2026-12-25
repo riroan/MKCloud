@@ -3,12 +3,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 type Action = { label: string; onClick: () => void };
-type Toast = { id: number; message: string; tone: "ok" | "error"; action?: Action };
+type Toast = { id: number; /** 같은 key 의 알림이 떠 있으면 그 자리에서 바꾼다 */ key?: string; message: string; tone: "ok" | "error"; action?: Action };
 
 const UNDO = "되돌리기";
 const UNDO_MS = 5 * 60_000;
 
-const ToastContext = createContext<(message: string, tone?: Toast["tone"], action?: Action) => void>(() => {});
+const ToastContext = createContext<(message: string, tone?: Toast["tone"], action?: Action, key?: string) => void>(() => {});
 
 export const useToast = () => useContext(ToastContext);
 
@@ -17,9 +17,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextId = useRef(1);
 
-  const show = useCallback((message: string, tone: Toast["tone"] = "ok", action?: Action) => {
+  const show = useCallback((message: string, tone: Toast["tone"] = "ok", action?: Action, key?: string) => {
     const id = nextId.current++;
-    setToasts((t) => [...t.slice(-2), { id, message, tone, action }]);
+    setToasts((t) => [...t.filter((x) => !key || x.key !== key).slice(-2), { id, key, message, tone, action }]);
     if (action?.label === UNDO) undo.current = { id, at: Date.now(), run: action.onClick };
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 8000 : tone === "error" ? 5000 : 2500);
   }, []);

@@ -8,7 +8,6 @@ import { NoteText } from "./note-text";
 import { PreviewDialog } from "./preview";
 import { isExpired, type SaveTextResult, type useItemActions } from "./use-item-actions";
 import { folderPathLabel, type FolderItem } from "@/lib/folders";
-import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useKeep } from "@/components/ui/use-keep";
@@ -18,12 +17,9 @@ import { KIND_LABELS } from "@/lib/file-kind";
 import { NOTE_MAX } from "@/lib/note";
 import { missingExtension, withExtension } from "@/lib/names";
 import type { FileItem } from "@/lib/files";
-import { clock, formatBytes } from "@/lib/format";
+import { clock, formatBytes, fullDate } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
 import { copyText } from "./clipboard";
-
-const fullDate = (iso: string) =>
-  new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "long", timeStyle: "short" });
 
 // 항목 정보 — 종류·크기·올린 때·보낸 기기·위치·공유 상태
 export function InfoDialog({ item, folders, onClose }: { item: FileItem | null; folders: FolderItem[]; onClose: () => void }) {
@@ -227,7 +223,7 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
       )}
       <fieldset>
         <legend className="mb-1.5 text-caption font-medium text-text-3">
-          언제까지 {item.shareExpiresAt && <span className="text-text-2">(지금: {formatDate(item.shareExpiresAt)}까지)</span>}
+          언제까지 {item.shareExpiresAt && <span className="text-text-2">(지금: {fullDate(item.shareExpiresAt)}까지)</span>}
         </legend>
         <div className="flex flex-wrap gap-1.5">
           {EXPIRY.map((option) => (
@@ -408,8 +404,8 @@ export function ItemDialogs({
   folders: FolderItem[];
   /** 지금 화면의 항목 — 미리보기에서 앞뒤로 넘길 때 쓴다 */
   items?: FileItem[];
-  /** 옮긴 뒤 할 일 (선택 해제 등) */
-  onMoved?: () => void;
+  /** 옮기기 시작할 때 할 일 (선택 해제). 하지 못했으면 done 이 false 로 끝난다 */
+  onMoved?: (done: Promise<boolean>) => void;
   /** 미리보기에서 앞쪽 끝까지 넘겼을 때 더 불러오기 (없으면 다 불러온 것) */
   onNeedMore?: (() => void) | null;
   /** 뒤쪽 끝까지 넘겼을 때 (옛 대화를 보는 중) */
@@ -440,8 +436,8 @@ export function ItemDialogs({
         folders={folders}
         onClose={state.closeMove}
         onMove={(items, target, name) => {
-          void state.moveTo(items, target, name);
-          onMoved?.();
+          const done = state.moveTo(items, target, name);
+          onMoved?.(done);
         }}
       />
     </>

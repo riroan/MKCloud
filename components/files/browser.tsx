@@ -37,11 +37,11 @@ import { SelectionBar } from "@/components/items/selection-bar";
 import { placeDropped } from "@/components/items/drop-upload";
 import { ItemMenu, keepDialogFocus, menuContentClass, menuItemClass, useContextMenu } from "@/components/items/item-menu";
 import { ItemOpen } from "@/components/items/item-open";
-import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
+import { DropOverlay, isHiddenName, nameClipboardFiles, NOTHING_TO_UPLOAD, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
 import { FolderMoveDialog } from "@/components/items/move-dialog";
 import { useItemActions, type ItemActions } from "@/components/items/use-item-actions";
 import { sweepFrom, useSweep } from "@/components/items/use-sweep";
-import { duplicateMessage, useUploads } from "@/components/items/use-uploads";
+import { useDuplicateToast, useUploads } from "@/components/items/use-uploads";
 import { Highlight } from "@/components/highlight";
 import { Thumb } from "@/components/items/thumb";
 import { VideoFrame } from "@/components/items/video-frame";
@@ -140,10 +140,11 @@ export function Browser({
   const refresh = useLiveRefresh(stamp);
   const itemState = useItemActions(refresh, files);
   const { actions, applyLocal, moveTo } = itemState;
+  const tellDuplicate = useDuplicateToast();
   const { uploads, add, addTo, cancel, retry } = useUploads(
     device,
     ({ item, duplicate, restored }) => {
-      if (duplicate) toast(duplicateMessage(item, restored));
+      if (duplicate) tellDuplicate(item, restored);
       if (!duplicate || restored) refresh();
     },
     folderId,
@@ -199,7 +200,7 @@ export function Browser({
       const onFolder = (target as HTMLElement | null)?.closest?.("[data-drop-folder]")?.getAttribute("data-drop-folder");
       const base = onFolder ? (onFolder === "root" ? null : Number(onFolder)) : folderId;
       try {
-        addTo(await placeDropped(dropped, base, folders));
+        addTo(await placeDropped(dropped, base, folders, (n) => toast(`폴더 ${n}개를 만드는 중…`)));
         refresh();
       } catch {
         toast("폴더를 만들지 못했어 — 연결을 확인해줘", "error");
@@ -297,7 +298,12 @@ export function Browser({
   });
   const isSelecting = useCallback(() => latest.current.picked.length > 0, []);
   const selectAll = () => setSelected(new Set(list.map((f) => f.id)));
-  const clearSelection = () => setSelected(new Set());
+  /** done 이 false 로 끝나면(휴지통·옮기기를 하지 못했으면) 다시 고른 채로 — 그사이 새로 고르지 않았으면 */
+  const clearSelection = (done?: Promise<boolean>) => {
+    const was = selected;
+    setSelected(new Set());
+    void done?.then((ok) => ok || setSelected((now) => (now.size === 0 ? was : now)));
+  };
 
   // ─── 단축키: / 검색 · ⌘A 전체 선택 · 화살표 이동 · Space 훑어보기 · F2 이름 바꾸기 · Esc 선택 해제 · Delete 휴지통 ───
   useEffect(() => {
@@ -358,8 +364,7 @@ export function Browser({
         const last = list.findLastIndex((f) => gone.has(f.id));
         const after = list.slice(last + 1).find((f) => !gone.has(f.id)) ?? list.findLast((f) => !gone.has(f.id));
         if (after) document.querySelector<HTMLElement>(`main [data-sweep="${after.id}"] .nav-item`)?.focus();
-        actions.trash(targets);
-        clearSelection();
+        clearSelection(actions.trash(targets));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -413,8 +418,7 @@ export function Browser({
       const ids = new Set<number>(JSON.parse(raw));
       const items = list.filter((f) => ids.has(f.id) && f.folderId !== target);
       if (items.length === 0) return;
-      void moveTo(items, target, folders.find((f) => f.id === target)?.name ?? "");
-      clearSelection();
+      clearSelection(moveTo(items, target, folders.find((f) => f.id === target)?.name ?? ""));
     },
   });
   // 보던 폴더가 다른 기기에서 지워지면 서버가 최상위로 돌려보낸다(?gone=1) — 왜 바뀌었는지 알리고 주소는 지운다
@@ -555,7 +559,9 @@ export function Browser({
               hidden
               {...{ webkitdirectory: "" }}
               onChange={(e) => {
-                const files = Array.from(e.target.files ?? []).filter((f) => !f.name.startsWith("."));
+                // 끌어 넣기와 같게 숨은 파일·폴더(.git 등)는 뺀다. 고른 폴더 자신은 숨은 것이어도 된다
+                const files = Array.from(e.target.files ?? []).filter((f) => !f.webkitRelativePath.split("/").slice(1).some(isHiddenName));
+                if (files.length === 0) toast(NOTHING_TO_UPLOAD, "error");
                 void onDropped(files.map((file) => ({ file, dir: file.webkitRelativePath.split("/").slice(0, -1) })));
                 e.target.value = "";
               }}
@@ -954,7 +960,7 @@ export function Browser({
         title="폴더를 지울까?"
         description={
           shownDialog?.mode === "delete"
-            ? `"${shownDialog.folder.name}" 과 그 안의 폴더가 지워지고, 담겨 있던 항목은 휴지통으로 가.`
+            ? `"${shownDialog.folder.name}" 폴더와 그 안의 폴더가 지워지고, 담겨 있던 항목은 휴지통으로 가. 바로 되돌릴 수 있어.`
             : undefined
         }
       >

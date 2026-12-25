@@ -117,7 +117,7 @@ export function TrashList({ items, daysLeft, stamp }: { items: FileItem[]; stamp
           </>
         )}
       </div>
-      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
+      <ul className="@container divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
         {items.slice(0, count).map((item) => (
           <li key={item.id} className={`flex items-center gap-3 py-2.5 pl-3 pr-2 ${selected.has(item.id) ? "bg-accent/10" : ""}`}>
             <input
@@ -146,7 +146,8 @@ export function TrashList({ items, daysLeft, stamp }: { items: FileItem[]; stamp
             <IconButton label="복원" disabled={busy} onClick={() => restore(item)}>
               <RotateCcw className="w-4 h-4" aria-hidden />
             </IconButton>
-            <IconButton label="완전히 삭제" disabled={busy} className="hover:text-danger" onClick={() => setConfirm({ kind: "one", item })}>
+            {/* 좁거나 글자가 크면 이름이 잘린다 — 완전히 지우는 건 골라서도 된다 */}
+            <IconButton label="완전히 삭제" disabled={busy} className="hover:text-danger @max-[20rem]:hidden" onClick={() => setConfirm({ kind: "one", item })}>
               <Trash2 className="w-4 h-4" aria-hidden />
             </IconButton>
           </li>

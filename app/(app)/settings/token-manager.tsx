@@ -171,10 +171,10 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
         </p>
         <pre className="mt-2 overflow-x-auto rounded-sm bg-elevated p-2 font-mono text-micro leading-relaxed">
           {`# 목록 (읽기)
-curl -H "Authorization: Bearer $TOKEN" ${origin}/api/files?limit=20
+curl -H "Authorization: Bearer $TOKEN" "${origin}/api/files?limit=20"
 
 # 내려받기 (읽기)
-curl -OJ -H "Authorization: Bearer $TOKEN" ${origin}/api/files/42/download
+curl -o a.pdf -H "Authorization: Bearer $TOKEN" ${origin}/api/files/42/download
 
 # 올리기 (보내기만 이상)
 curl -H "Authorization: Bearer $TOKEN" --data-binary @a.pdf "${origin}/api/inbox?name=a.pdf"`}
@@ -202,7 +202,7 @@ curl -H "Authorization: Bearer $TOKEN" --data-binary @a.pdf "${origin}/api/inbox
             <code className="font-mono text-caption">Bearer 토큰</code> (만든 직후의 <b>헤더 값으로 복사</b>).
           </li>
           <li>
-            요청 본문 <b>양식</b> → 필드 추가: 사진·파일은 종류 <b>파일</b>, 값 <b>단축어 입력</b>. 글·링크를 보내려면 이름{" "}
+            요청 본문 <b>양식</b> → 필드 추가: 사진·파일은 종류 <b>파일</b>, 이름 <code className="font-mono text-caption">file</code>, 값 <b>단축어 입력</b>. 글·링크를 보내려면 이름{" "}
             <code className="font-mono text-caption">text</code> 인 <b>텍스트</b> 필드에 단축어 입력을 넣어.
           </li>
           <li>이제 사진 앱이나 Safari 의 공유 버튼에서 이 단축어를 고르면 바로 올라가.</li>
