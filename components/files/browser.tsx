@@ -80,7 +80,10 @@ const DRAG_TYPE = "application/x-mkcloud-items";
 const DRAG_FOLDER = "application/x-mkcloud-folder-";
 
 // 다음에 열 때도 같은 보기로 — 서버가 첫 화면을 그 보기로 그리도록 쿠키에 적는다
+// 뒤로 가면 Next 가 예전에 받은 화면을 그대로 쓴다 — 그 뒤에 바꾼 보기를 여기 적어 두지 않으면 되돌아간다
+let chosenView: View | undefined;
 function rememberView(view: View) {
+  chosenView = view;
   document.cookie = `mkcloud-view=${view}; path=/; max-age=31536000; samesite=lax`;
 }
 
@@ -151,7 +154,7 @@ export function Browser({
     folderId,
   );
 
-  const [view, setView] = useState<View>(initialView);
+  const [view, setView] = useState<View>(() => chosenView ?? initialView);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   // 다른 폴더·검색으로 옮기면 처음부터 — 돌아왔을 때 잊고 있던 선택이 되살아나지 않게
   const place = [folderId, query, starred, shared, all].join("|");
