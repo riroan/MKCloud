@@ -772,7 +772,7 @@ export function Browser({
             ))}
           </ul>
         ) : (
-          <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          <ul className="file-grid grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {subfolders.map((f) => (
               <li
                 key={`d${f.id}`}
@@ -1248,7 +1248,7 @@ const GridCard = memo(function GridCard({ item, actions, selected, onToggle, whe
       draggable
       onDragStart={(e) => onDragItem(e, item)}
       {...press}
-      className={cn("group relative overflow-hidden rounded-lg border bg-surface", pressClass, selected ? "border-accent ring-1 ring-accent" : "border-line")}
+      className={cn("file-card group relative overflow-hidden rounded-lg border bg-surface", pressClass, selected ? "border-accent ring-1 ring-accent" : "border-line")}
     >
       <ItemOpen item={item} actions={actions} className="nav-item block w-full text-left">
         <span className="flex aspect-square w-full items-center justify-center bg-elevated">

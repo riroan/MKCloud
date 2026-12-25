@@ -377,6 +377,31 @@ button:not(:disabled),
     display: flex;
   }
 }
+/* 파일 격자: 화면 밖 카드는 그리지 않는다. 안 그린 카드의 높이(정사각 그림 + 글 두 줄)를 미리 셈해 둬서 스크롤이 튀지 않는다 */
+.file-grid {
+  --cols: 2;
+  container-type: inline-size;
+}
+@media (min-width: 640px) {
+  .file-grid {
+    --cols: 3;
+  }
+}
+@media (min-width: 768px) {
+  .file-grid {
+    --cols: 4;
+  }
+}
+@media (min-width: 1024px) {
+  .file-grid {
+    --cols: 5;
+  }
+}
+.file-card {
+  content-visibility: auto;
+  contain-intrinsic-height: auto
+    calc((100cqw - (var(--cols) - 1) * 0.625rem) / var(--cols) - 2px + 1rem + var(--text-caption) * 1.5 + var(--text-micro) * 1.5);
+}
 /* 채팅을 처음 여는 중 — 맨 아래로 자리를 잡기 전 (app/page.tsx) */
 [data-opening] main {
   visibility: hidden;
