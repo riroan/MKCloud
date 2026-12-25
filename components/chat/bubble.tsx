@@ -4,6 +4,7 @@ import { memo, useState } from "react";
 import { ArrowUpRight, Copy, Download, Folder, Globe, Laptop, Link2, Play, Smartphone, Star } from "lucide-react";
 import { Highlight } from "@/components/highlight";
 import { KindIcon } from "@/components/kind-icon";
+import { PickMark } from "./pick-mark";
 import { useBroken } from "@/components/items/use-broken";
 import { downloadUrl, pdfLinkProps, setDownloadDrag } from "@/components/items/api";
 import { SaveToPhone, SHARE_LIMIT } from "@/components/items/save-to-phone";
@@ -39,6 +40,8 @@ export const Bubble = memo(function Bubble({
   head,
   tail,
   onShowInChat,
+  selected,
+  onPick,
 }: {
   item: FileItem;
   mine: boolean;
@@ -53,6 +56,9 @@ export const Bubble = memo(function Bubble({
   tail: boolean;
   /** 메뉴에 "채팅에서 보기" — 걸러 보는 중일 때 */
   onShowInChat?: (id: number) => void;
+  /** 여러 개 고르는 중에 골라졌는지 */
+  selected: boolean;
+  onPick: (ids: number[]) => void;
 }) {
   const isNote = item.text !== null;
   const preview = isNote ? null : previewKind(item.name);
@@ -163,6 +169,7 @@ export const Bubble = memo(function Bubble({
   return (
     <div
       data-keep={item.id}
+      data-pick={item.id}
       onContextMenu={onContextMenu}
       className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}
     >
@@ -173,6 +180,7 @@ export const Bubble = memo(function Bubble({
           onDragStart={isNote ? undefined : (e) => setDownloadDrag(e, item)}
           className={cn(
             "min-w-0 max-w-full overflow-hidden rounded-[1.125rem] border",
+            selected && "picked",
             mine ? "border-transparent bg-bubble" : "border-line bg-surface",
             tail && (mine ? "rounded-br-md" : "rounded-bl-md"),
           )}
@@ -206,7 +214,7 @@ export const Bubble = memo(function Bubble({
       </div>
 
       {/* 빠른 동작: 글은 복사, 파일은 내려받기. 한 번만 누르면 되게 항상 보인다. 좌우 어느 쪽이든 말풍선 바로 옆에. */}
-      <div className={cn("bubble-tools flex shrink-0 items-center", mine && "flex-row-reverse", hasMeta ? "mb-6" : "mb-1")}>
+      <div className={cn("bubble-tools relative flex shrink-0 items-center", mine && "flex-row-reverse", hasMeta ? "mb-6" : "mb-1")}>
         {isNote ? (
           <button type="button" aria-label="복사" title="복사" className={iconButtonClass} onClick={() => actions.copy(item)}>
             <Copy className="w-4 h-4" aria-hidden />
@@ -227,7 +235,8 @@ export const Bubble = memo(function Bubble({
             </a>
           </>
         )}
-        <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} showLocation showInChat={!!onShowInChat} onShowInChat={onShowInChat} {...menu} />
+        <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} showLocation showInChat={!!onShowInChat} onShowInChat={onShowInChat} onPick={() => onPick([item.id])} {...menu} />
+        <PickMark on={selected} label={isNote ? item.text!.slice(0, 40) : item.name} className={cn("absolute bottom-1", mine ? "right-1" : "left-1")} />
       </div>
     </div>
   );

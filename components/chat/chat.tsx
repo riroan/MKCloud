@@ -8,13 +8,14 @@ import { Button, iconButtonClass } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem, Usage } from "@/lib/files";
-import { dayLabel, formatBytes, groupByDay } from "@/lib/format";
+import { dayKey, dayLabel, formatBytes, groupByDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
 import { placeDropped } from "@/components/items/drop-upload";
 import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
 import { isLeaving, useLeaving } from "@/components/items/leaving";
 import { notifyEnabled } from "@/components/items/notify";
+import { SelectionBar } from "@/components/items/selection-bar";
 import { useItemActions } from "@/components/items/use-item-actions";
 import { useToday } from "@/components/items/use-today";
 import { useUploads } from "@/components/items/use-uploads";
@@ -22,6 +23,7 @@ import type { FolderItem } from "@/lib/folders";
 import { Bubble } from "./bubble";
 import { groupRuns } from "@/lib/chat-runs";
 import { Album } from "./album";
+import { DayPick } from "./day-pick";
 import { FloatingDate } from "./floating-date";
 import { Composer } from "./composer";
 import { discard, enqueue, retryNote, useOutbox } from "./outbox";
@@ -29,6 +31,7 @@ import { OutgoingUploads, PendingBubble } from "./outgoing";
 import { scrollToItem, stillAt, useJump } from "./use-jump";
 import { PhotoGrid } from "./photo-grid";
 import { KeepPlace } from "./keep-place";
+import { usePick } from "./use-pick";
 import { useTimelineWindow } from "./use-timeline-window";
 
 const FILTERS = [
@@ -210,6 +213,21 @@ export function Chat({
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
   const sentIds = new Set(sent.map((s) => s.id));
+  const pick = usePick(list, viewKey);
+  useEffect(() => {
+    if (!pick.selecting) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as Element).closest?.("input, textarea") || document.querySelector('[role="dialog"], [role="menu"]')) return;
+      if (e.key === "Escape") pick.clear();
+      else if (e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) {
+        e.preventDefault();
+        actions.trash(pick.picked);
+        pick.clear();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   const unseen = hiddenSince === null ? 0 : list.filter((i) => arrivedAfter(i, hiddenSince) && !sentIds.has(i.id)).length;
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\) /, "");
@@ -322,6 +340,17 @@ export function Chat({
   const [activeKind, setActiveKind] = useOptimistic(kind);
   // "채팅에서 보기" 도 같은 이동으로 다룬다
   const showInChat = useCallback((id: number) => startSwitch(() => router.push(`/?at=${id}`)), [router, startSwitch]);
+  // 달력에서 고른 날로
+  const toDay = async (day: string) => {
+    const item = await fetch(`/api/items/day?d=${day}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => r?.item ?? null, () => null);
+    if (!item) return toast("그 날짜로 가지 못했어 — 연결을 확인해줘", "error");
+    const found = dayKey(item.createdAt);
+    if (found !== day) toast(`그날은 없어서 ${dayLabel(item.createdAt)}로 왔어`);
+    if (item.id === at) scrollToItem(at, true);
+    else showInChat(item.id);
+  };
   const go = (href: string, nextKind?: string) =>
     startSwitch(() => {
       if (nextKind !== undefined) setActiveKind(nextKind);
@@ -375,7 +404,8 @@ export function Chat({
   const showJump = !atBottom && lastId > seenId;
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    // data-selecting: 여러 개 고르는 중 (globals.css .pick-mark)
+    <div className="flex min-w-0 flex-1 flex-col" data-selecting={pick.selecting ? "" : undefined}>
       {/* 필터 줄 */}
       <div
         className="sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
@@ -450,6 +480,7 @@ export function Chat({
       {/* 타임라인 */}
       <main
         aria-busy={switching}
+        {...pick.handlers}
         className={cn(
           "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-end gap-2.5 px-3 py-4 [overflow-anchor:none] transition-opacity duration-200",
           // 금방 오면 깜빡이지 않게 조금 기다렸다가 흐린다
@@ -457,7 +488,7 @@ export function Chat({
         )}
       >
         {/* 여기가 가까워지면 이전 항목을 이어서 그리거나 받아온다 */}
-        {kind !== "image" && kind !== "video" && <FloatingDate />}
+        {kind !== "image" && kind !== "video" && <FloatingDate onPick={toDay} />}
         <div ref={sentinel} aria-hidden className="h-px" />
         <KeepPlace first={shown[0]?.id} viewKey={viewKey} onMoved={onPlaceKept} />
         {olderAt && shown.length === list.length && (
@@ -495,15 +526,18 @@ export function Chat({
           )
         )}
 
-        {(kind === "image" || kind === "video") && <PhotoGrid items={shown} actions={actions} />}
+        {(kind === "image" || kind === "video") && <PhotoGrid items={shown} actions={actions} picked={pick.ids} />}
 
         {kind !== "image" && kind !== "video" &&
           days.map((day) => (
             // data-day-label: 스크롤하는 동안 떠 있는 날짜(FloatingDate)가 읽는다
-            <section key={day.key} data-day-label={dayLabel(day.items[0].createdAt)} className="flex flex-col" suppressHydrationWarning>
-              <p className="mt-6 flex items-center gap-3 text-micro font-medium text-text-4" suppressHydrationWarning>
+            <section key={day.key} data-day={day.key} data-day-label={dayLabel(day.items[0].createdAt)} className="flex flex-col" suppressHydrationWarning>
+              <p className="mt-6 flex items-center gap-1 text-micro font-medium text-text-4" suppressHydrationWarning>
                 <span aria-hidden className="h-px flex-1 bg-line" />
-                {dayLabel(day.items[0].createdAt)}
+                <span className="relative -my-1 rounded-full px-2 py-1 transition-colors has-focus-visible:text-text hover:text-text">
+                  {dayLabel(day.items[0].createdAt)}
+                  <DayPick day={day.key} onPick={toDay} />
+                </span>
                 <span aria-hidden className="h-px flex-1 bg-line" />
               </p>
               {day.runs.map((run) => {
@@ -516,6 +550,8 @@ export function Chat({
                     mine={item.device === device}
                     fresh={isFresh(item)}
                     actions={actions}
+                    picked={pick.selecting ? run.items.filter((i) => pick.ids.has(i.id)).map((i) => i.id).join() : ""}
+                    onPick={pick.toggle}
                   />
                 ) : (
                   <Bubble
@@ -529,6 +565,8 @@ export function Chat({
                     folderName={item.folderId === null ? undefined : folderNames.get(item.folderId)}
                     query={query}
                     onShowInChat={filtered ? showInChat : undefined}
+                    selected={pick.ids.has(item.id)}
+                    onPick={pick.toggle}
                   />
                 );
               })}
@@ -576,6 +614,7 @@ export function Chat({
         onSendText={sendText}
         onFiles={addFiles}
         inputRef={inputRef}
+        hidden={pick.selecting}
         onEditLast={() => {
           if (detached) return;
           const last = list.findLast((i) => i.text !== null && i.device === device);
@@ -583,9 +622,19 @@ export function Chat({
         }}
       />
 
+      {pick.selecting && (
+        <SelectionBar
+          picked={pick.picked}
+          actions={actions}
+          // 걸러 보는 중일 때만 — 대화 전체를 실수로 고르지 않게
+          onAll={filtered && pick.picked.length < list.length ? () => pick.toggle(list.filter((i) => !pick.ids.has(i.id)).map((i) => i.id)) : undefined}
+          onClear={pick.clear}
+        />
+      )}
+
       {dragging && <DropOverlay label="놓으면 바로 보내" />}
 
-      <ItemDialogs state={itemState} folders={folders} items={list} onNeedMore={loadMore} onNeedNewer={loadNewer} showInChat={filtered} onShowInChat={showInChat} />
+      <ItemDialogs state={itemState} folders={folders} items={list} onMoved={pick.clear} onNeedMore={loadMore} onNeedNewer={loadNewer} showInChat={filtered} onShowInChat={showInChat} />
     </div>
   );
 }

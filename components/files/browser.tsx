@@ -7,7 +7,6 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
   ArrowDownUp,
   Check,
-  CheckCheck,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -25,13 +24,14 @@ import {
   Plus,
   RotateCw,
   Search,
+  SlidersHorizontal,
   Star,
   Trash2,
   X,
 } from "lucide-react";
 import { api, downloadUrl, setDownloadDrag } from "@/components/items/api";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
-import { SaveToPhone } from "@/components/items/save-to-phone";
+import { SelectionBar } from "@/components/items/selection-bar";
 import { placeDropped } from "@/components/items/drop-upload";
 import { ItemMenu, keepDialogFocus, menuContentClass, menuItemClass, useContextMenu } from "@/components/items/item-menu";
 import { ItemOpen } from "@/components/items/item-open";
@@ -92,8 +92,6 @@ const SHORTCUTS: [string[], string][] = [
   [["?"], "이 목록"],
 ];
 
-// /api/zip?ids= 가 한 번에 받는 개수
-const ZIP_MAX = 1000;
 
 const SORT_LABELS = { date: "최신순", old: "오래된순", name: "이름순", size: "큰 순" } as const;
 
@@ -407,6 +405,26 @@ export function Browser({
 
   const empty = subfolders.length === 0 && list.length === 0 && uploads.length === 0;
 
+  const sortChoices = (
+    <Menu.RadioGroup
+      value={active.sort}
+      onValueChange={(value) => {
+        // 다음에 열 때도 같은 정렬로
+        document.cookie = `mkcloud-sort=${value}; path=/; max-age=31536000; samesite=lax`;
+        go({ sort: value });
+      }}
+    >
+      {Object.entries(SORT_LABELS).map(([value, label]) => (
+        <Menu.RadioItem key={value} value={value} className={cn(menuItemClass, "justify-between data-[state=checked]:text-text")}>
+          {label}
+          <Menu.ItemIndicator>
+            <Check className="w-4 h-4 text-accent" aria-hidden />
+          </Menu.ItemIndicator>
+        </Menu.RadioItem>
+      ))}
+    </Menu.RadioGroup>
+  );
+
   return (
     // data-selecting: 폰에서는 고르는 중일 때만 체크박스가 보인다 (globals.css .select-box)
     <div className="flex min-w-0 flex-1 flex-col" data-selecting={picked.length > 0 ? "" : undefined}>
@@ -519,7 +537,7 @@ export function Browser({
             <nav
               aria-label="위치"
               ref={pathRef}
-              className="scrollbar-hidden flex min-w-[7rem] flex-1 items-center gap-0.5 overflow-x-auto text-body-s">
+              className="scrollbar-hidden flex min-w-[6rem] flex-1 items-center gap-0.5 overflow-x-auto text-body-s">
               <Link
                 href={folderHref(null)}
                 {...dropProps(null)}
@@ -557,66 +575,87 @@ export function Browser({
               )}
             </nav>
 
-            <Link
-              href={hrefFor({ starred: !starred })}
-              replace
-              prefetch={false}
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-                e.preventDefault();
-                go({ starred: !starred });
-              }}
-              aria-label="즐겨찾기만 보기"
-              aria-current={active.starred || undefined}
-              title="즐겨찾기만 보기"
-              className={cn(iconButtonClass, "shrink-0", active.starred && "bg-kind-doc/15 text-kind-doc hover:text-kind-doc")}
-            >
-              <Star className={cn("w-4 h-4", active.starred && "fill-current")} aria-hidden />
-            </Link>
-            <Link
-              href={hrefFor({ shared: !shared })}
-              replace
-              prefetch={false}
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-                e.preventDefault();
-                go({ shared: !shared });
-              }}
-              aria-label="공유 중인 것만 보기"
-              aria-current={active.shared || undefined}
-              title="공유 중인 것만 보기"
-              className={cn(iconButtonClass, "shrink-0", active.shared && "bg-accent/15 text-accent hover:text-accent")}
-            >
-              <Link2 className="w-4 h-4" aria-hidden />
-            </Link>
+            <div className="hidden sm:contents">
+              <Link
+                href={hrefFor({ starred: !starred })}
+                replace
+                prefetch={false}
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                  e.preventDefault();
+                  go({ starred: !starred });
+                }}
+                aria-label="즐겨찾기만 보기"
+                aria-current={active.starred || undefined}
+                title="즐겨찾기만 보기"
+                className={cn(iconButtonClass, "shrink-0", active.starred && "bg-kind-doc/15 text-kind-doc hover:text-kind-doc")}
+              >
+                <Star className={cn("w-4 h-4", active.starred && "fill-current")} aria-hidden />
+              </Link>
+              <Link
+                href={hrefFor({ shared: !shared })}
+                replace
+                prefetch={false}
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                  e.preventDefault();
+                  go({ shared: !shared });
+                }}
+                aria-label="공유 중인 것만 보기"
+                aria-current={active.shared || undefined}
+                title="공유 중인 것만 보기"
+                className={cn(iconButtonClass, "shrink-0", active.shared && "bg-accent/15 text-accent hover:text-accent")}
+              >
+                <Link2 className="w-4 h-4" aria-hidden />
+              </Link>
+              <Menu.Root>
+                <Menu.Trigger
+                  aria-label={`정렬: ${SORT_LABELS[active.sort]}`}
+                  className="pressable flex min-h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-caption font-medium text-text-2 hover:bg-elevated hover:text-text data-[state=open]:bg-elevated data-[state=open]:text-text"
+                >
+                  <ArrowDownUp className="w-3.5 h-3.5" aria-hidden />
+                  <span className="hidden sm:inline">{SORT_LABELS[active.sort]}</span>
+                  <ChevronDown className="hidden w-3.5 h-3.5 text-text-4 sm:block" aria-hidden />
+                </Menu.Trigger>
+                <Menu.Portal>
+                  <Menu.Content align="end" sideOffset={4} collisionPadding={8} className={cn(menuContentClass, "min-w-36")}>
+                    {sortChoices}
+                  </Menu.Content>
+                </Menu.Portal>
+              </Menu.Root>
+            </div>
+            {/* 폰: 큰 글자에서도 한 줄에 들어가게 거르기와 정렬을 단추 하나에 */}
             <Menu.Root>
               <Menu.Trigger
-                aria-label={`정렬: ${SORT_LABELS[active.sort]}`}
-                className="pressable flex min-h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-caption font-medium text-text-2 hover:bg-elevated hover:text-text data-[state=open]:bg-elevated data-[state=open]:text-text"
+                aria-label="거르기·정렬"
+                className={cn(iconButtonClass, "shrink-0 sm:hidden", (active.starred || active.shared || active.sort !== "date") && "bg-accent/15 text-accent")}
               >
-                <ArrowDownUp className="w-3.5 h-3.5" aria-hidden />
-                <span className="hidden sm:inline">{SORT_LABELS[active.sort]}</span>
-                <ChevronDown className="hidden w-3.5 h-3.5 text-text-4 sm:block" aria-hidden />
+                <SlidersHorizontal className="w-4 h-4" aria-hidden />
               </Menu.Trigger>
               <Menu.Portal>
-                <Menu.Content align="end" sideOffset={4} collisionPadding={8} className={cn(menuContentClass, "min-w-36")}>
-                  <Menu.RadioGroup
-                    value={active.sort}
-                    onValueChange={(value) => {
-                      // 다음에 열 때도 같은 정렬로
-                      document.cookie = `mkcloud-sort=${value}; path=/; max-age=31536000; samesite=lax`;
-                      go({ sort: value });
-                    }}
-                  >
-                    {Object.entries(SORT_LABELS).map(([value, label]) => (
-                      <Menu.RadioItem key={value} value={value} className={cn(menuItemClass, "justify-between data-[state=checked]:text-text")}>
-                        {label}
-                        <Menu.ItemIndicator>
-                          <Check className="w-4 h-4 text-accent" aria-hidden />
-                        </Menu.ItemIndicator>
-                      </Menu.RadioItem>
-                    ))}
-                  </Menu.RadioGroup>
+                <Menu.Content align="end" sideOffset={4} collisionPadding={8} className={cn(menuContentClass, "min-w-48")}>
+                  {(
+                    [
+                      ["starred", "즐겨찾기만", Star],
+                      ["shared", "공유 중인 것만", Link2],
+                    ] as const
+                  ).map(([key, label, Icon]) => (
+                    <Menu.CheckboxItem
+                      key={key}
+                      checked={active[key]}
+                      onCheckedChange={(on) => go({ [key]: on })}
+                      className={cn(menuItemClass, "data-[state=checked]:text-text")}
+                    >
+                      <Icon className="w-4 h-4" aria-hidden />
+                      <span className="flex-1">{label}</span>
+                      <Menu.ItemIndicator>
+                        <Check className="w-4 h-4 text-accent" aria-hidden />
+                      </Menu.ItemIndicator>
+                    </Menu.CheckboxItem>
+                  ))}
+                  <Menu.Separator className="my-1.5 h-px bg-line" />
+                  <Menu.Label className="px-2.5 pb-1 pt-0.5 text-caption text-text-3">정렬</Menu.Label>
+                  {sortChoices}
                 </Menu.Content>
               </Menu.Portal>
             </Menu.Root>
@@ -802,66 +841,7 @@ export function Browser({
       )}
 
       {/* 선택한 항목에 한 번에 */}
-      {picked.length > 0 && (
-        <div
-          role="toolbar"
-          aria-label="선택한 항목"
-          className="fixed bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full border border-line-2 bg-overlay py-1.5 pl-4 pr-1.5 shadow-float"
-          style={{ marginBottom: "env(safe-area-inset-bottom)" }}
-        >
-          <span className="mr-1 whitespace-nowrap text-caption font-semibold">
-            {picked.length}개 선택
-            <span className="hidden font-normal tabular-nums text-text-3 sm:inline"> · {formatBytes(picked.reduce((sum, p) => sum + p.size, 0))}</span>
-          </span>
-          {picked.length < list.length && (
-            <Button variant="ghost" size="sm" onClick={selectAll} aria-label="전체 선택" title="전체 선택 (⌘A)">
-              <CheckCheck className="w-4 h-4" aria-hidden />
-              <span className="hidden sm:inline">전체</span>
-            </Button>
-          )}
-          {/* 폰에서 사진·영상만 골랐으면 사진 앱에 바로 저장 */}
-          {picked.length <= 20 && picked.every((p) => p.kind === "image" || p.kind === "video") && (
-            <SaveToPhone items={picked} />
-          )}
-          {/* 하나면 그 파일을, 여러 개면 zip 하나로 */}
-          <a
-            href={picked.length === 1 && picked[0].text === null ? downloadUrl(picked[0].id) : `/api/zip?ids=${picked.map((p) => p.id).join(",")}`}
-            download
-            onClick={(e) => {
-              if (picked.length <= ZIP_MAX) return;
-              e.preventDefault();
-              toast(`zip 은 한 번에 ${ZIP_MAX.toLocaleString("ko-KR")}개까지 — 폴더라면 폴더 메뉴의 "zip 으로 받기" 를 써줘`, "error");
-            }}
-            aria-label="받기"
-            title="받기"
-            className="pressable tap-target inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-caption font-semibold text-text-2 hover:bg-elevated hover:text-text"
-          >
-            <Download className="w-4 h-4" aria-hidden />
-            <span className="hidden sm:inline">받기</span>
-          </a>
-          <Button variant="ghost" size="sm" onClick={() => actions.move(picked)} aria-label="옮기기" title="옮기기">
-            <FolderInput className="w-4 h-4" aria-hidden />
-            <span className="hidden sm:inline">옮기기</span>
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-danger hover:text-danger"
-            aria-label="휴지통으로"
-            title="휴지통으로 (Delete)"
-            onClick={() => {
-              actions.trash(picked);
-              clearSelection();
-            }}
-          >
-            <Trash2 className="w-4 h-4" aria-hidden />
-            <span className="hidden sm:inline">휴지통으로</span>
-          </Button>
-          <button type="button" aria-label="선택 해제" className={iconButtonClass} onClick={clearSelection}>
-            <X className="w-4 h-4" aria-hidden />
-          </button>
-        </div>
-      )}
+      {picked.length > 0 && <SelectionBar picked={picked} actions={actions} onAll={picked.length < list.length ? selectAll : undefined} onClear={clearSelection} />}
 
       {dragging && (
         <DropOverlay

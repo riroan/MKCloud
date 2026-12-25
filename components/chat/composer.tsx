@@ -18,6 +18,7 @@ export function Composer({
   onFiles,
   inputRef,
   onEditLast,
+  hidden,
 }: {
   device: string;
   onSendText: (text: string) => void;
@@ -25,6 +26,8 @@ export function Composer({
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   /** 빈 칸에서 ↑ — 방금 보낸 메모 고치기 (슬랙처럼) */
   onEditLast: () => void;
+  /** 여러 개 고르는 중 */
+  hidden?: boolean;
 }) {
   const [text, setTextState] = useState("");
   // 쓰던 글은 이 기기에 남겨 둔다 — 다른 화면에 다녀오거나 앱이 닫혀도 이어서 쓰게
@@ -91,7 +94,8 @@ export function Composer({
     <div
       role="region"
       aria-label="보내기"
-      className="sticky bottom-0 z-20 border-t border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_88%,transparent)]"
+      // 고르는 중에는 그 자리에 할 일 막대가 뜬다. 높이는 그대로 둔다 — 대화가 밀리지 않게
+      className={cn(hidden && "invisible", "sticky bottom-0 z-20 border-t border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_88%,transparent)]")}
       style={{
         paddingBottom: "max(env(safe-area-inset-bottom), 0.625rem)",
         paddingLeft: "env(safe-area-inset-left)",
