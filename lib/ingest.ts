@@ -146,7 +146,8 @@ export function noteName(text: string): string {
  * 보낸 글 저장. 메모로는 긴 글(로그·문서를 붙여 넣은 것)은 .txt 파일로 — 말없이 잘리지 않게.
  * 메모와 똑같이 다룬다: 같은 key 로 다시 오면 (그사이 옮기거나 지웠어도) 처음 것을, 같은 글을 새로 보내면 새 항목을.
  */
-export async function saveText(userId: number, text: string, device: string, key?: string): Promise<FileItem> {
+export async function saveText(userId: number, raw: string, device: string, key?: string): Promise<FileItem> {
+  const text = raw.normalize("NFC"); // 맥에서 복사한 이름은 자모가 풀려 있다 — 검색되게 합친다
   if (text.length <= NOTE_MAX) return createNote(userId, text, device, key);
   const bytes = new TextEncoder().encode(text);
   const { item } = await ingestStream(userId, new Blob([bytes]).stream(), {

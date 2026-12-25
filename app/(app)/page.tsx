@@ -21,6 +21,10 @@ const MOST_FILTERED = 20_000;
 const count = (value: string | undefined, min: number, max = MOST) => Math.min(Math.max(Number.parseInt(value ?? "", 10) || min, min), max);
 
 // 홈 — 나에게 보내는 채팅방. 최근 PAGE 개를 오래된 순(아래가 최신)으로.
+// 도중에 끊겨 끝의 스크립트가 오지 않아도 받은 데까지는 보이게
+const OPENING =
+  'document.documentElement.dataset.opening="";addEventListener("DOMContentLoaded",()=>delete document.documentElement.dataset.opening)';
+
 export default async function HomePage({ searchParams }: { searchParams: SearchParams }) {
   const userId = await requireUserIdOrLogin();
   const params = await searchParams;
@@ -67,7 +71,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   return (
     <>
       {/* 느린 연결에서는 옛 항목부터 조금씩 도착한다 — 다 와서 자리를 잡을 때까지 대화는 감춘다 (globals.css [data-opening]) */}
-      {firstLoad && <script dangerouslySetInnerHTML={{ __html: 'document.documentElement.dataset.opening=""' }} />}
+      {firstLoad && <script dangerouslySetInnerHTML={{ __html: OPENING }} />}
       <AppHeader view="chat" />
       <Chat
         items={items}

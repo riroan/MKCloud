@@ -67,7 +67,11 @@ export function useSweep<T extends HTMLElement>(sweep: Sweep) {
     };
 
     let touchedY = 0;
-    const onTouch = (e: TouchEvent) => (touchedY = e.touches[0].clientY);
+    const onTouch = (e: TouchEvent) => {
+      touchedY = e.touches[0].clientY;
+      // 누르고 있는 것이 도중에 지워지면 손을 떼도 여기까지 알려오지 않는다 — 그것에서 직접 듣는다
+      for (const type of ["touchend", "touchcancel"]) e.target?.addEventListener(type, onEnd, { once: true });
+    };
     const onStart = (e: Event) => {
       const id = idAt(e.target as Element);
       const { order, selected } = latest.current;

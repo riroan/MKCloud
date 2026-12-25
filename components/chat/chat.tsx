@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { flushSync } from "react-dom";
 import { ArrowDown, ArrowUpDown, Search, X } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
@@ -204,9 +205,16 @@ export function Chat({
 
   // 폰을 돌리거나 창·글자 크기가 바뀌면 대화 높이가 달라진다 — 최신을 보던 중이면 계속 최신이 보이게
   const probe = useRef<HTMLSpanElement>(null);
+  // 옛 대화를 이어 받는 중이면 맨 아래는 최신이 아니라 아직 안 읽은 곳이다
+  const detachedRef = useRef(detached);
+  useEffect(() => {
+    detachedRef.current = detached;
+  }, [detached]);
   useEffect(() => {
     const keep = () => {
-      if (stickRef.current && !goingDown.current) scrollToBottom();
+      if (!stickRef.current || detachedRef.current) return;
+      if (goingDown.current) follow();
+      else scrollToBottom();
     };
     // 글자 크기는 알려주는 이벤트가 없어서 1rem 짜리 요소의 크기로 안다
     const observer = new ResizeObserver(keep);
@@ -218,7 +226,7 @@ export function Chat({
       observer.disconnect();
       window.removeEventListener("resize", keep);
     };
-  }, []);
+  }, [follow]);
 
   // 보던 자리를 지키려고 스크롤을 옮긴 건 사용자가 올린 게 아니다. 내려가던 중이었다면 그게 취소됐으니 마저 내려간다
   const onPlaceKept = () => {
@@ -240,6 +248,7 @@ export function Chat({
   }, []);
   const sentIds = new Set(sent.map((s) => s.id));
   const { root: pickRoot, ...pick } = usePick(list, viewKey);
+  const clearPicked = pick.clear;
   useEffect(() => {
     if (!pick.selecting) return;
     const onKey = (e: KeyboardEvent) => {
@@ -327,12 +336,13 @@ export function Chat({
       const text = e.clipboardData?.getData("text/plain");
       if (!text || !inputRef.current) return;
       e.preventDefault();
+      flushSync(clearPicked); // 고르는 중에는 작성 칸이 숨어 있어 글을 받지 못한다
       inputRef.current.focus();
       document.execCommand("insertText", false, text);
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [addFiles]);
+  }, [addFiles, clearPicked]);
 
   // 끌어 넣기 — 폴더째 넣으면 같은 구조의 폴더를 만들어 담는다
   const onDropped = useCallback(
@@ -368,6 +378,7 @@ export function Chat({
     const item = await fetch(`/api/items/day?d=${day}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((r) => r?.item ?? null, () => null);
+    if (!stillAt(viewKey) || isLeaving()) return; // 기다리는 사이 다른 화면으로 갔다
     if (!item) return toast("그 날짜로 가지 못했어 — 연결을 확인해줘", "error");
     const found = dayKey(item.createdAt);
     if (found !== day) toast(`그날은 없어서 ${dayLabel(item.createdAt)}로 왔어`);

@@ -136,6 +136,13 @@ body {
   letter-spacing: -0.002em;
 }
 
+/* 메뉴·창이 열리면 Radix 가 body 를 overflow:hidden 으로 바꾼다. html 이 clip 이라 이게 화면이 아니라 body 자신에
+   걸려, body 가 스크롤 영역이 되면서 sticky 헤더와 필터 줄이 화면 밖으로 사라진다. clip 이면 그대로 붙어 있다
+   (뒤 화면이 밀리는 건 Radix 가 휠·터치를 막아 준다) */
+html body[data-scroll-locked] {
+  overflow: clip !important;
+}
+
 ::selection {
   background: color-mix(in oklab, var(--color-accent) 30%, transparent);
 }
@@ -378,9 +385,6 @@ button:not(:disabled),
 /* ─── 채팅에서 여러 개 고르기 ─── */
 .pick-mark {
   display: none;
-}
-[data-selecting] .pick-mark {
-  display: flex;
   align-items: center;
   justify-content: center;
   width: 1.5rem;
@@ -390,10 +394,13 @@ button:not(:disabled),
   background: color-mix(in oklab, var(--color-app) 55%, transparent);
   color: var(--color-accent-ink);
 }
+[data-selecting] .pick-mark {
+  display: flex;
+}
 li > .pick-mark {
   z-index: 1;
 }
-[data-selecting] li > .pick-mark:not([aria-checked="true"]) {
+li > .pick-mark:not([aria-checked="true"]) {
   border-color: rgb(255 255 255 / 0.85);
   background: rgb(0 0 0 / 0.3);
 }
@@ -430,6 +437,10 @@ li > .pick-mark {
   .card-tool:focus-within,
   [data-selecting] .select-tool {
     opacity: 1;
+  }
+  /* 사진 바둑판에는 ⋯ 이 없다 — 마우스를 올리면 동그라미가 나와 고르기를 시작한다 */
+  [data-press]:hover > .pick-mark {
+    display: flex;
   }
   /* 말풍선 옆 ⋯ 은 마우스를 올린 말풍선에만 — 복사·내려받기는 늘 보인다 */
   .bubble-tools > [aria-haspopup="menu"][aria-expanded="false"]:not(:focus-visible) {

@@ -16,14 +16,15 @@ const pickIds = (el: Element | null | undefined) => el?.getAttribute("data-pick"
  */
 export function usePick(list: FileItem[], viewKey: string) {
   const [state, setState] = useState({ viewKey, ids: NONE });
-  // 다른 필터·검색으로 옮기면 처음부터
+  // 다른 필터·검색으로 옮기면 처음부터. 가려 두기만 하면 돌아왔을 때 잊고 있던 선택이 되살아난다
+  if (state.viewKey !== viewKey) setState({ viewKey, ids: NONE });
   const ids = state.viewKey === viewKey ? state.ids : NONE;
   const picked = useMemo(() => (ids.size ? list.filter((i) => ids.has(i.id)) : []), [ids, list]);
   const selecting = picked.length > 0;
 
-  const latest = useRef({ list, viewKey, selecting, ids });
+  const latest = useRef({ list, viewKey, selecting, picked });
   useEffect(() => {
-    latest.current = { list, viewKey, selecting, ids };
+    latest.current = { list, viewKey, selecting, picked };
   });
   const anchor = useRef<number | null>(null);
 
@@ -34,8 +35,12 @@ export function usePick(list: FileItem[], viewKey: string) {
     const to = list.findIndex((i) => i.id === targets[0]);
     anchor.current = targets[0];
     setState((s) => {
-      const next = new Set(s.viewKey === viewKey ? s.ids : NONE);
-      if (from >= 0 && to >= 0) for (const i of list.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(i.id);
+      // 그새 다른 기기에서 지워 목록에 없는 것은 뺀다 — 되돌렸을 때 몰래 골라져 있지 않게
+      const next = new Set(s.viewKey === viewKey && s.ids.size ? list.filter((i) => s.ids.has(i.id)).map((i) => i.id) : NONE);
+      if (from >= 0 && to >= 0) {
+        for (const i of list.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(i.id);
+        targets.forEach((id) => next.add(id)); // 앨범이면 첫 장만이 아니라 전부
+      }
       else if (targets.every((id) => next.has(id))) targets.forEach((id) => next.delete(id));
       else targets.forEach((id) => next.add(id));
       return { viewKey, ids: next };
@@ -45,7 +50,7 @@ export function usePick(list: FileItem[], viewKey: string) {
 
   const root = useSweep<HTMLElement>({
     order: () => latest.current.list.map((i) => i.id),
-    selected: () => latest.current.ids,
+    selected: () => new Set(latest.current.picked.map((i) => i.id)),
     select: (ids) => setState({ viewKey: latest.current.viewKey, ids }),
   });
 
@@ -83,7 +88,10 @@ export function usePick(list: FileItem[], viewKey: string) {
       const pressed = fired.current;
       fired.current = false;
       // 메뉴는 포털이라 DOM 밖에서 React 이벤트만 거슬러 올라온다 — 그건 건드리지 않는다
-      if (!e.currentTarget.contains(e.target as Node) || (!pressed && !latest.current.selecting)) return;
+      if (!e.currentTarget.contains(e.target as Node)) return;
+      // 맥의 바둑판은 마우스를 올리면 나오는 동그라미로 시작한다
+      const mark = (e.target as Element).closest(".pick-mark");
+      if (!pressed && !mark && !latest.current.selecting) return;
       const target = (e.target as Element).closest("[data-pick]");
       if (!target) return;
       e.preventDefault();

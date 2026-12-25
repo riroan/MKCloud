@@ -143,6 +143,13 @@ export function Browser({
   const [view, setView] = useState<View>(initialView);
   const [search, setSearch] = useState(query);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  // 다른 폴더·검색으로 옮기면 처음부터 — 돌아왔을 때 잊고 있던 선택이 되살아나지 않게
+  const place = [folderId, query, starred, shared].join("|");
+  const [pickedIn, setPickedIn] = useState(place);
+  if (pickedIn !== place) {
+    setPickedIn(place);
+    setSelected(new Set());
+  }
   const [folderDialog, setFolderDialog] = useState<FolderDialog>(null);
   const shownDialog = useKeep(folderDialog); // 닫히는 동안 제목과 내용이 바뀌지 않게
   const [helpOpen, setHelpOpen] = useState(false);
@@ -261,7 +268,8 @@ export function Browser({
     const to = list.findIndex((f) => f.id === id);
     anchor.current = id;
     setSelected((s) => {
-      const next = new Set(s);
+      // 그새 다른 기기에서 지워 목록에 없는 것은 뺀다 — 되돌렸을 때 몰래 골라져 있지 않게
+      const next = new Set(s.size ? list.filter((f) => s.has(f.id)).map((f) => f.id) : []);
       if (from >= 0 && to >= 0) {
         for (const f of list.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(f.id);
       } else if (next.has(id)) next.delete(id);
@@ -271,7 +279,7 @@ export function Browser({
   }, []);
   const sweepRoot = useSweep<HTMLElement>({
     order: () => latest.current.list.map((f) => f.id),
-    selected: () => latest.current.selected,
+    selected: () => new Set(latest.current.picked.map((f) => f.id)),
     select: setSelected,
   });
   const isSelecting = useCallback(() => latest.current.picked.length > 0, []);
@@ -936,12 +944,14 @@ function nearestItem(key: string): HTMLElement | null {
   const items = Array.from(document.querySelectorAll<HTMLElement>("main .nav-item"));
   const current = items.find((el) => el === document.activeElement || el.closest("li")?.contains(document.activeElement));
   if (!current) return key === "ArrowDown" || key === "ArrowRight" ? (items[0] ?? null) : null;
-  const c = current.getBoundingClientRect();
+  // 화면 밖 줄은 안을 그리지 않아서(content-visibility) 안쪽 크기를 재면 하나하나 그리게 된다 — 줄 자체를 잰다
+  const box = (el: Element) => (el.closest("li") ?? el).getBoundingClientRect();
+  const c = box(current);
   let best: HTMLElement | null = null;
   let bestScore = Infinity;
   for (const el of items) {
     if (el === current) continue;
-    const r = el.getBoundingClientRect();
+    const r = box(el);
     const dx = r.left - c.left;
     const dy = r.top - c.top;
     const sameRow = Math.abs(dy) < 4;
@@ -1174,8 +1184,13 @@ function QuickAction({ item, actions, className }: Pick<ItemProps, "item" | "act
 }
 
 /** 메모의 뒤쪽 내용이 검색에 맞았으면 제목 대신 그 언저리를 */
-const foundTitle = (item: FileItem, query?: string) =>
-  (query && item.text !== null && excerpt(item.text.replace(/\s+/g, " "), query, 20, 8)) || itemTitle(item);
+const foundTitle = (item: FileItem, query?: string) => {
+  const title = itemTitle(item);
+  if (!query || item.text === null) return title;
+  // 링크는 https://www. 를 뗀 주소가 제목이라 그대로 두는 편이 낫다
+  if (title !== item.name && searchTerms(query).every((t) => title.toLowerCase().includes(t.toLowerCase()))) return title;
+  return excerpt(item.text.replace(/\s+/g, " "), query, 20, 8) ?? title;
+};
 
 const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where, query, isSelecting, onDragItem }: ItemProps) {
   const { menu, onContextMenu } = useContextMenu();

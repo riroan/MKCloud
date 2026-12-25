@@ -50,6 +50,7 @@ const Tile = memo(function Tile({ item, actions }: { item: FileItem; actions: It
           src={`/api/files/${item.id}/thumb?size=md`}
           alt=""
           loading="lazy"
+          draggable={false} // 아이폰은 사진을 길게 누르면 끌기를 시작해 쓸어서 고르기가 끊긴다
           ref={ref}
           onError={onError}
           className="h-full w-full object-cover"
@@ -72,7 +73,7 @@ const Tile = memo(function Tile({ item, actions }: { item: FileItem; actions: It
       {inner}
     </button>
   ) : (
-    <a href={downloadUrl(item.id)} download={item.name} aria-label={`${item.name} 내려받기`} className={className}>
+    <a draggable={false} href={downloadUrl(item.id)} download={item.name} aria-label={`${item.name} 내려받기`} className={className}>
       {inner}
     </a>
   );
