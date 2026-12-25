@@ -3,10 +3,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ApiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
-import { fileKind, isHeic } from "@/lib/file-kind";
+import { fileKind } from "@/lib/file-kind";
 import { imageSize, thumbnail } from "@/lib/thumb";
 import { FILE_SELECT, getUsage, toFileItem, type FileItem } from "@/lib/files";
-import { numberedName } from "@/lib/names";
+import { cut, numberedName } from "@/lib/names";
 import { NOTE_MAX } from "@/lib/note";
 import { removePartial } from "@/lib/partial";
 import { purgeExpiredTrash } from "@/lib/purge";
@@ -101,7 +101,8 @@ export async function registerStored(input: {
   const folderId = folder ? folder.id : null;
   const same = input.always ? null : await prisma.file.findFirst({
     // 같은 폴더 안에서만 중복으로 본다 — 다른 폴더에도 같은 파일을 두고 싶을 수 있다
-    where: { userId, hash, size: BigInt(size), text: null, folderId },
+    // 빈 파일은 내용이 모두 같다 — 이름까지 같을 때만 (__init__.py, .gitkeep 같은 것들)
+    where: { userId, hash, size: BigInt(size), text: null, folderId, ...(size === 0 && { name: input.name }) },
     select: { id: true, storeName: true, deletedAt: true },
     orderBy: [{ deletedAt: "asc" }, { id: "desc" }], // 휴지통 아닌 것 우선
   });
@@ -143,7 +144,7 @@ export async function registerStored(input: {
     throw e;
   }
   // 사진은 미리 썸네일을 만들어 둔다 — 다른 기기에서 열었을 때 바로 뜨게 (응답은 기다리지 않는다)
-  if (file.kind === "image") void thumbnail(userId, storeName, "sm", isHeic(name));
+  if (file.kind === "image") void thumbnail(userId, storeName, "sm");
   return { item: toFileItem(file), duplicate: false };
 }
 
@@ -181,7 +182,7 @@ export async function ingestStream(
 
 /** 메모의 이름 = 첫 줄 (다운로드·공유 때 파일명으로 쓰임) */
 export function noteName(text: string): string {
-  return text.split("\n")[0].replace(/[\\/\u0000-\u001f]/g, " ").trim().slice(0, 60) || "메모";
+  return cut(text.split("\n")[0].replace(/[\\/\u0000-\u001f]/g, " ").trim(), 60) || "메모";
 }
 
 /**

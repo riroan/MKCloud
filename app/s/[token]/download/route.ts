@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { isHeic } from "@/lib/file-kind";
 import { thumbnail } from "@/lib/thumb";
 import { redirectTo } from "@/lib/redirect";
 import { verifyPassword } from "@/lib/auth";
@@ -24,7 +23,7 @@ export async function GET(req: Request, ctx: Ctx) {
   if (file.sharePassword) return redirectTo(`/s/${token}`, 303);
   const params = new URL(req.url).searchParams;
   if (params.get("view") === "1" && (file.kind === "image" || (file.kind === "video" && file.width !== null))) {
-    const path = await thumbnail(file.userId, file.storeName, file.kind === "image" ? "lg" : "sm", isHeic(file.name));
+    const path = await thumbnail(file.userId, file.storeName, file.kind === "image" ? "lg" : "sm");
     if (path) {
       return new Response(new Uint8Array(await readFile(/*turbopackIgnore: true*/ path)), {
         headers: { "Content-Type": "image/webp", "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" },

@@ -3,6 +3,9 @@
 
 const MAX = 255;
 
+/** 앞에서 max 자까지. 이모지 한가운데서 잘리면 반쪽(�)은 버린다 */
+export const cut = (s: string, max: number) => s.slice(0, max).replace(/[\ud800-\udbff]$/, "");
+
 export function cleanName(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const name = raw
@@ -17,7 +20,7 @@ export function cleanName(raw: string | null | undefined): string | null {
   // 너무 길면 확장자는 살리고 앞부분을 자른다
   const dot = name.lastIndexOf(".");
   const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : "";
-  return name.slice(0, MAX - ext.length) + ext;
+  return cut(name, MAX - ext.length) + ext;
 }
 
 /** Content-Disposition 값. 한글 등은 RFC 5987 filename* 로, 옛 클라이언트용 ASCII 대체 이름도 같이. */
@@ -34,7 +37,7 @@ export function numberedName(name: string, taken: Set<string>): string {
   const base = dot > 0 ? name.slice(0, dot) : name;
   const ext = dot > 0 ? name.slice(dot) : "";
   for (let n = 1; n < 10_000; n++) {
-    const candidate = `${base.slice(0, 245 - ext.length)} (${n})${ext}`;
+    const candidate = `${cut(base, 245 - ext.length)} (${n})${ext}`;
     if (!taken.has(candidate)) return candidate;
   }
   return name;
@@ -52,5 +55,5 @@ export function missingExtension(oldName: string, newName: string): string {
 /** 이름에 확장자를 붙인다. 점만 쓴 것처럼 이름이 비면 "". 길면 앞부분을 자른다 */
 export function withExtension(name: string, extension: string): string {
   const base = extension ? name.replace(/\.+$/, "") : name;
-  return /^\.*$/.test(base) ? "" : base.slice(0, MAX - extension.length) + extension;
+  return /^\.*$/.test(base) ? "" : cut(base, MAX - extension.length) + extension;
 }

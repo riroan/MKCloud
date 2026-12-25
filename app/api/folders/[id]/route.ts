@@ -51,8 +51,10 @@ export const DELETE = withUser<IdCtx>(async (_req, userId, ctx) => {
       where: { userId, folderId: { in: ids }, deletedAt: null },
       data: { deletedAt: new Date(), shareToken: null, shareExpiresAt: null, sharePassword: null },
     }),
-    // 하위 폴더는 FK cascade, 파일의 folderId 는 SET NULL
-    prisma.folder.delete({ where: { id } }),
+    // FK cascade 에 맡기면 열다섯 단계보다 깊은 폴더를 못 지운다 (InnoDB 의 한계) — 서로 떼어 놓고 한꺼번에.
+    // 파일의 folderId 는 SET NULL
+    prisma.folder.updateMany({ where: { userId, id: { in: ids } }, data: { parentId: null } }),
+    prisma.folder.deleteMany({ where: { userId, id: { in: ids } } }),
   ]);
   const byId = new Map(all.map((f) => [f.id, f]));
   const files = new Map<number, { folderId: number; trashed: number[]; already: number[] }>();

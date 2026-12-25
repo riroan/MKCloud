@@ -1,4 +1,5 @@
 import type { FolderItem } from "@/lib/folders";
+import { cleanName } from "@/lib/names";
 import { api } from "./api";
 import type { DroppedFile } from "./live";
 
@@ -18,7 +19,9 @@ export async function placeDropped(
   const out: { file: File; folderId: number | null }[] = [];
   for (const { file, dir } of dropped) {
     let parent = base;
-    for (const name of dir) {
+    for (const raw of dir) {
+      // 맥은 한글 이름을 자모로 풀어 준다 — 서버가 저장하는 모양으로 맞춰야 이미 있는 폴더를 알아본다
+      const name = cleanName(raw) ?? raw;
       let id = known.get(key(parent, name));
       if (id === undefined) {
         const { folder } = await api<{ folder: FolderItem }>("/api/folders", "POST", { name, parentId: parent });

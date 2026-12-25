@@ -4,6 +4,8 @@ import { TRASH_KEEP_DAYS } from "@/lib/files";
 import { removeStored } from "@/lib/storage";
 import { removeThumbnail } from "@/lib/thumb";
 
+const PARALLEL = 16;
+
 type Target = { id: number; storeName: string; text: string | null };
 
 /**
@@ -15,11 +17,11 @@ export async function purgeFiles(userId: number, files: Target[]): Promise<numbe
   const ids = files.map((f) => f.id);
   await prisma.file.deleteMany({ where: { userId, id: { in: ids }, deletedAt: { not: null } } });
   const kept = new Set((await prisma.file.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((f) => f.id));
-  for (const f of files) {
-    if (f.text !== null || kept.has(f.id)) continue; // 메모는 디스크 파일이 없다
-    // 하나를 못 지워도 나머지는 지운다 — 목록에서는 이미 사라져 다시 지울 기회가 없다
-    await Promise.all([removeStored(userId, f.storeName), removeThumbnail(userId, f.storeName)]).catch((e) => console.error("파일을 지우지 못함", f.storeName, e));
-  }
+  const gone = files.filter((f) => f.text === null && !kept.has(f.id)); // 메모는 디스크 파일이 없다
+  // 하나를 못 지워도 나머지는 지운다 — 목록에서는 이미 사라져 다시 지울 기회가 없다
+  const remove = (f: Target) =>
+    Promise.all([removeStored(userId, f.storeName), removeThumbnail(userId, f.storeName)]).catch((e) => console.error("파일을 지우지 못함", f.storeName, e));
+  for (let i = 0; i < gone.length; i += PARALLEL) await Promise.all(gone.slice(i, i + PARALLEL).map(remove));
   return files.length - kept.size;
 }
 

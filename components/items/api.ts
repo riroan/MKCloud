@@ -1,4 +1,4 @@
-import { isHeic } from "@/lib/file-kind";
+import { inlineType, isHeic } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { goLogin } from "@/lib/go-login";
 
@@ -57,9 +57,9 @@ export function pdfLinkProps(item: FileItem, preview: (item: FileItem) => void) 
   };
 }
 
-/** 사진 원본 주소. HEIC 는 브라우저가 못 그리므로 서버가 푼 큰 썸네일로 */
+/** 사진 원본 주소. 브라우저가 못 그리거나(HEIC·TIFF) 그대로 열면 안 되는(SVG) 것은 서버가 그린 큰 그림으로 */
 export const imageSrc = (item: { id: number; name: string }) =>
-  isHeic(item.name) ? `/api/files/${item.id}/thumb?size=lg` : downloadUrl(item.id, true);
+  inlineType(item.name)?.startsWith("image/") ? downloadUrl(item.id, true) : `/api/files/${item.id}/thumb?size=lg`;
 
 // 이보다 큰 사진은 크게 볼 때 원본 대신 화면에 맞춘 것(lg, 긴 변 2400px)을 받는다 — 폰 사진 한 장이 수 MB 라서
 const VIEW_ORIGINAL_UNDER = 1024 * 1024;

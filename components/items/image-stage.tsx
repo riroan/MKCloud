@@ -6,6 +6,7 @@ import { imageSrc, viewSrc } from "./api";
 import { MediaFailed } from "./media-failed";
 
 const MAX_SCALE = 6;
+const DOUBLE_TAP_SCALE = 2.5;
 const DOUBLE_TAP_MS = 280;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -109,9 +110,18 @@ export function ImageStage({
     setZoomed(view.current.s > 1);
     paint(true);
   };
+  // 긴 캡처·파노라마는 화면에 다 넣으면 실처럼 가늘다 — 짧은 변이 화면을 채우는 배율. 원본의 점보다 크게는 말고
+  const fill = () => {
+    const el = image.current;
+    const b = box.current;
+    if (!el?.offsetWidth || !b) return 1;
+    const actual = (item.width ?? el.naturalWidth) / el.offsetWidth;
+    return Math.min(Math.max(b.clientWidth / el.offsetWidth, b.clientHeight / el.offsetHeight), actual);
+  };
+  const maxScale = () => Math.max(MAX_SCALE, fill() * 2);
   const toggleZoom = (x: number, y: number) => {
     if (view.current.s > 1) view.current = { s: 1, x: 0, y: 0 };
-    else zoomAt(2.5, x, y);
+    else zoomAt(Math.max(DOUBLE_TAP_SCALE, fill()), x, y);
     settle();
   };
 
@@ -146,7 +156,7 @@ export function ImageStage({
     const p = pinch.current;
     if (p && b) {
       const r = box.current!.getBoundingClientRect();
-      const s = clamp((p.s * Math.hypot(a.x - b.x, a.y - b.y)) / p.dist, 0.8, MAX_SCALE);
+      const s = clamp((p.s * Math.hypot(a.x - b.x, a.y - b.y)) / p.dist, 0.8, maxScale());
       const mx = (a.x + b.x) / 2 - r.left - r.width / 2;
       const my = (a.y + b.y) / 2 - r.top - r.height / 2;
       const k = s / p.s;
@@ -239,7 +249,7 @@ export function ImageStage({
       const v = view.current;
       if (e.ctrlKey) {
         e.preventDefault();
-        zoomAt(clamp(v.s * Math.exp(-e.deltaY / 100), 1, MAX_SCALE), e.clientX, e.clientY);
+        zoomAt(clamp(v.s * Math.exp(-e.deltaY / 100), 1, maxScale()), e.clientX, e.clientY);
       } else if (v.s > 1) {
         e.preventDefault();
         view.current = { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };

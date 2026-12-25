@@ -2,6 +2,7 @@
 // 한 번에 한 파일씩 디스크에서 읽어 흘려보내 메모리를 쓰지 않는다. 서버 전용.
 import { downloadZip, predictLength } from "client-zip";
 import { BODY_LENGTH } from "@/lib/body-length";
+import { asSeoulClock } from "@/lib/format";
 import { contentDisposition, numberedName } from "@/lib/names";
 import { readStored, storedSize } from "@/lib/storage";
 
@@ -38,7 +39,7 @@ export async function zipResponse(entries: ZipEntry[], zipName: string, signal?:
     const text = e.text !== null ? encoder.encode(e.text) : null;
     const size = text ? text.length : await storedSize(e.userId, e.storeName);
     if (size === null) continue; // 본문이 사라진 항목은 건너뜀
-    found.push({ name: names[i], lastModified: e.createdAt, size, text, entry: e });
+    found.push({ name: names[i], lastModified: asSeoulClock(e.createdAt), size, text, entry: e });
   }
   // signal: 받다가 취소하면 client-zip 은 읽던 파일을 닫지 않는다 — 열린 채 남으면 지워도 자리가 비지 않는다
   async function* inputs() {

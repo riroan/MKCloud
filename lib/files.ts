@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { ApiError } from "@/lib/api";
 import { BODY_LENGTH } from "@/lib/body-length";
 import { prisma } from "@/lib/db";
-import type { FolderItem } from "@/lib/folders";
+import { byName, type FolderItem } from "@/lib/folders";
 import { contentDisposition } from "@/lib/names";
 import { inlineType } from "@/lib/file-kind";
 import { parseRange } from "@/lib/range";
@@ -113,11 +113,8 @@ export async function listStamp(userId: number): Promise<string> {
 }
 
 export async function listFolders(userId: number): Promise<FolderItem[]> {
-  return prisma.folder.findMany({
-    where: { userId },
-    select: { id: true, name: true, parentId: true },
-    orderBy: { name: "asc" },
-  });
+  const folders = await prisma.folder.findMany({ where: { userId }, select: { id: true, name: true, parentId: true }, orderBy: { id: "asc" } });
+  return folders.sort((a, b) => byName(a.name, b.name));
 }
 
 /** 이 사용자의 폴더인지 확인하고 id 를 돌려줌. null 은 그대로(최상위). 남의 것·없는 것이면 예외. */

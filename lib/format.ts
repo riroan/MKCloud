@@ -26,6 +26,10 @@ export function formatEta(seconds: number): string {
 }
 
 const SEOUL = "Asia/Seoul";
+const SEOUL_OFFSET_MIN = 540;
+
+/** 서버의 시간대로 읽었을 때 한국 시각이 나오는 값 — 시간대 없이 시각만 적는 곳(zip)에 */
+export const asSeoulClock = (d: Date) => new Date(+d + (SEOUL_OFFSET_MIN + d.getTimezoneOffset()) * 60_000);
 // toLocaleString 은 부를 때마다 포맷터를 새로 만들어 수십 배 느리다 — 목록에서 수백 번 부르므로 하나씩만 만들어 쓴다
 const lazy = (locale: string, options: Intl.DateTimeFormatOptions) => {
   let f: Intl.DateTimeFormat | undefined;
