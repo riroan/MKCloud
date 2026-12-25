@@ -505,6 +505,7 @@ export function Chat({
     // 바둑판은 한 줄에 여러 장이라 화면을 채우려면 더 많이 필요하다
     kind === "image" || kind === "video" ? 100 : 40,
     focus,
+    itemState.previewing?.id,
   );
   // 옛 대화를 보며 내려가면 다음 것을 이어 받는다
   const newerSentinel = useRef<HTMLParagraphElement>(null);

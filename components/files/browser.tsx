@@ -265,7 +265,8 @@ export function Browser({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- gaveUp: 건너뛴 이어 받기를 다시 하게
     [moreHref, loadingMore, switching, router, gaveUp],
   );
-  const { count, sentinel } = useGrow(list.length, viewKey, loadMore);
+  const seenAt = itemState.previewing ? list.findIndex((f) => f.id === itemState.previewing!.id) + 1 : 0;
+  const { count, sentinel } = useGrow(list.length, viewKey, loadMore, seenAt);
   const folderHref = (id: number | null) => hrefFor({ folder: id, q: "", starred: false, shared: false, all: false, ...(all && { sort: "date" }) }); // 전체 보기의 크기순은 거기서만
 
   const changeView = (next: View) => {
@@ -1303,7 +1304,9 @@ const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where
       {...press}
       // 화면 밖 줄은 그리지 않는다 — 수천 줄을 펼쳐 두고 고르기 시작할 때 몇 배 빠르다. 줄 높이는 글자 크기만 따른다
       className={cn(
-        "flex items-center gap-3 py-2 pl-3 pr-2 [contain-intrinsic-size:auto_2.5rem] [content-visibility:auto]",
+        "flex items-center gap-3 py-2 pl-3 pr-2 [contain-intrinsic-size:auto_2.53125rem] [content-visibility:auto]",
+        // 안 그린 줄의 높이 = 글 두 줄 (0.9375 + 0.75) × 1.5. 넓은 화면의 한 줄짜리는 아이콘 높이. 조금만 어긋나도 뒤로 돌아온 자리가 몇 줄씩 밀린다
+        !where && !item.shareToken && "md:[contain-intrinsic-size:auto_2.5rem]",
         pressClass,
         selected && "bg-accent/10",
       )}
