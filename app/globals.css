@@ -476,6 +476,30 @@ li > .pick-mark:not([aria-checked="true"]) {
   }
 }
 
+@media (pointer: coarse) {
+  .item-menu {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    width: 15.5rem;
+    max-width: calc(100vw - 1rem);
+  }
+  .item-menu > * {
+    grid-column: 1 / -1;
+  }
+  .item-menu > .menu-quick {
+    grid-column: auto;
+    order: -2;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding-inline: 0;
+    font-size: var(--text-micro);
+    white-space: nowrap;
+  }
+  .item-menu > [role="separator"] {
+    order: -1;
+  }
+}
+
 /* ─── 미리보기 ───────────────────────────────────────── */
 .preview-bar {
   padding-top: max(env(safe-area-inset-top), 0.625rem);

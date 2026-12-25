@@ -15,6 +15,17 @@ export const menuContentClass = "menu-content z-40 min-w-44 rounded-lg border bo
 export const menuItemClass =
   "flex cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 py-2 text-body-s text-text-2 outline-none transition-colors data-[highlighted]:bg-elevated data-[highlighted]:text-text";
 
+// 자주 쓰는 넷 — 폰에서는 메뉴 맨 위에 아이콘 한 줄로 (globals.css 의 .item-menu). 열두 줄을 늘어놓으면 휴지통이 화면 밖에 숨는다
+const quickClass = cn(menuItemClass, "menu-quick");
+const Label = ({ full, short }: { full: string; short: string }) => (
+  <>
+    <span className="pointer-coarse:sr-only">{full}</span>
+    <span className="hidden pointer-coarse:inline" aria-hidden>
+      {short}
+    </span>
+  </>
+);
+
 type ItemMenuProps = {
   item: FileItem;
   actions: ItemActions;
@@ -75,7 +86,7 @@ function FullMenu({
         <MoreHorizontal className="w-4 h-4" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Content align={align} sideOffset={4} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={keepDialogFocus}>
+        <Menu.Content align={align} sideOffset={4} collisionPadding={8} className={cn(menuContentClass, "item-menu")} onCloseAutoFocus={keepDialogFocus}>
           {onPick && (
             <Menu.Item className={menuItemClass} onSelect={onPick}>
               <CircleCheck className="w-4 h-4" aria-hidden />
@@ -83,7 +94,7 @@ function FullMenu({
             </Menu.Item>
           )}
           {!isNote && (
-            <Menu.Item asChild className={menuItemClass}>
+            <Menu.Item asChild className={quickClass}>
               <a href={downloadUrl(item.id)} download={item.name}>
                 <Download className="w-4 h-4" aria-hidden />
                 내려받기
@@ -104,9 +115,9 @@ function FullMenu({
               이미지 복사
             </Menu.Item>
           )}
-          <Menu.Item className={menuItemClass} onSelect={() => actions.star(item)}>
+          <Menu.Item className={quickClass} onSelect={() => actions.star(item)}>
             {item.starred ? <StarOff className="w-4 h-4" aria-hidden /> : <Star className="w-4 h-4" aria-hidden />}
-            {item.starred ? "즐겨찾기 해제" : "즐겨찾기"}
+            {item.starred ? <Label full="즐겨찾기 해제" short="별 해제" /> : "즐겨찾기"}
           </Menu.Item>
           {showInChat && (
             <Menu.Item asChild className={menuItemClass}>
@@ -124,12 +135,12 @@ function FullMenu({
               </Link>
             </Menu.Item>
           )}
-          <Menu.Item className={menuItemClass} onSelect={() => actions.move([item])}>
+          <Menu.Item className={quickClass} onSelect={() => actions.move([item])}>
             <FolderInput className="w-4 h-4" aria-hidden />
-            폴더로 옮기기
+            <Label full="폴더로 옮기기" short="옮기기" />
           </Menu.Item>
           {isNote ? (
-            <Menu.Item className={menuItemClass} onSelect={() => actions.edit(item)}>
+            <Menu.Item className={quickClass} onSelect={() => actions.edit(item)}>
               <Pencil className="w-4 h-4" aria-hidden />
               고치기
             </Menu.Item>
@@ -152,9 +163,9 @@ function FullMenu({
             정보
           </Menu.Item>
           <Menu.Separator className="my-1 h-px bg-line" />
-          <Menu.Item className={cn(menuItemClass, "text-danger data-[highlighted]:text-danger")} onSelect={() => actions.trash([item])}>
+          <Menu.Item className={cn(quickClass, "text-danger data-[highlighted]:text-danger")} onSelect={() => actions.trash([item])}>
             <Trash2 className="w-4 h-4" aria-hidden />
-            휴지통으로
+            <Label full="휴지통으로" short="휴지통" />
           </Menu.Item>
         </Menu.Content>
       </Menu.Portal>
