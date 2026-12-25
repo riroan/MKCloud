@@ -39,7 +39,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   const folders = await listFolders(userId);
   const folderId = params.folder && /^\d{1,15}$/.test(params.folder) ? Number(params.folder) : null;
   // 지워진 폴더 주소로 들어오면 최상위로
-  if (folderId !== null && !folders.some((f) => f.id === folderId)) redirect("/files");
+  if (folderId !== null && !folders.some((f) => f.id === folderId)) redirect("/files?gone=1");
 
   const everywhere = !!q || starred || shared || all;
   const [rows, counts, stamp] = await Promise.all([

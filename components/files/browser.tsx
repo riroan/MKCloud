@@ -373,9 +373,23 @@ export function Browser({
       clearSelection();
     },
   });
+  // 보던 폴더가 다른 기기에서 지워지면 서버가 최상위로 돌려보낸다(?gone=1) — 왜 바뀌었는지 알리고 주소는 지운다
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("gone")) return;
+    window.history.replaceState(null, "", "/files");
+    toast("보던 폴더는 지워졌어 — 내 파일로 돌아왔어");
+  }, [folderId, toast]);
   const isDropTarget = (target: number | null) => dropTarget === (target ?? "root");
 
   // ─── 폴더 만들기·이름 바꾸기·지우기 ───
+  const folderFailed = (e: unknown) => {
+    const why = e instanceof Error ? e.message : "";
+    if (why === "not_found") refresh();
+    toast(
+      why === "not_found" ? "다른 기기에서 지운 폴더야" : why === "invalid_parent" ? "그 폴더로는 옮길 수 없어" : "하지 못했어 — 연결을 확인해줘",
+      "error",
+    );
+  };
   const submitFolder = async (name: string) => {
     const dialog = folderDialog;
     try {
@@ -383,8 +397,8 @@ export function Browser({
       else if (dialog?.mode === "rename") await api(`/api/folders/${dialog.folder.id}`, "PATCH", { name });
       refresh();
       return true;
-    } catch {
-      toast("하지 못했어 — 연결을 확인해줘", "error");
+    } catch (e) {
+      folderFailed(e);
       return false;
     }
   };
@@ -393,8 +407,8 @@ export function Browser({
       await api(`/api/folders/${folder.id}`, "PATCH", { parentId });
       toast("폴더를 옮겼어");
       refresh();
-    } catch {
-      toast("하지 못했어 — 연결을 확인해줘", "error");
+    } catch (e) {
+      folderFailed(e);
     }
   };
   const deleteFolder = async (folder: FolderItem) => {
@@ -403,8 +417,8 @@ export function Browser({
       const { trashed } = await api<{ trashed: number }>(`/api/folders/${folder.id}`, "DELETE");
       toast(trashed > 0 ? `폴더를 지웠어 — 안에 있던 ${trashed}개는 휴지통으로` : "폴더를 지웠어");
       refresh();
-    } catch {
-      toast("하지 못했어 — 연결을 확인해줘", "error");
+    } catch (e) {
+      folderFailed(e);
     }
   };
 

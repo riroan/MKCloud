@@ -172,6 +172,9 @@ GitHub Secrets: `GITLAB_REGISTRY_USERNAME` · `GITLAB_REGISTRY_TOKEN` (이미지
 - 계정 만들기 (최초 1회 · 비밀번호 재설정): `kubectl -n mkcloud exec -it deployment/mkcloud-web -- npx tsx prisma/seed.ts`
 - 큰 파일 업로드 — Ingress 의 본문 크기·읽기 시간 제한을 풀 것 (Traefik: entrypoint 의
   `respondingTimeouts.readTimeout`, nginx: `proxy-body-size: "0"`)
+- **`/login/gate` 는 반드시 로그인 입구(oauth2-proxy 등) 뒤에 둔다.** 이 주소는 `X-Auth-Request-Email` 헤더가 있으면 비밀번호 없이
+  로그인시킨다. 입구가 이 헤더를 덮어쓰지 않는 경로가 하나라도 있으면 누구나 들어올 수 있다. 입구를 쓰지 않으면 프록시에서
+  이 헤더를 지울 것. 확인: `curl -si -H 'X-Auth-Request-Email: a@b.c' https://<주소>/login/gate` 응답에 `Set-Cookie` 가 있으면 안 된다
 - 백업 — DB(메타데이터·글)와 `/data` 볼륨(파일 본문) 둘 다
 
 ## 구조
