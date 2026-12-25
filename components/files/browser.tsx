@@ -332,11 +332,11 @@ export function Browser({
         // e.code — 한글 입력 상태에서도 ⌘A 가 먹히게
         e.preventDefault();
         selectAll();
-      } else if (e.key === " " && picked.length === 1 && !target?.closest?.("button, a")) {
-        // 하나 고르고 스페이스 — 맥 파인더의 훑어보기처럼 미리보기 (볼 수 없는 건 정보)
+      } else if (e.key === " " && targets.length === 1 && (target?.matches?.("a.nav-item") || !target?.closest?.("button, a"))) {
+        // 하나 고르거나 화살표로 가서 스페이스 — 맥 파인더의 훑어보기처럼 미리보기 (볼 수 없는 건 정보)
         e.preventDefault();
-        if (picked[0].text === null && opensInApp(picked[0].name)) actions.preview(picked[0]);
-        else actions.info(picked[0]);
+        if (targets[0].text === null && opensInApp(targets[0].name)) actions.preview(targets[0]);
+        else actions.info(targets[0]);
       } else if (e.key === "F2" && focusedFolder && picked.length === 0) {
         e.preventDefault();
         setFolderDialog({ mode: "rename", folder: focusedFolder });
