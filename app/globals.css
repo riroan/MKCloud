@@ -119,6 +119,12 @@ body {
 body {
   font-size: var(--text-body);
 }
+/* 폰을 눕히면 카메라 섬이 옆을 가린다 — 내용은 모두 그 안쪽으로.
+   메뉴·창이 열리면 Radix 가 body 여백을 0 으로 덮어써 뒤 화면이 밀리므로 그때도 지킨다 */
+body,
+body[data-scroll-locked] {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right) !important;
+}
 
 html,
 body {
@@ -228,6 +234,11 @@ button:not(:disabled),
 @layer utilities {
   .pt-safe {
     padding-top: env(safe-area-inset-top);
+  }
+  /* 배경과 선은 화면 끝까지, 내용만 안쪽에 두는 막대 (body 의 좌우 여백을 되돌린다) */
+  .bleed-x {
+    margin-inline: calc(-1 * env(safe-area-inset-left)) calc(-1 * env(safe-area-inset-right));
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
   .pb-safe {
     padding-bottom: env(safe-area-inset-bottom);
@@ -545,6 +556,10 @@ li > .pick-mark {
 .dialog-content[data-state="closed"],
 .preview-content[data-state="closed"] {
   pointer-events: none !important;
+}
+/* 폰을 눕히면 카메라 섬이 옆에 온다 — 버튼은 피하고, 사진(absolute)은 끝까지 */
+.preview-content {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 .preview-content[data-state="open"] {
   animation: mkFade var(--duration-micro) var(--ease-out);

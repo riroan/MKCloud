@@ -95,11 +95,9 @@ export function Composer({
       role="region"
       aria-label="보내기"
       // 고르는 중에는 그 자리에 할 일 막대가 뜬다. 높이는 그대로 둔다 — 대화가 밀리지 않게
-      className={cn(hidden && "invisible", "sticky bottom-0 z-20 border-t border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_88%,transparent)]")}
+      className={cn(hidden && "invisible", "bleed-x sticky bottom-0 z-20 border-t border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_88%,transparent)]")}
       style={{
         paddingBottom: "max(env(safe-area-inset-bottom), 0.625rem)",
-        paddingLeft: "env(safe-area-inset-left)",
-        paddingRight: "env(safe-area-inset-right)",
       }}
     >
       <div className="mx-auto flex w-full max-w-3xl items-end gap-2 px-3 pt-2.5">

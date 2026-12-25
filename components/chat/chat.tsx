@@ -432,7 +432,7 @@ export function Chat({
       <span ref={probe} aria-hidden className="pointer-events-none invisible fixed left-0 top-0 h-[1rem] w-full" />
       {/* 필터 줄 */}
       <div
-        className="sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
+        className="bleed-x sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
         style={{ top: "var(--header-h)" }}
       >
         <div className="mx-auto flex min-h-11 w-full max-w-3xl items-center gap-1.5 px-3 pb-1.5">

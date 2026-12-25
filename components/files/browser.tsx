@@ -438,7 +438,7 @@ export function Browser({
       {/* 도구 줄 */}
       <div
         role="search"
-        className="sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
+        className="bleed-x sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
         style={{ top: "var(--header-h)" }}
       >
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-1.5 px-3 pb-2">
@@ -804,7 +804,7 @@ export function Browser({
 
       {/* 올리는 중 */}
       {uploads.length > 0 && (
-        <div className="fixed bottom-4 right-4 z-30 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-line-2 bg-overlay shadow-float pb-safe">
+        <div className="fixed bottom-4 right-[max(1rem,env(safe-area-inset-right))] z-30 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-line-2 bg-overlay shadow-float pb-safe">
           <p className="border-b border-line px-3 py-2 text-caption font-semibold">올리는 중 {uploads.length}개</p>
           <ul className="max-h-48 overflow-y-auto">
             {uploads.map((u) => (

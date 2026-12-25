@@ -17,11 +17,9 @@ export function AppHeader({ title, view, narrow }: { title?: string; view?: "cha
       data-app-header
       style={{
         paddingTop: "max(env(safe-area-inset-top), 0.625rem)",
-        paddingLeft: "env(safe-area-inset-left)",
-        paddingRight: "env(safe-area-inset-right)",
       }}
       className={cn(
-        "sticky top-0 z-30 pb-2.5 backdrop-blur-xl bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]",
+        "bleed-x sticky top-0 z-30 pb-2.5 backdrop-blur-xl bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]",
         // 바로 아래에 필터·도구 줄이 붙는 화면에서는 둘을 한 덩어리로 (선은 그 줄 아래에만)
         !view && "border-b border-line",
       )}
