@@ -242,7 +242,11 @@ export function Chat({
   }, [follow]);
 
   // 보던 자리를 지키려고 스크롤을 옮긴 건 사용자가 올린 게 아니다. 내려가던 중이었다면 그게 취소됐으니 마저 내려간다
-  const onPlaceKept = () => {
+  const onPlaceKept = (moved: boolean) => {
+    // 맨 아래를 보고 있었으면 맨 아래가 보던 자리다 — 앞에 사진이 붙으면 바둑판 줄이 다시 짜여 끝줄이 밀려난다.
+    // (새 항목이 온 것은 여기서 튀지 않고 아래에서 부드럽게 따라간다)
+    if (!goingDown.current && stickRef.current && !detached && lastIdRef.current === lastId) scrollToBottom();
+    if (!moved) return;
     lastYRef.current = window.scrollY;
     if (goingDown.current) follow();
   };
@@ -573,7 +577,7 @@ export function Chat({
         {/* 여기가 가까워지면 이전 항목을 이어서 그리거나 받아온다 */}
         {kind !== "image" && kind !== "video" && <FloatingDate onPick={toDay} />}
         <div ref={sentinel} aria-hidden className="h-px" />
-        <KeepPlace first={shown[0]?.id} count={shown.length} viewKey={viewKey} onMoved={onPlaceKept} />
+        <KeepPlace first={shown[0]?.id} count={shown.length} viewKey={viewKey} onKept={onPlaceKept} />
         {olderAt && shown.length === list.length && (
           <Link href={`/?at=${olderAt}`} className="self-center rounded-full bg-elevated px-4 py-2 text-caption font-semibold text-text-2">
             더 이전 대화 보기
