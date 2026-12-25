@@ -9,6 +9,7 @@ import type { Upload } from "@/components/items/use-uploads";
 import { iconButtonClass } from "@/components/ui/button";
 import { fileKind } from "@/lib/file-kind";
 import { wideTiles } from "@/lib/chat-runs";
+import { TEXT_MAX } from "@/lib/note";
 import { formatBytes, formatEta } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -27,8 +28,8 @@ export function PendingBubble({ note, onRetry, onDiscard }: { note: PendingNote;
             : note.rejected === "quota_exceeded"
               ? "저장 공간이 부족해서 못 보냈어"
               : note.rejected
-                ? note.text.length > 20_000
-                  ? "글이 너무 길어 — 2만 자까지 보낼 수 있어"
+                ? note.text.length > TEXT_MAX
+                  ? "글이 너무 길어 — 파일로 보내줘"
                   : "보내지 못했어"
                 : "보내지 못했어 — 연결되면 다시 보낼게"}
         </p>

@@ -14,6 +14,7 @@ import { useKeep } from "@/components/ui/use-keep";
 import { useSaving } from "@/components/ui/use-saving";
 import { Input } from "@/components/ui/input";
 import { KIND_LABELS } from "@/lib/file-kind";
+import { NOTE_MAX } from "@/lib/note";
 import { missingExtension, withExtension } from "@/lib/names";
 import type { FileItem } from "@/lib/files";
 import { clock, formatBytes } from "@/lib/format";
@@ -315,13 +316,14 @@ function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () =
     writeEditDraft(next);
   };
   const trimmed = draft.text.trim();
+  const over = trimmed.length > NOTE_MAX; // 붙여 넣은 글이 말없이 잘리지 않게 막지 않고 알린다
 
   return (
     <form
       className="mt-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!trimmed) return;
+        if (!trimmed || over) return;
         void run(async (isOpen) => {
           const base = theirs ?? currentBase(item.id, draft.base);
           if (trimmed !== base) {
@@ -347,11 +349,15 @@ function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () =
         readOnly={busy}
         onChange={(e) => change(e.target.value)}
         aria-label="메모 내용"
-        maxLength={20000}
         // 견줄 글이 같이 보일 때는 줄인다 — 큰 글자에서도 버튼이 화면 안에 들게
         rows={theirs !== null ? 4 : 7}
         className="w-full resize-y rounded-md border border-line bg-surface px-3 py-2.5 text-body-s leading-relaxed focus:border-accent"
       />
+      {over && (
+        <p role="status" className="mt-2 text-caption text-danger">
+          메모는 {NOTE_MAX.toLocaleString("ko-KR")}자까지야 — {(trimmed.length - NOTE_MAX).toLocaleString("ko-KR")}자 넘었어
+        </p>
+      )}
       {theirs !== null && (
         <div role="alert" className="mt-3 rounded-md bg-elevated px-3 py-2.5">
           <p className="text-body-s font-semibold">그사이 다른 기기에서 이렇게 고쳤어</p>
@@ -370,7 +376,7 @@ function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () =
         >
           {theirs !== null ? "내 것 버리기" : "취소"}
         </Button>
-        <Button type="submit" disabled={!trimmed || busy}>
+        <Button type="submit" disabled={!trimmed || over || busy}>
           {busy ? "저장 중…" : theirs !== null ? "덮어쓰기" : "저장"}
         </Button>
       </div>

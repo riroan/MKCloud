@@ -7,6 +7,7 @@ import { fileKind, isHeic } from "@/lib/file-kind";
 import { imageSize, thumbnail } from "@/lib/thumb";
 import { FILE_SELECT, getUsage, toFileItem, type FileItem } from "@/lib/files";
 import { numberedName } from "@/lib/names";
+import { NOTE_MAX } from "@/lib/note";
 import { isDiskFull, removeStored, saveStream, storagePath, TooLargeError } from "@/lib/storage";
 
 export type Ingested = { item: FileItem; duplicate: boolean };
@@ -127,6 +128,23 @@ export async function ingestStream(
 /** 메모의 이름 = 첫 줄 (다운로드·공유 때 파일명으로 쓰임) */
 export function noteName(text: string): string {
   return text.split("\n")[0].replace(/[\\/\u0000-\u001f]/g, " ").trim().slice(0, 60) || "메모";
+}
+
+/**
+ * 보낸 글 저장. 메모로는 긴 글(로그·문서를 붙여 넣은 것)은 .txt 파일로 — 말없이 잘리지 않게.
+ * 응답이 끊겨 같은 글이 다시 와도 내용이 같으면 하나만 남는다 (registerStored).
+ */
+export async function saveText(userId: number, text: string, device: string, key?: string): Promise<FileItem> {
+  if (text.length <= NOTE_MAX) return createNote(userId, text, device, key);
+  const bytes = new TextEncoder().encode(text);
+  const { item } = await ingestStream(userId, new Blob([bytes]).stream(), {
+    name: `${noteName(text)}.txt`,
+    mime: "text/plain",
+    device,
+    folderId: null,
+    declaredSize: bytes.length,
+  });
+  return item;
 }
 
 /** 같은 값이면 늘 같은 UUID (storeName 은 UUID 모양만 받는다 — lib/storage.ts) */
