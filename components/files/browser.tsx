@@ -778,17 +778,17 @@ export function Browser({
                 key={`d${f.id}`}
                 {...dropProps(f.id)}
                 className={cn(
-                  "flex items-center gap-2 rounded-lg border border-line bg-surface py-2 pl-2.5 pr-1",
+                  "flex items-center gap-1 rounded-lg border border-line bg-surface py-2 pl-2 pr-0.5 sm:gap-2 sm:pl-2.5 sm:pr-1",
                   isDropTarget(f.id) && "border-accent bg-accent/15",
                 )}
               >
-                <Link href={folderHref(f.id)} className="nav-item flex min-w-0 flex-1 items-center gap-2.5 rounded-md">
-                  <FolderTile />
+                <Link href={folderHref(f.id)} className="nav-item flex min-w-0 flex-1 items-center gap-2 rounded-md sm:gap-2.5">
+                  <FolderTile small />
                   <span className="min-w-0">
-                    <span className="block truncate text-caption font-medium">
+                    <span className="line-clamp-2 text-caption font-medium">
                       <Highlight text={f.name} query={query} />
                     </span>
-                    <span className="block text-micro tabular-nums text-text-3">{folderSummary(folders, f.id, counts)}</span>
+                    <span className="block truncate text-micro tabular-nums text-text-3">{folderSummary(folders, f.id, counts)}</span>
                   </span>
                 </Link>
                 <FolderMenu folder={f} onAction={setFolderDialog} />
@@ -975,9 +975,10 @@ function folderSummary(folders: FolderItem[], id: number, counts: Record<string,
   return [subs > 0 && `폴더 ${subs}`, files > 0 && `파일 ${files}`].filter(Boolean).join(" · ") || "비어 있음";
 }
 
-function FolderTile() {
+/** small: 폰의 두 칸 격자에서는 작게 — 이름 자리를 넓힌다 */
+function FolderTile({ small }: { small?: boolean }) {
   return (
-    <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-accent/12 text-accent" aria-hidden>
+    <span className={cn("inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-accent/12 text-accent", small && "max-sm:h-8 max-sm:w-8")} aria-hidden>
       <Folder className="h-5 w-5 fill-current" />
     </span>
   );
@@ -1280,8 +1281,8 @@ const GridCard = memo(function GridCard({ item, actions, selected, onToggle, whe
             {item.starred && <Star className="h-3 w-3 shrink-0 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           </span>
           <span className="block truncate text-micro tabular-nums text-text-3" suppressHydrationWarning>
-            {formatBytes(item.size)}
-            {where ? ` · ${where}` : ` · ${formatDate(item.createdAt)}`}
+            {/* 좁은 칸에서는 뒤가 잘린다 — 더 찾게 되는 쪽을 앞에 */}
+            {where || formatDate(item.createdAt)} · {formatBytes(item.size)}
           </span>
         </span>
       </ItemOpen>
