@@ -103,6 +103,7 @@ export function PreviewDialog({
         <RD.Overlay className="dialog-overlay fixed inset-0 z-50 bg-[#05070b]/95" />
         <RD.Content
           inert={!opened}
+          data-bars={bars ? "" : undefined}
           className="preview-content fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)_auto] text-white focus:outline-none sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-rows-[auto_minmax(0,1fr)]"
           aria-describedby={undefined}
           // ← → 로 넘길 때 닫기 버튼에 포커스 링이 생기지 않게 화면 자체에 포커스
@@ -217,7 +218,7 @@ export function PreviewDialog({
                 key={item.id}
                 className={cn(
                   "flex min-h-0 items-center justify-center",
-                  kind === "image" ? "absolute inset-0 sm:top-14" : "relative col-span-full row-start-2",
+                  kind === "image" ? "preview-photo absolute inset-0" : "relative col-span-full row-start-2",
                   kind !== "image" && (kind === "pdf" ? "px-2 pb-2 sm:px-4" : "p-4"),
                   enter === "left" && "slide-from-left",
                   enter === "right" && "slide-from-right",
@@ -316,7 +317,7 @@ function NavButton({ side, onClick }: { side: "left" | "right"; onClick: () => v
         e.stopPropagation();
         onClick();
       }}
-      className={`pressable absolute top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white/90 hover:bg-black/70 hover:text-white sm:flex ${
+      className={`pressable absolute top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white/90 pointer-coarse:hidden hover:bg-black/70 hover:text-white sm:flex ${
         side === "left" ? "left-3" : "right-3"
       }`}
     >

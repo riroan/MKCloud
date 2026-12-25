@@ -438,11 +438,42 @@ li > .pick-mark {
   opacity: 0;
   pointer-events: none;
 }
+/* 사진은 화면 전체를 쓰고 버튼 줄은 그 위에 얹힌다. 맥처럼 자리가 넉넉하면 버튼 줄 아래에 둔다 (폰을 눕힌 건 넓어도 낮다) */
+@media (min-width: 640px) and (min-height: 500px) {
+  .preview-photo {
+    top: 3.5rem;
+  }
+}
+@media (max-width: 639px), (max-height: 499px) {
+  .preview-photo :is(div, img) {
+    padding: 0;
+    border-radius: 0;
+  }
+  /* 흰 스크린샷 위에서도 이름과 버튼이 보이게 */
+  .preview-content:has(.preview-photo)::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 5;
+    height: calc(env(safe-area-inset-top) + 6rem);
+    background: linear-gradient(to bottom, rgb(5 7 11 / 0.8), rgb(5 7 11 / 0.6) 55%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-standard) var(--ease-out);
+  }
+  .preview-content[data-bars]:has(.preview-photo)::before {
+    opacity: 1;
+  }
+}
 @media (max-width: 639px) {
   .preview-tools {
     padding-top: 0.25rem;
     padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
     background: linear-gradient(to top, rgb(5 7 11 / 0.85), transparent);
+  }
+  .preview-content:has(.preview-photo) .preview-tools {
+    padding-top: 1.75rem;
+    background: linear-gradient(to top, rgb(5 7 11 / 0.8), rgb(5 7 11 / 0.6) 60%, transparent);
   }
 }
 @keyframes mkSlide {
