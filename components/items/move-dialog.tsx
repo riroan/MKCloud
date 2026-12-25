@@ -1,16 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Folder, FolderPlus, Home } from "lucide-react";
+import { FolderPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useKeep } from "@/components/ui/use-keep";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem } from "@/lib/files";
-import { descendantIds, flattenTree, type FolderItem } from "@/lib/folders";
-import { cn } from "@/lib/utils";
+import { descendantIds, type FolderItem } from "@/lib/folders";
 import { api } from "./api";
+import { FolderPicker } from "./folder-picker";
 
 // 항목을 담을 폴더 고르기. 여기서 바로 새 폴더를 만들 수도 있다 (고른 폴더 안에).
 export function MoveDialog({
@@ -80,42 +80,23 @@ function MoveForm({
     }
   };
 
-  const row = "pressable flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-body-s";
-  const selectedName = all.find((f) => f.id === selected)?.name ?? "";
+  const nameOf = (id: number | null) => all.find((f) => f.id === id)?.name ?? "";
+
+  const confirm = async (to: number | null) => {
+    if (busy) return;
+    // 새 폴더 이름을 적어 놓고 바로 눌렀으면 만들어서 거기로
+    if (newName?.trim()) {
+      const folder = await createFolder();
+      if (!folder) return;
+      onMove(items, folder.id, folder.name);
+    } else if (items.length === 1 && to === current) return;
+    else onMove(items, to, nameOf(to));
+    onClose();
+  };
 
   return (
     <div className="mt-4">
-      <ul className="max-h-64 overflow-y-auto rounded-md border border-line bg-surface p-1" role="listbox" aria-label="폴더">
-        <li>
-          <button
-            type="button"
-            role="option"
-            aria-selected={selected === null}
-            onClick={() => setSelected(null)}
-            className={cn(row, selected === null ? "bg-accent/15 text-accent" : "text-text-2 hover:bg-elevated")}
-          >
-            <Home className="w-4 h-4 shrink-0" aria-hidden />
-            <span className="flex-1">폴더 없음 (최상위)</span>
-            {selected === null && <Check className="w-4 h-4" aria-hidden />}
-          </button>
-        </li>
-        {flattenTree(all).map((f) => (
-          <li key={f.id}>
-            <button
-              type="button"
-              role="option"
-              aria-selected={selected === f.id}
-              onClick={() => setSelected(f.id)}
-              style={{ paddingLeft: `${0.625 + f.depth * 1.125}rem` }}
-              className={cn(row, selected === f.id ? "bg-accent/15 text-accent" : "text-text-2 hover:bg-elevated")}
-            >
-              <Folder className="w-4 h-4 shrink-0" aria-hidden />
-              <span className="min-w-0 flex-1 truncate">{f.name}</span>
-              {selected === f.id && <Check className="w-4 h-4 shrink-0" aria-hidden />}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <FolderPicker key={created.length} label="폴더" rootLabel="폴더 없음 (최상위)" folders={all} selected={selected} onSelect={setSelected} onConfirm={(id) => void confirm(id)} />
 
       {newName === null ? (
         <button
@@ -124,7 +105,7 @@ function MoveForm({
           className="mt-2 flex items-center gap-2 rounded-md px-2.5 py-2 text-body-s text-accent hover:bg-elevated"
         >
           <FolderPlus className="w-4 h-4" aria-hidden />
-          {selected === null ? "새 폴더" : `"${selectedName}" 안에 새 폴더`}
+          {selected === null ? "새 폴더" : `"${nameOf(selected)}" 안에 새 폴더`}
         </button>
       ) : (
         <form
@@ -148,15 +129,7 @@ function MoveForm({
         <Button
           type="button"
           disabled={busy || (items.length === 1 && selected === current && !newName?.trim())}
-          onClick={async () => {
-            // 새 폴더 이름을 적어 놓고 바로 눌렀으면 만들어서 거기로
-            if (newName?.trim()) {
-              const folder = await createFolder();
-              if (!folder) return;
-              onMove(items, folder.id, folder.name);
-            } else onMove(items, selected, selectedName);
-            onClose();
-          }}
+          onClick={() => void confirm(selected)}
         >
           옮기기
         </Button>
@@ -198,42 +171,14 @@ function FolderMoveForm({
 }) {
   const [selected, setSelected] = useState<number | null>(folder.parentId);
   const blocked = new Set(descendantIds(folders, folder.id));
-  const row = "pressable flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-body-s";
+  const confirm = (to: number | null) => {
+    if (to === folder.parentId) return;
+    onMove(folder, to);
+    onClose();
+  };
   return (
     <div className="mt-4">
-      <ul className="max-h-64 overflow-y-auto rounded-md border border-line bg-surface p-1" role="listbox" aria-label="옮길 곳">
-        <li>
-          <button
-            type="button"
-            role="option"
-            aria-selected={selected === null}
-            onClick={() => setSelected(null)}
-            className={cn(row, selected === null ? "bg-accent/15 text-accent" : "text-text-2 hover:bg-elevated")}
-          >
-            <Home className="w-4 h-4 shrink-0" aria-hidden />
-            <span className="flex-1">최상위</span>
-            {selected === null && <Check className="w-4 h-4" aria-hidden />}
-          </button>
-        </li>
-        {flattenTree(folders)
-          .filter((f) => !blocked.has(f.id))
-          .map((f) => (
-            <li key={f.id}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={selected === f.id}
-                onClick={() => setSelected(f.id)}
-                style={{ paddingLeft: `${0.625 + f.depth * 1.125}rem` }}
-                className={cn(row, selected === f.id ? "bg-accent/15 text-accent" : "text-text-2 hover:bg-elevated")}
-              >
-                <Folder className="w-4 h-4 shrink-0" aria-hidden />
-                <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                {selected === f.id && <Check className="w-4 h-4 shrink-0" aria-hidden />}
-              </button>
-            </li>
-          ))}
-      </ul>
+      <FolderPicker label="옮길 곳" rootLabel="최상위" folders={folders} hidden={blocked} selected={selected} onSelect={setSelected} onConfirm={confirm} />
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onClose}>
           취소
@@ -241,10 +186,7 @@ function FolderMoveForm({
         <Button
           type="button"
           disabled={selected === folder.parentId}
-          onClick={() => {
-            onMove(folder, selected);
-            onClose();
-          }}
+          onClick={() => confirm(selected)}
         >
           옮기기
         </Button>
