@@ -1181,7 +1181,12 @@ const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where
       draggable
       onDragStart={(e) => onDragItem(e, item)}
       {...press}
-      className={cn("flex items-center gap-3 py-2 pl-3 pr-2", pressClass, selected && "bg-accent/10")}
+      // 화면 밖 줄은 그리지 않는다 — 수천 줄을 펼쳐 두고 고르기 시작할 때 몇 배 빠르다. 줄 높이는 글자 크기만 따른다
+      className={cn(
+        "flex items-center gap-3 py-2 pl-3 pr-2 [contain-intrinsic-size:auto_2.5rem] [content-visibility:auto]",
+        pressClass,
+        selected && "bg-accent/10",
+      )}
     >
       <Checkbox item={item} selected={selected} onToggle={onToggle} />
       <ItemOpen item={item} actions={actions} className="nav-item flex min-w-0 flex-1 items-center gap-3 rounded-md text-left">
