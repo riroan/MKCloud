@@ -61,9 +61,9 @@ export function useItemActions(refresh: () => void, items: FileItem[]) {
   // 목록의 줄들이 이 값을 그대로 받는다 — 매번 새로 만들면 무엇 하나 바뀔 때마다 모든 줄이 다시 그려진다
   const { actions, patch, failed } = useMemo(() => {
     const failed = (e?: unknown) => {
-      const gone = e instanceof Error && ((e.message === "not_found" || e.message === "in_trash") ? "항목" : e.message === "folder_not_found" ? "폴더" : null);
+      const gone = e instanceof Error && ((e.message === "not_found" || e.message === "in_trash") ? "항목이야" : e.message === "folder_not_found" ? "폴더야" : null);
       if (gone) refresh();
-      toast(gone ? `다른 기기에서 지운 ${gone}이야` : "하지 못했어 — 연결을 확인해줘", "error");
+      toast(gone ? `다른 기기에서 지운 ${gone}` : "하지 못했어 — 연결을 확인해줘", "error");
     };
     const patch = (id: number, body: object) => api<Patched>(`/api/files/${id}`, "PATCH", body);
     const setVisible = (ids: number[], visible: boolean, done = false) =>

@@ -9,11 +9,12 @@ import { Button, iconButtonClass } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem, Usage } from "@/lib/files";
-import { dayKey, dayLabel, formatBytes, groupByDay } from "@/lib/format";
+import { dayKey, dayLabel, formatBytes, groupByDay, quoted } from "@/lib/format";
 import { fileKind } from "@/lib/file-kind";
 import { cn } from "@/lib/utils";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
 import { placeDropped } from "@/components/items/drop-upload";
+import { useFilterNav } from "@/components/items/use-filter-nav";
 import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
 import { isLeaving, useLeaving } from "@/components/items/leaving";
 import { notifyEnabled } from "@/components/items/notify";
@@ -34,6 +35,7 @@ import { FloatingDate } from "./floating-date";
 import { Composer } from "./composer";
 import { discard, enqueue, retryNote, useOutbox } from "./outbox";
 import { OutgoingUploads, PendingBubble } from "./outgoing";
+import { savePlace, scrollToPlace } from "./reading-place";
 import { scrollToItem, stillAt, useJump } from "./use-jump";
 import { PhotoGrid } from "./photo-grid";
 import { KeepPlace } from "./keep-place";
@@ -120,7 +122,7 @@ export function Chat({
   // 방금 이 기기에서 보낸 항목 — 서버 목록에 들어올 때까지 바로 보여준다
   const [sent, setSent] = useState<FileItem[]>([]);
   const [searchOpen, setSearchOpen] = useState(!!query);
-  const { focus, viewKey } = useJump(`${kind}|${query}`, at);
+  const { focus, place: backTo, viewKey } = useJump(`${kind}|${query}`, at);
   useToday(); // 날짜 구분선의 "오늘"·"어제"
   // 옛 대화를 보다가 무언가 보내 최신 대화로 옮겨 가는 중 — 끊겨 있으면 오래 걸릴 수 있으니 보낸 것은 바로 보여준다
   const [leaving, setLeaving] = useState(false);
@@ -137,8 +139,14 @@ export function Chat({
   // `/` — 검색 열기 (글을 쓰는 중이 아닐 때, 파일 보기와 같게)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      if ((e.target as Element).closest?.("input, textarea, [contenteditable], [role=dialog]")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.target as Element).closest?.("input, textarea, [contenteditable], [role=dialog], [role=menu]")) return;
+      if (e.key !== "/") {
+        // 그냥 치기 시작하면 글 칸에 (한글 첫 자모는 "Process" 로 온다). Space 는 단추를 누르거나 화면을 내리는 것
+        const typing = (e.key.length === 1 && e.key !== " ") || e.key === "Process";
+        if (typing && !e.repeat && !document.querySelector("[role=dialog], [data-selecting]")) inputRef.current?.focus();
+        return;
+      }
       e.preventDefault();
       // 벌써 열려 있으면 autoFocus 가 듣지 않는다. 열린 것을 또 열면 그 갱신이 뒤에 오는 닫기(useSearchBox)를 덮기도 한다
       if (searchInput.current) searchInput.current.focus();
@@ -194,12 +202,31 @@ export function Chat({
 
   // ─── 스크롤: 처음엔 맨 아래(최신). 새 항목이 오면 맨 아래에 있을 때만 따라 내려간다 ───
   useLayoutEffect(() => {
-    const place = (flash = false) => (focus ? scrollToItem(focus, flash) : scrollToBottom());
+    const place = (flash = false) => (backTo ? scrollToPlace(backTo) : focus ? scrollToItem(focus, flash) : scrollToBottom());
     stickRef.current = !focus;
     place();
     // 다른 화면에서 넘어온 거면 Next 가 바로 뒤에 맨 위로 되돌린다 — 그다음, 그려지기 전에 한 번 더
     queueMicrotask(() => place(true));
-  }, [viewKey, focus]);
+  }, [viewKey, focus, backTo]);
+
+  // 읽던 자리를 적어 둔다 — 스크롤이 멈췄을 때, 그리고 목록을 새로 받았을 때 (Next 가 기록을 새로 쓰면서 지운다)
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const rememberPlace = useCallback(() => {
+    clearTimeout(resting.current);
+    resting.current = setTimeout(() => stillAt(viewKey) && savePlace(viewKey, isAtBottom()), 200);
+  }, [viewKey]);
+  useEffect(() => {
+    rememberPlace();
+    return () => clearTimeout(resting.current);
+  }, [items, rememberPlace]);
+
+  // 어디를 보여줄지는 여기서 정한다 — 뒤로 가면 브라우저가 예전 스크롤 값을 얹어 자리가 어긋난다 (그때와 그린 개수가 다르다)
+  useEffect(() => {
+    history.scrollRestoration = "manual";
+    return () => {
+      history.scrollRestoration = "auto";
+    };
+  }, []);
 
   useEffect(() => {
     lastYRef.current = window.scrollY;
@@ -212,10 +239,11 @@ export function Chat({
       lastYRef.current = window.scrollY;
       setAtBottom(bottom);
       if (bottom) setSeenId(lastIdRef.current);
+      rememberPlace();
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+  }, [rememberPlace]);
 
   // 폰을 돌리거나 창·글자 크기가 바뀌면 대화 높이가 달라진다 — 최신을 보던 중이면 계속 최신이 보이게
   const probe = useRef<HTMLSpanElement>(null);
@@ -441,11 +469,21 @@ export function Chat({
     if (item.id === at) scrollToItem(at, true);
     else showInChat(item.id);
   };
+  const navigate = useFilterNav(filtered);
   const go = (href: string, nextKind?: string) =>
     startSwitch(() => {
       if (nextKind !== undefined) setActiveKind(nextKind);
-      router.replace(href, { scroll: false });
+      navigate(href, href !== "/");
     });
+  // 켜진 칩이 화면 밖에 있으면 (설정에서 종류를 눌러 왔을 때) 걸러 보고 있는 줄 모른다
+  const chips = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const on = chips.current?.querySelector<HTMLElement>("[aria-current]");
+    if (!on || !chips.current) return;
+    const { left, right } = on.getBoundingClientRect();
+    const box = chips.current.getBoundingClientRect();
+    if (left < box.left || right > box.right - 24) chips.current.scrollLeft += (left + right - box.left - box.right) / 2;
+  }, [kind, searchOpen]);
   const [loadingMore, startMore] = useTransition();
   const [loadingNewer, startNewer] = useTransition();
   // 화면을 옮겨 가는 중(switching)에 이어 받기를 하면 그 이동이 취소된다 — 그동안은 받지 않는다
@@ -500,6 +538,22 @@ export function Chat({
           {searchOpen ? (
             <div className="flex flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5 focus-within:border-accent">
               <Search className="w-4 h-4 shrink-0 text-text-3" aria-hidden />
+              {/* 칩 줄이 검색 칸에 가려 있다 — 무엇 안에서 찾는지, 누르면 전체에서 */}
+              {activeKind && (
+                <button
+                  type="button"
+                  title="전체에서 찾기"
+                  aria-label={`${FILTERS.find((f) => f.kind === activeKind)?.label}에서만 찾는 중 — 전체에서 찾기`}
+                  className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-accent/15 px-2 py-0.5 text-caption font-medium text-accent"
+                  onClick={() => {
+                    go(hrefFor({ kind: "" }), "");
+                    searchInput.current?.focus();
+                  }}
+                >
+                  {FILTERS.find((f) => f.kind === activeKind)?.label}
+                  <X className="h-3 w-3" aria-hidden />
+                </button>
+              )}
               <input
                 ref={searchInput}
                 autoFocus
@@ -530,7 +584,7 @@ export function Chat({
             </div>
           ) : (
             <>
-              <nav data-same-view aria-label="종류" className="scrollbar-hidden fade-end flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-6">
+              <nav ref={chips} data-same-view aria-label="종류" className="scrollbar-hidden fade-end flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-6">
                 {FILTERS.filter((f) => !f.kind || f.kind === kind || kinds.includes(f.kind)).map((f) => (
                   <Link
                     key={f.kind}
@@ -593,7 +647,7 @@ export function Chat({
           filtered ? (
             <Empty
               icon={Search}
-              title={query ? `"${query}" 을 찾지 못했어` : "아직 없어"}
+              title={query ? `${quoted(query, "을", "를")} 찾지 못했어` : "아직 없어"}
               action={
                 query && kind ? (
                   <Button variant="tonal" onClick={() => go(hrefFor({ kind: "" }), "")}>

@@ -56,6 +56,16 @@ export function formatDate(iso: string, now = new Date()): string {
 /** "2026년 12월 27일 오전 6:43" — 언제까지인지처럼 시각까지 알아야 할 때 */
 export const fullDate = (iso: string) => full(new Date(iso));
 
+// 받침으로 끝나는지. 한글이 아니면 읽는 소리로 — 숫자(영일삼육칠팔)와 L·M·N·R
+const closed = (word: string) => {
+  const last = word.normalize("NFC").at(-1) ?? "";
+  const code = last.charCodeAt(0) - 0xac00;
+  return code >= 0 && code < 11172 ? code % 28 !== 0 : /[013678lmnr]/i.test(last);
+};
+
+/** 따옴표로 묶은 이름에 맞는 조사를 붙인다: quoted("사진", "을", "를") → "사진"을 */
+export const quoted = (word: string, withFinal: string, without: string) => `"${word}"${closed(word) ? withFinal : without}`;
+
 /** 날짜 구분선용 키 ("2026-12-10", Asia/Seoul 기준) */
 export function dayKey(iso: string): string {
   return ymd(new Date(iso));

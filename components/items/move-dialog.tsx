@@ -52,7 +52,9 @@ function MoveForm({
   const [created, setCreated] = useState<FolderItem[]>([]);
   const all = [...folders, ...created.filter((c) => !folders.some((f) => f.id === c.id))];
   const current = items.length === 1 ? items[0].folderId : null;
-  const [selected, setSelected] = useState<number | null>(current);
+  const [chosen, setSelected] = useState<number | null>(current);
+  // 고른 폴더가 그새 다른 기기에서 지워졌으면 최상위로
+  const selected = all.some((f) => f.id === chosen) ? chosen : null;
   const [newName, setNewName] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);

@@ -6,6 +6,7 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask
 import { LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { focusForKeys } from "./focus-for-keys";
 import type { FileItem } from "@/lib/files";
 import { downloadUrl } from "./api";
 
@@ -153,6 +154,8 @@ function Pages({ doc: { pdf, ratio } }: { doc: Doc }) {
   // 키우거나 줄인 뒤에도 손가락 밑에 있던 곳이 그대로 있게 — 다시 그려진 직후에 스크롤을 맞춘다
   const anchor = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const zoomRef = useRef(1);
+
+  useEffect(() => focusForKeys(scroller.current), []);
 
   useLayoutEffect(() => {
     zoomRef.current = zoom;

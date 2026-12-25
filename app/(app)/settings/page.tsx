@@ -77,7 +77,7 @@ export default async function SettingsPage() {
             {visible(usage.trash) && <div className="h-full min-w-[2px]" style={{ width: pct(usage.trash), background: TRASH_FILL }} />}
           </div>
           {kinds.length > 0 && (
-            <ul className="mt-4 space-y-2 border-t border-line pt-4">
+            <ul className="@container mt-4 space-y-2 border-t border-line pt-4">
               {kinds.map((k) => (
                 <li key={k.kind}>
                   {/* 누르면 그 종류만 모아 본다 */}
@@ -87,7 +87,7 @@ export default async function SettingsPage() {
                   >
                     <KindIcon kind={k.kind} className="h-7 w-7" />
                     <span className="flex-1 whitespace-nowrap text-text-2">{KIND_LABELS[k.kind] ?? "기타"}</span>
-                    <span className="whitespace-nowrap text-caption tabular-nums text-text-3">{k.count.toLocaleString()}개</span>
+                    <span className="whitespace-nowrap text-caption tabular-nums text-text-3 @max-[14rem]:hidden">{k.count.toLocaleString()}개</span>
                     <span className="min-w-16 whitespace-nowrap text-right text-caption tabular-nums">{formatBytes(k.size)}</span>
                   </Link>
                 </li>

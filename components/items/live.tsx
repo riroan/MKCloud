@@ -88,6 +88,9 @@ export function useLiveRefresh(stamp: string) {
     document.addEventListener("visibilitychange", check);
     window.addEventListener("focus", check);
     window.addEventListener("online", check);
+    // 뒤로 가면 예전에 받아 둔 목록이 보인다 — 그 목록이 자리 잡은 다음에 확인한다
+    const onBack = () => setTimeout(check, 400);
+    window.addEventListener("popstate", onBack);
     return () => {
       stopped = true;
       clearTimeout(again);
@@ -96,6 +99,7 @@ export function useLiveRefresh(stamp: string) {
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);
       window.removeEventListener("online", check);
+      window.removeEventListener("popstate", onBack);
     };
   }, [refresh]);
 
@@ -206,9 +210,8 @@ export function OfflineBanner() {
   return (
     <div
       role="status"
-      // 아래에 두면 방금 쓴 글을 가린다
-      style={{ top: "calc(var(--header-h) + 3.5rem)" }}
-      className="pointer-events-none fixed inset-x-0 z-40 mx-auto flex w-fit items-center gap-2 rounded-full bg-text px-4 py-2 text-caption font-semibold text-app shadow-float"
+      // 아래에 두면 방금 쓴 글을 가린다. 위치는 globals.css (도구 줄의 높이가 화면마다 다르다)
+      className="offline-banner pointer-events-none fixed inset-x-0 z-40 mx-auto flex w-fit items-center gap-2 rounded-full bg-text px-4 py-2 text-caption font-semibold text-app shadow-float"
     >
       <WifiOff className="w-4 h-4" aria-hidden />
       오프라인 — 다시 연결되면 이어서 할게

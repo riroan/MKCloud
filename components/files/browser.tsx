@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { api, downloadUrl, setDownloadDrag } from "@/components/items/api";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
+import { useFilterNav } from "@/components/items/use-filter-nav";
 import { useSearchBox } from "@/components/items/use-search-box";
 import { useLaunchFiles } from "@/components/items/use-launch";
 import { UploadPanel } from "./upload-panel";
@@ -56,7 +57,7 @@ import { useToast } from "@/components/ui/toast";
 import { opensInApp } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { descendantIds, folderPathLabel, folderTrail, type FolderItem } from "@/lib/folders";
-import { formatBytes, formatDate, itemTitle } from "@/lib/format";
+import { formatBytes, formatDate, itemTitle, quoted } from "@/lib/format";
 import { excerpt, searchTerms } from "@/lib/search";
 import { cn } from "@/lib/utils";
 
@@ -247,11 +248,12 @@ export function Browser({
   useEffect(() => {
     if (!switching) wanted.current = {};
   }, [switching]);
+  const navigate = useFilterNav(!!query || starred || shared);
   const go = (next: Parameters<typeof hrefFor>[0]) => {
     const all = (wanted.current = { ...wanted.current, ...next });
     startSwitch(() => {
       setActive({ starred: all.starred ?? starred, shared: all.shared ?? shared, sort: (all.sort as typeof sort) ?? sort });
-      router.replace(hrefFor(all), { scroll: false });
+      navigate(hrefFor(all), !!(all.q ?? query) || (all.starred ?? starred) || (all.shared ?? shared));
     });
   };
   const [loadingMore, startMore] = useTransition();
@@ -520,6 +522,7 @@ export function Browser({
       {/* 도구 줄 */}
       <div
         role="search"
+        data-two-rows
         className="bleed-x sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
         style={{ top: "var(--header-h)" }}
       >
@@ -789,7 +792,7 @@ export function Browser({
           query || starred || shared ? (
             <Empty
               icon={query ? Search : starred ? Star : Link2}
-              title={query ? `"${query}" 을 찾지 못했어` : starred ? "즐겨찾기한 게 없어" : "공유 중인 게 없어"}
+              title={query ? `${quoted(query, "을", "를")} 찾지 못했어` : starred ? "즐겨찾기한 게 없어" : "공유 중인 게 없어"}
               action={
                 query && (starred || shared) ? (
                   <Button variant="tonal" onClick={() => go({ starred: false, shared: false })}>

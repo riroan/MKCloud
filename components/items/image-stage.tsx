@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { FileItem } from "@/lib/files";
 import { imageSrc, viewSrc } from "./api";
 import { MediaFailed } from "./media-failed";
@@ -80,7 +80,7 @@ export function ImageStage({
     const el = layer.current;
     if (!el) return;
     const { s, x, y } = view.current;
-    el.style.transition = animate ? "transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms" : "none";
+    el.style.transition = animate ? "transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1)" : "none";
     el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${s})`;
   };
   // 확대한 사진이 화면 밖으로 달아나지 않게
@@ -102,11 +102,18 @@ export function ImageStage({
     const k = s / v.s;
     view.current = { s, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
   };
+  /** 아래로 끌어내린 만큼 뒤 막을 걷는다 */
+  const dim = (down: number) => {
+    const backdrop = document.querySelector<HTMLElement>(".preview-backdrop");
+    if (!backdrop) return;
+    backdrop.style.transition = down ? "none" : "opacity 200ms";
+    backdrop.style.opacity = down ? String(1 - Math.min(0.7, down / 400)) : "";
+  };
   const settle = () => {
     const v = view.current;
     if (v.s < 1.05) view.current = { s: 1, x: 0, y: 0 };
     else bound();
-    if (layer.current) layer.current.style.opacity = "1";
+    dim(0);
     setZoomed(view.current.s > 1);
     paint(true);
   };
@@ -183,8 +190,9 @@ export function ImageStage({
       view.current = { s: 1, x: blocked ? dx * 0.25 : dx, y: 0 };
     } else {
       const down = Math.max(0, dy);
-      view.current = { s: 1, x: 0, y: down };
-      if (layer.current) layer.current.style.opacity = String(1 - Math.min(0.6, down / 500));
+      // 사진은 조금 작아지고 뒤 막이 걷히며 아래 화면이 드러난다 — 놓으면 닫힌다는 걸 알 수 있게
+      view.current = { s: 1 - Math.min(0.2, down / 1200), x: 0, y: down };
+      dim(down);
     }
     paint();
   };
@@ -264,6 +272,18 @@ export function ImageStage({
     const onWheel = (e: WheelEvent) => wheel.current(e);
     el?.addEventListener("wheel", onWheel, { passive: false });
     return () => el?.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // 키워 보다가 폰을 돌리면 — 새 화면에 맞게 다시 가둔다
+  const refit = useEffectEvent(() => {
+    if (view.current.s <= 1) return;
+    bound();
+    paint();
+  });
+  useEffect(() => {
+    const onResize = () => refit();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, []);
 
   const retry = () => {

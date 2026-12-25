@@ -18,7 +18,7 @@ const add = (kind: FileKind, exts: string) => exts.split(" ").forEach((e) => (EX
 add("image", "png jpg jpeg gif webp avif bmp svg heic heif ico tif tiff");
 add("video", "mp4 webm mov mkv avi m4v");
 add("audio", "mp3 wav flac ogg m4a aac opus");
-add("doc", "pdf doc docx xls xlsx ppt pptx hwp hwpx txt md rtf csv odt key pages numbers");
+add("doc", "pdf doc docx xls xlsx ppt pptx hwp hwpx txt md rtf csv odt key pages numbers log");
 add("archive", "zip tar gz tgz bz2 xz 7z rar deb dmg iso jar apk");
 add("code", "js ts tsx jsx json html css scss py java kt c cc cpp h hpp go rs rb php sh sql yml yaml toml xml ipynb");
 
@@ -45,15 +45,19 @@ const INLINE: Record<string, string> = {
   mp4: "video/mp4",
   webm: "video/webm",
   mov: "video/quicktime",
+  m4v: "video/mp4",
   mp3: "audio/mpeg",
   wav: "audio/wav",
   ogg: "audio/ogg",
   m4a: "audio/mp4",
   flac: "audio/flac",
+  aac: "audio/aac",
+  opus: "audio/ogg",
   pdf: "application/pdf",
   txt: "text/plain; charset=utf-8",
   md: "text/plain; charset=utf-8",
   csv: "text/plain; charset=utf-8",
+  log: "text/plain; charset=utf-8",
   json: "text/plain; charset=utf-8",
 };
 

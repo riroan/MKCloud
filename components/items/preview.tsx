@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import * as RD from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Link2, MessageCircle, Music, Star, Trash2, X } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { afterBack, useBackClose } from "@/components/ui/back-close";
 import { returnFocus } from "@/components/ui/return-focus";
 import { useKeep } from "@/components/ui/use-keep";
 import { opensInApp, previewKind } from "@/lib/file-kind";
@@ -16,13 +18,14 @@ import { decodeText } from "@/lib/text-encoding";
 import { cn } from "@/lib/utils";
 import { downloadUrl, viewSrc } from "./api";
 import { copyText } from "./clipboard";
-import { handOver } from "./item-menu";
+import { focusForKeys } from "./focus-for-keys";
 import { ImageStage } from "./image-stage";
 import { PdfPreview } from "./pdf-preview";
 import { Player } from "./player";
 import { SaveToPhone } from "./save-to-phone";
 import type { ItemActions } from "./use-item-actions";
 
+const MEDIA_BAR = 80;
 const viewable = (i: FileItem) => i.text === null && opensInApp(i.name);
 const toolClass = cn(iconButtonClass, "h-11 w-11 text-white/85 hover:bg-white/10 hover:text-white sm:h-9 sm:w-9");
 
@@ -99,6 +102,8 @@ export function PreviewDialog({
     setBars(true);
     onClose();
   };
+  useBackClose(!!opened, close);
+  const router = useRouter();
   // 옆 사진을 미리 받아 둬서 넘길 때 바로 뜨게
   if (opened) for (const near of [prev, next]) if (near && previewKind(near.name) === "image") preload(viewSrc(near), { as: "image" });
   // 미리보기를 연 뒤 즐겨찾기 등이 바뀌었으면 목록의 새 값으로
@@ -118,11 +123,18 @@ export function PreviewDialog({
   const touch = useRef<{ x: number; y: number } | null>(null);
   // 영상·음악 조작 중에는 키·밀기를 그쪽에 양보한다 (탐색·볼륨)
   const fromMedia = (target: EventTarget) => target instanceof HTMLMediaElement;
+  // 손가락은 영상 위에서도 밀어 넘기고 쓸어내려 닫는다 — 조작 막대가 있는 아래쪽만 양보한다
+  const onControls = (target: EventTarget, y: number) => fromMedia(target) && y > (target as HTMLElement).getBoundingClientRect().bottom - MEDIA_BAR;
+  const inChat = (id: number) => {
+    close();
+    // 닫으며 되돌린 기록이 자리 잡은 다음에 옮겨 간다 (닫기는 이 화면이 다시 그려진 뒤에 일어난다)
+    setTimeout(() => afterBack(() => (onShowInChat ? onShowInChat(id) : router.push(`/?at=${id}`))), 0);
+  };
 
   return (
     <RD.Root open={!!opened} onOpenChange={(open) => !open && close()}>
       <RD.Portal>
-        <RD.Overlay className="dialog-overlay fixed inset-0 z-50 bg-[#05070b]/95" />
+        <RD.Overlay className="dialog-overlay preview-backdrop fixed inset-0 z-50 bg-[#05070b]" />
         <RD.Content
           inert={!opened}
           data-bars={bars ? "" : undefined}
@@ -133,7 +145,8 @@ export function PreviewDialog({
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             firstSeen.current = item?.id ?? null;
-            (e.currentTarget as HTMLElement).focus();
+            const content = e.currentTarget as HTMLElement;
+            (content.querySelector<HTMLElement>("pre") ?? content).focus({ preventScroll: true });
           }}
           onCloseAutoFocus={(e) => returnFocus(e, item && item.id !== firstSeen.current ? placeOf(item.id)?.querySelector<HTMLElement>(".nav-item, button, a") : null)}
           // 알림의 "되돌리기" 를 눌러도 미리보기가 닫히지 않게. 눌린 알림은 이 이벤트가 오기 전에
@@ -149,6 +162,14 @@ export function PreviewDialog({
             // Delete · ⌘⌫ — 휴지통으로 (되돌리기 알림이 뜬다)
             else if (e.repeat) return; // 누르고 있다고 줄줄이 지우지 않게
             else if (e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) trash();
+            // Space — 파인더의 훑어보기처럼 다시 누르면 닫힌다. 영상·음악은 멈추고 튼다
+            else if (e.key === " " && !(e.target as Element).closest("a, button, input")) {
+              e.preventDefault();
+              const media = e.currentTarget.querySelector<HTMLMediaElement>("video, audio");
+              if (!media) close();
+              else if (media.paused) void media.play().catch(() => {});
+              else media.pause();
+            }
           }}
         >
           {item && current && (
@@ -192,7 +213,10 @@ export function PreviewDialog({
                   </a>
                 )}
                 {showInChat && (
-                  <Link href={`/?at=${item.id}`} prefetch={false} aria-label="채팅에서 보기" title="채팅에서 보기" className={toolClass} onClick={close} onNavigate={handOver(item.id, onShowInChat)}>
+                  <Link href={`/?at=${item.id}`} prefetch={false} aria-label="채팅에서 보기" title="채팅에서 보기" className={toolClass} onNavigate={(e) => {
+                      e.preventDefault();
+                      inChat(item.id);
+                    }}>
                     <MessageCircle className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                   </Link>
                 )}
@@ -253,7 +277,7 @@ export function PreviewDialog({
                 )}
                 onClick={kind === "image" ? undefined : close}
                 onTouchStart={(e) => {
-                  touch.current = kind === "image" || fromMedia(e.target) ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                  touch.current = kind === "image" || onControls(e.target, e.touches[0].clientY) ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY };
                 }}
                 onTouchEnd={(e) => {
                   const start = touch.current;
@@ -327,7 +351,7 @@ function TextPreview({ item }: { item: FileItem }) {
       onClick={(e) => e.stopPropagation()}
     >
       {cut && <p className="border-b border-line px-4 py-2 text-caption text-text-3">앞부분 {formatBytes(TEXT_LIMIT)}만 보여줘 — 전부 보려면 내려받기</p>}
-      <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-caption leading-relaxed text-text [overflow-wrap:anywhere]">
+      <pre ref={focusForKeys} tabIndex={0} className="min-h-0 flex-1 outline-none overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-caption leading-relaxed text-text [overflow-wrap:anywhere]">
         {failed ? "불러오지 못했어" : text === null ? "불러오는 중…" : text || "(비어 있음)"}
       </pre>
     </div>

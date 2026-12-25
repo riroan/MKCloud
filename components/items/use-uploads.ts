@@ -7,6 +7,7 @@ import { forgetFile, keepFile, keepProgress, newUploadId, takeOver } from "./upl
 import { useToast } from "@/components/ui/toast";
 import { beforeLogin, goingLogin, goLogin } from "@/lib/go-login";
 import type { FileItem } from "@/lib/files";
+import { quoted } from "@/lib/format";
 
 export type Upload = {
   key: number;
@@ -37,8 +38,8 @@ export function useDuplicateToast(onShow?: (item: FileItem) => void) {
     const text =
       same + back === 1
         ? restored
-          ? `"${item.name}" 은 휴지통에 있던 파일이라 되살렸어`
-          : `"${item.name}" 은 이미 있는 파일이야 — 새로 올리지 않았어`
+          ? `${quoted(item.name, "은", "는")} 휴지통에 있던 파일이라 되살렸어`
+          : `${quoted(item.name, "은", "는")} 이미 있는 파일이야 — 새로 올리지 않았어`
         : [same && `${same}개는 이미 있는 파일이라 새로 올리지 않았어`, back && `${back}개는 휴지통에 있던 거라 되살렸어`].filter(Boolean).join(" · ");
     toast(text, "ok", onShow && { label: "보기", onClick: () => onShow(item) }, "duplicate");
   };

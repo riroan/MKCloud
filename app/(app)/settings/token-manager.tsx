@@ -9,7 +9,7 @@ import { Button, IconButton } from "@/components/ui/button";
 import { Confirm } from "@/components/ui/confirm-button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
-import { formatDate } from "@/lib/format";
+import { formatDate, quoted } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export type TokenRow = { id: number; name: string; scope: string; createdAt: string; lastUsedAt: string | null };
@@ -117,7 +117,7 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
               </div>
               <Confirm
                 title="토큰을 지울까?"
-                description={`"${t.name}" 을 쓰는 단축어·서비스가 바로 멈추고, 되돌릴 수 없어.`}
+                description={`${quoted(t.name, "을", "를")} 쓰는 단축어·서비스가 바로 멈추고, 되돌릴 수 없어.`}
                 action="지우기"
                 onConfirm={() => remove(t.id)}
               >

@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import { expect } from "./expect";
 import { fileKind, inlineType, previewKind } from "../lib/file-kind";
-import { clock, dayKey, dayLabel, formatBytes, formatEta, groupByDay, splitLinks, timeLabel } from "../lib/format";
-import { missingExtension, withExtension, cleanName, contentDisposition } from "../lib/names";
+import { clock, dayKey, dayLabel, formatBytes, formatEta, asSeoulClock, groupByDay, quoted, splitLinks, timeLabel } from "../lib/format";
+import { byName } from "../lib/folders";
+import { cut, missingExtension, withExtension, cleanName, contentDisposition } from "../lib/names";
 import { parseRange } from "../lib/range";
 
 test("formatBytes: 단위와 자릿수", () => {
@@ -187,4 +188,27 @@ test("확장자를 붙인 이름 — 빈 이름은 막고 길이를 넘지 않�
   expect(withExtension("..", "")).toBe("");
   expect(withExtension("", "")).toBe("");
   expect(withExtension("가".repeat(253), ".jpg").length).toBe(255);
+});
+
+test("quoted: 받침에 맞는 조사", () => {
+  expect(quoted("사진", "을", "를")).toBe('"사진"을');
+  expect(quoted("메모", "을", "를")).toBe('"메모"를');
+  expect(quoted("사진".normalize("NFD"), "을", "를")).toContain('"을');
+  expect(quoted("a.pdf", "은", "는")).toBe('"a.pdf"는');
+  expect(quoted("v1.8", "은", "는")).toBe('"v1.8"은');
+  expect(quoted("", "을", "를")).toBe('""를');
+});
+
+test("asSeoulClock: 어느 시간대 서버에서도 시계가 서울을 가리킨다", () => {
+  const d = asSeoulClock(new Date("2026-12-10T15:30:00Z"));
+  expect([d.getDate(), d.getHours(), d.getMinutes()]).toEqual([11, 0, 30]);
+});
+
+test("cut: 이모지를 반으로 자르지 않는다", () => {
+  expect(cut("ab😀", 3)).toBe("ab");
+  expect(cut("ab😀", 4)).toBe("ab😀");
+});
+
+test("byName: 숫자는 크기 순", () => {
+  expect(["사진 10", "사진 2", "가"].sort(byName)).toEqual(["가", "사진 2", "사진 10"]);
 });

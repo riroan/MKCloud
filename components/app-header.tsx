@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { ArrowLeft, FolderClosed, MessageCircle, Settings, Trash2 } from "lucide-react";
+import { FolderClosed, MessageCircle, Settings, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BackLink } from "@/components/back-link";
 import { BrandMark } from "@/components/brand-mark";
 import { HeaderSizer } from "@/components/header-sizer";
 import { iconButtonClass } from "@/components/ui/button";
@@ -31,9 +32,7 @@ export function AppHeader({ title, view, narrow }: { title?: string; view?: "cha
       <div className={cn("@container mx-auto flex min-h-9 w-full items-center gap-2 px-3", view === "files" ? "max-w-5xl" : narrow ? "max-w-xl" : "max-w-3xl")}>
         {title ? (
           <>
-            <Link href="/" aria-label="뒤로" className={iconButtonClass}>
-              <ArrowLeft className="w-5 h-5" aria-hidden />
-            </Link>
+            <BackLink />
             <h1 className="min-w-0 truncate text-title font-semibold">{title}</h1>
           </>
         ) : (
