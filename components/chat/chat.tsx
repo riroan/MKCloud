@@ -213,7 +213,7 @@ export function Chat({
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
   const sentIds = new Set(sent.map((s) => s.id));
-  const pick = usePick(list, viewKey);
+  const { root: pickRoot, ...pick } = usePick(list, viewKey);
   useEffect(() => {
     if (!pick.selecting) return;
     const onKey = (e: KeyboardEvent) => {
@@ -480,6 +480,7 @@ export function Chat({
       {/* 타임라인 */}
       <main
         aria-busy={switching}
+        ref={pickRoot}
         {...pick.handlers}
         className={cn(
           "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-end gap-2.5 px-3 py-4 [overflow-anchor:none] transition-opacity duration-200",

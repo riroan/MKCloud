@@ -359,6 +359,11 @@ button:not(:disabled),
     display: flex;
   }
 }
+/* 채팅을 처음 여는 중 — 맨 아래로 자리를 잡기 전 (app/page.tsx) */
+[data-opening] main {
+  visibility: hidden;
+}
+
 /* ─── 채팅에서 여러 개 고르기 ─── */
 .pick-mark {
   display: none;

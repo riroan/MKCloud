@@ -38,6 +38,7 @@ import { ItemOpen } from "@/components/items/item-open";
 import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
 import { FolderMoveDialog } from "@/components/items/move-dialog";
 import { useItemActions, type ItemActions } from "@/components/items/use-item-actions";
+import { sweepFrom, useSweep } from "@/components/items/use-sweep";
 import { useUploads } from "@/components/items/use-uploads";
 import { Highlight } from "@/components/highlight";
 import { Thumb } from "@/components/items/thumb";
@@ -267,6 +268,11 @@ export function Browser({
       return next;
     });
   }, []);
+  const sweepRoot = useSweep<HTMLElement>({
+    order: () => latest.current.list.map((f) => f.id),
+    selected: () => latest.current.selected,
+    select: setSelected,
+  });
   const isSelecting = useCallback(() => latest.current.picked.length > 0, []);
   const selectAll = () => setSelected(new Set(list.map((f) => f.id)));
   const clearSelection = () => setSelected(new Set());
@@ -687,6 +693,7 @@ export function Browser({
       </div>
 
       <main
+        ref={sweepRoot}
         aria-busy={switching}
         className={cn(
           "mx-auto w-full max-w-5xl flex-1 px-3 py-3 pb-28 transition-opacity duration-200",
@@ -1109,9 +1116,13 @@ function usePressSelect(isSelecting: () => boolean, onToggle: (range: boolean) =
       fired.current = false;
       start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
       cancel();
+      const el = e.currentTarget as HTMLElement;
+      // 아이폰은 draggable 인 것을 길게 누르면 끌어 옮기기를 시작한다 — 손가락으로는 고르기만
+      el.draggable = false;
       timer.current = setTimeout(() => {
         fired.current = true;
         navigator.vibrate?.(10);
+        sweepFrom(el);
         onToggle(false);
       }, 450);
     },
@@ -1166,6 +1177,7 @@ const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where
   const press = usePressSelect(isSelecting, (range) => onToggle(item.id, range), onContextMenu);
   return (
     <li
+      data-sweep={item.id}
       draggable
       onDragStart={(e) => onDragItem(e, item)}
       {...press}
@@ -1207,6 +1219,7 @@ const GridCard = memo(function GridCard({ item, actions, selected, onToggle, whe
   const press = usePressSelect(isSelecting, (range) => onToggle(item.id, range), onContextMenu);
   return (
     <li
+      data-sweep={item.id}
       draggable
       onDragStart={(e) => onDragItem(e, item)}
       {...press}

@@ -63,6 +63,8 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
 
   return (
     <>
+      {/* 느린 연결에서는 옛 항목부터 조금씩 도착한다 — 다 와서 자리를 잡을 때까지 대화는 감춘다 (globals.css [data-opening]) */}
+      {firstLoad && <script dangerouslySetInnerHTML={{ __html: 'document.documentElement.dataset.opening=""' }} />}
       <AppHeader view="chat" />
       <Chat
         items={items}
@@ -84,9 +86,9 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
       {firstLoad && (
         <script
           dangerouslySetInnerHTML={{
-            __html: at
+            __html: "delete document.documentElement.dataset.opening;" + (at
               ? `[...document.querySelectorAll("main [data-keep]")].findLast(e=>e.dataset.keep<=${at})?.scrollIntoView({block:"center"})`
-              : "scrollTo(0,document.documentElement.scrollHeight)",
+              : "scrollTo(0,document.documentElement.scrollHeight)"),
           }}
         />
       )}

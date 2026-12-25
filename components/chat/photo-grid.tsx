@@ -28,7 +28,7 @@ export function PhotoGrid({ items, actions, picked }: { items: FileItem[]; actio
       <ul className="grid grid-cols-3 gap-0.5 overflow-hidden rounded-lg sm:grid-cols-4 md:grid-cols-5">
         {day.items.map((item) => (
           // 화면 밖 칸은 그리지 않는다. 비율을 칸 자체에 줘서 안 그려도 높이가 같다 — 스크롤이 튀지 않게
-          <li key={item.id} data-keep={item.id} data-pick={item.id} data-press className="relative aspect-square [-webkit-touch-callout:none] [content-visibility:auto] pointer-coarse:select-none">
+          <li key={item.id} data-keep={item.id} data-pick={item.id} data-sweep={item.id} data-press className="relative aspect-square [-webkit-touch-callout:none] [content-visibility:auto] pointer-coarse:select-none">
             <Tile item={item} actions={actions} />
             <PickMark on={picked.has(item.id)} label={item.name} className="absolute right-1.5 top-1.5" />
             {picked.has(item.id) && <span aria-hidden className="picked-tile" />}

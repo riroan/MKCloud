@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { sweepFrom, useSweep } from "@/components/items/use-sweep";
 import type { FileItem } from "@/lib/files";
 
 const PRESS_MS = 450;
@@ -20,9 +21,9 @@ export function usePick(list: FileItem[], viewKey: string) {
   const picked = useMemo(() => (ids.size ? list.filter((i) => ids.has(i.id)) : []), [ids, list]);
   const selecting = picked.length > 0;
 
-  const latest = useRef({ list, viewKey, selecting });
+  const latest = useRef({ list, viewKey, selecting, ids });
   useEffect(() => {
-    latest.current = { list, viewKey, selecting };
+    latest.current = { list, viewKey, selecting, ids };
   });
   const anchor = useRef<number | null>(null);
 
@@ -42,7 +43,13 @@ export function usePick(list: FileItem[], viewKey: string) {
   }, []);
   const clear = useCallback(() => setState((s) => ({ ...s, ids: NONE })), []);
 
-  // ─── 길게 누르기 ───
+  const root = useSweep<HTMLElement>({
+    order: () => latest.current.list.map((i) => i.id),
+    selected: () => latest.current.ids,
+    select: (ids) => setState({ viewKey: latest.current.viewKey, ids }),
+  });
+
+  // ─── 길게 누르기 (그대로 쓸면 이어서) ───
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const start = useRef<{ x: number; y: number } | null>(null);
   const fired = useRef(false); // 손을 뗄 때 오는 click 으로 사진이 열리지 않게
@@ -58,6 +65,7 @@ export function usePick(list: FileItem[], viewKey: string) {
       timer.current = setTimeout(() => {
         fired.current = true;
         navigator.vibrate?.(10);
+        sweepFrom(target);
         toggle(pickIds(target));
       }, PRESS_MS);
     },
@@ -84,5 +92,5 @@ export function usePick(list: FileItem[], viewKey: string) {
     },
   };
 
-  return { ids, picked, selecting, toggle, clear, handlers };
+  return { ids, picked, selecting, toggle, clear, handlers, root };
 }
