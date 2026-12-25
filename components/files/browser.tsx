@@ -55,7 +55,7 @@ import { useSaving } from "@/components/ui/use-saving";
 import { useToast } from "@/components/ui/toast";
 import { opensInApp } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
-import { folderPathLabel, folderTrail, type FolderItem } from "@/lib/folders";
+import { descendantIds, folderPathLabel, folderTrail, type FolderItem } from "@/lib/folders";
 import { formatBytes, formatDate, itemTitle } from "@/lib/format";
 import { excerpt, searchTerms } from "@/lib/search";
 import { cn } from "@/lib/utils";
@@ -75,6 +75,8 @@ type FolderDialog =
 
 // 앱 안에서 항목을 끌어 폴더에 놓을 때 쓰는 드래그 데이터 형식 (컴퓨터 파일 끌어 넣기와 구분)
 const DRAG_TYPE = "application/x-mkcloud-items";
+// 뒤에 폴더 번호를 붙인다 — 놓기 전에는 종류 이름만 읽을 수 있어서
+const DRAG_FOLDER = "application/x-mkcloud-folder-";
 
 // 다음에 열 때도 같은 보기로 — 서버가 첫 화면을 그 보기로 그리도록 쿠키에 적는다
 function rememberView(view: View) {
@@ -92,8 +94,8 @@ const SHORTCUTS: [string[], string][] = [
   [["⌘", "C"], "고른 글·사진 복사"],
   [["Space"], "고른 항목 훑어보기"],
   [["F2"], "이름 바꾸기"],
-  [["Delete"], "휴지통으로"],
-  [["⌘", "Z"], "휴지통·옮기기 되돌리기"],
+  [["Delete"], "휴지통으로 · 폴더 지우기"],
+  [["⌘", "Z"], "지우기·옮기기 되돌리기"],
   [["Esc"], "선택 해제"],
   [["?"], "이 목록"],
 ];
@@ -305,6 +307,12 @@ export function Browser({
       if (target?.closest?.('input:not([type="checkbox"]), textarea, [contenteditable]')) return;
       // 다이얼로그·메뉴가 열려 있으면 그쪽 키가 먼저
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      // 고른 게 없으면 화살표로 가 있는 것에 — 마우스로 누른 뒤 남은 포커스는 눈에 안 보이니 셈하지 않는다
+      const focused = picked.length === 0 ? document.querySelector<HTMLElement>("main li:has(> .nav-item:focus-visible)") : null;
+      const focusedFolder = subfolders.find((f) => String(f.id) === focused?.dataset.folder);
+      const focusedItem = list.find((f) => String(f.id) === focused?.dataset.sweep);
+      const targets = picked.length > 0 ? picked : focusedItem ? [focusedItem] : [];
+      const isDelete = e.key === "Delete" || (e.key === "Backspace" && e.metaKey);
       if (e.key === "?") {
         setHelpOpen(true);
       } else if (e.key === "/") {
@@ -319,10 +327,13 @@ export function Browser({
         e.preventDefault();
         if (picked[0].text === null && opensInApp(picked[0].name)) actions.preview(picked[0]);
         else actions.info(picked[0]);
-      } else if (e.key === "F2" && picked.length === 1) {
+      } else if (e.key === "F2" && focusedFolder && picked.length === 0) {
         e.preventDefault();
-        if (picked[0].text === null) actions.rename(picked[0]);
-        else actions.edit(picked[0]);
+        setFolderDialog({ mode: "rename", folder: focusedFolder });
+      } else if (e.key === "F2" && targets.length === 1) {
+        e.preventDefault();
+        if (targets[0].text === null) actions.rename(targets[0]);
+        else actions.edit(targets[0]);
       } else if (e.key === "ArrowUp" && (e.metaKey || e.altKey) && trail.length > 0 && !everywhere) {
         // ⌘↑ — 위 폴더로 (파인더처럼)
         e.preventDefault();
@@ -337,14 +348,17 @@ export function Browser({
         }
       } else if (e.key === "Escape" && picked.length > 0) {
         clearSelection();
-      } else if ((e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) && picked.length > 0) {
+      } else if (isDelete && focusedFolder) {
+        e.preventDefault();
+        setFolderDialog({ mode: "delete", folder: focusedFolder });
+      } else if (isDelete && targets.length > 0) {
         e.preventDefault();
         // 다음 항목으로 포커스를 옮겨 둔다 — 지운 줄과 함께 사라지면 화살표가 맨 위에서 다시 시작한다
-        const gone = new Set(picked.map((f) => f.id));
+        const gone = new Set(targets.map((f) => f.id));
         const last = list.findLastIndex((f) => gone.has(f.id));
         const after = list.slice(last + 1).find((f) => !gone.has(f.id)) ?? list.findLast((f) => !gone.has(f.id));
         if (after) document.querySelector<HTMLElement>(`main [data-sweep="${after.id}"] .nav-item`)?.focus();
-        actions.trash(picked);
+        actions.trash(targets);
         clearSelection();
       }
     };
@@ -362,12 +376,25 @@ export function Browser({
     if (ids.length === 1 && item.text === null) setDownloadDrag(e, item);
     e.dataTransfer.effectAllowed = "copyMove";
   }, []);
+  const onDragFolder = (e: React.DragEvent, folder: FolderItem) => {
+    e.dataTransfer.clearData(); // 폴더 링크의 주소가 딸려 가지 않게
+    e.dataTransfer.setData(DRAG_FOLDER + folder.id, "1");
+    e.dataTransfer.effectAllowed = "move";
+  };
+  const draggedFolder = (e: React.DragEvent) => {
+    const type = e.dataTransfer.types.find((t) => t.startsWith(DRAG_FOLDER));
+    return type ? folders.find((f) => String(f.id) === type.slice(DRAG_FOLDER.length)) : undefined;
+  };
+  // 제자리나 자기 안으로는 옮길 수 없다
+  const canPut = (folder: FolderItem, target: number | null) =>
+    folder.parentId !== target && (target === null || !descendantIds(folders, folder.id).includes(target));
   const dropProps = (target: number | null) => ({
     "data-drop-folder": target ?? "root",
     onDragOver: (e: React.DragEvent) => {
       // 컴퓨터에서 끌어온 파일 — 놓는 건 창 전체가 받고(useFileDrop), 여기서는 어느 폴더인지만 표시
       if (e.dataTransfer.types.includes("Files")) return setDropTarget(target ?? "root");
-      if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+      const folder = draggedFolder(e);
+      if (folder ? !canPut(folder, target) : !e.dataTransfer.types.includes(DRAG_TYPE)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       setDropTarget(target ?? "root");
@@ -376,6 +403,11 @@ export function Browser({
     onDrop: (e: React.DragEvent) => {
       const raw = e.dataTransfer.getData(DRAG_TYPE);
       setDropTarget(null);
+      const folder = draggedFolder(e);
+      if (folder && canPut(folder, target)) {
+        e.preventDefault();
+        return void moveFolder(folder, target);
+      }
       if (!raw) return;
       e.preventDefault();
       const ids = new Set<number>(JSON.parse(raw));
@@ -417,9 +449,13 @@ export function Browser({
   };
   const moveFolder = async (folder: FolderItem, parentId: number | null) => {
     try {
-      await api(`/api/folders/${folder.id}`, "PATCH", { parentId });
-      toast("폴더를 옮겼어");
-      refresh();
+      const put = async (to: number | null) => {
+        await api(`/api/folders/${folder.id}`, "PATCH", { parentId: to });
+        refresh();
+      };
+      await put(parentId);
+      const name = folders.find((f) => f.id === parentId)?.name;
+      toast(`"${name ?? "내 파일"}" 폴더로 옮겼어`, "ok", { label: "되돌리기", onClick: () => void put(folder.parentId).catch(folderFailed) });
     } catch (e) {
       folderFailed(e);
     }
@@ -427,8 +463,11 @@ export function Browser({
   const deleteFolder = async (folder: FolderItem) => {
     setFolderDialog(null);
     try {
-      const { trashed } = await api<{ trashed: number }>(`/api/folders/${folder.id}`, "DELETE");
-      toast(trashed > 0 ? `폴더를 지웠어 — 안에 있던 ${trashed}개는 휴지통으로` : "폴더를 지웠어");
+      const { trashed, undo } = await api<{ trashed: number; undo: object }>(`/api/folders/${folder.id}`, "DELETE");
+      toast(trashed > 0 ? `폴더를 지웠어 — 안에 있던 ${trashed}개는 휴지통으로` : "폴더를 지웠어", "ok", {
+        label: "되돌리기",
+        onClick: () => void api("/api/folders/restore", "POST", undo).then(refresh, folderFailed),
+      });
       refresh();
     } catch (e) {
       folderFailed(e);
@@ -781,11 +820,16 @@ export function Browser({
         ) : view === "list" ? (
           <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
             {subfolders.map((f) => (
-              <li
+              <FolderBox
                 key={`d${f.id}`}
+                folder={f}
+                onAction={setFolderDialog}
+                onDragStart={(e) => onDragFolder(e, f)}
                 {...dropProps(f.id)}
                 className={cn("flex items-center gap-3 py-2 pl-3 pr-2", isDropTarget(f.id) && "bg-accent/15")}
               >
+                {/* 체크박스 자리 — 파일과 아이콘 줄을 맞춘다 */}
+                <span aria-hidden className="select-box w-4.5 shrink-0" />
                 <Link href={folderHref(f.id)} className="nav-item flex min-w-0 flex-1 items-center gap-3 rounded-md">
                   <FolderTile />
                   <span className="min-w-0">
@@ -795,8 +839,7 @@ export function Browser({
                     <span className="block text-micro tabular-nums text-text-3">{folderSummary(folders, f.id, counts)}</span>
                   </span>
                 </Link>
-                <FolderMenu folder={f} onAction={setFolderDialog} />
-              </li>
+              </FolderBox>
             ))}
             {list.slice(0, count).map((item) => (
               <ListRow key={item.id} {...itemProps(item)} />
@@ -805,8 +848,11 @@ export function Browser({
         ) : (
           <ul className="file-grid grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {subfolders.map((f) => (
-              <li
+              <FolderBox
                 key={`d${f.id}`}
+                folder={f}
+                onAction={setFolderDialog}
+                onDragStart={(e) => onDragFolder(e, f)}
                 {...dropProps(f.id)}
                 className={cn(
                   "flex items-center gap-1 rounded-lg border border-line bg-surface py-2 pl-2 pr-0.5 sm:gap-2 sm:pl-2.5 sm:pr-1",
@@ -822,8 +868,7 @@ export function Browser({
                     <span className="block truncate text-micro tabular-nums text-text-3">{folderSummary(folders, f.id, counts)}</span>
                   </span>
                 </Link>
-                <FolderMenu folder={f} onAction={setFolderDialog} />
-              </li>
+              </FolderBox>
             ))}
             {/* 폴더 줄이 끝나면 새 줄에서 파일 시작 */}
             {subfolders.length > 0 && list.length > 0 && <li className="col-span-full h-0" aria-hidden />}
@@ -971,9 +1016,27 @@ function FolderTile({ small }: { small?: boolean }) {
   );
 }
 
-function FolderMenu({ folder, onAction }: { folder: FolderItem; onAction: (dialog: FolderDialog) => void }) {
+/** 폴더 하나의 줄·카드와 그 메뉴 — 파일처럼 오른쪽 클릭하거나 길게 눌러도 메뉴가 열린다 */
+function FolderBox({
+  folder,
+  onAction,
+  className,
+  children,
+  ...drag
+}: { folder: FolderItem; onAction: (dialog: FolderDialog) => void } & React.ComponentProps<"li">) {
+  const { menu, onContextMenu } = useContextMenu();
+  const press = usePressSelect(never, () => menu.onOpenChange(true), onContextMenu, false);
   return (
-    <Menu.Root>
+    <li data-folder={folder.id} draggable {...drag} {...press} className={cn(pressClass, className)}>
+      {children}
+      <FolderMenu folder={folder} onAction={onAction} {...menu} />
+    </li>
+  );
+}
+
+function FolderMenu({ folder, onAction, ...menu }: { folder: FolderItem; onAction: (dialog: FolderDialog) => void; open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <Menu.Root {...menu}>
       <Menu.Trigger aria-label={`${folder.name} 폴더 메뉴`} title="더 보기" className={iconButtonClass}>
         <MoreHorizontal className="w-4 h-4" aria-hidden />
       </Menu.Trigger>
@@ -1096,6 +1159,7 @@ function Checkbox({ item, selected, onToggle, className }: Pick<ItemProps, "item
 }
 
 // 터치에서 길게 누르면 iOS 의 사진 저장·글자 선택 메뉴 대신 고르기가 되게
+const never = () => false;
 const pressClass = "[-webkit-touch-callout:none] pointer-coarse:select-none";
 
 /**
@@ -1104,7 +1168,7 @@ const pressClass = "[-webkit-touch-callout:none] pointer-coarse:select-none";
  * - 이미 고른 게 있으면 항목을 눌러도 열지 않고 고르기/풀기만 (Shift 누르면 범위).
  * 내려받기·복사·⋯ 메뉴·체크박스는 그대로 동작한다.
  */
-function usePressSelect(isSelecting: () => boolean, onToggle: (range: boolean) => void, onContextMenu: (e: React.MouseEvent) => void) {
+function usePressSelect(isSelecting: () => boolean, onToggle: (range: boolean) => void, onContextMenu: (e: React.MouseEvent) => void, sweeps = true) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const start = useRef<{ x: number; y: number } | null>(null);
   // 길게 눌러 골랐는지 — 손을 뗄 때 오는 click 으로 항목이 열리지 않게 막는다
@@ -1123,7 +1187,7 @@ function usePressSelect(isSelecting: () => boolean, onToggle: (range: boolean) =
       timer.current = setTimeout(() => {
         fired.current = true;
         navigator.vibrate?.(10);
-        sweepFrom(el);
+        if (sweeps) sweepFrom(el); // 떼지 않고 그으면 이어서 골라진다
         onToggle(false);
       }, 450);
     },

@@ -8,7 +8,7 @@ export function Empty({ icon: Icon, title, children, action }: { icon: LucideIco
         <Icon className="h-6 w-6" />
       </span>
       <p className="text-title font-semibold">{title}</p>
-      {children && <p className="max-w-xs text-body-s text-text-3">{children}</p>}
+      {children && <p className="max-w-xs text-balance text-body-s text-text-3">{children}</p>}
       {action && <div className="mt-3 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );

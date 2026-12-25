@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import * as RD from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
+import { returnFocus } from "./return-focus";
 
 // 폰 키보드가 가린 높이를 --kb, 남은 높이를 --vvh 에 적는다. 아이폰은 키보드가 떠도 화면 크기가 그대로라
 // 아래에 붙은 시트가 키보드 뒤로 숨는다 — 이 값만큼 올린다 (globals.css .dialog-content).
@@ -58,6 +59,7 @@ export function Dialog({
             e.preventDefault();
             (content.querySelector<HTMLElement>("[data-autofocus]") ?? content).focus();
           }}
+          onCloseAutoFocus={(e) => returnFocus(e)}
           tabIndex={-1}
           // 닫히는 애니메이션 동안에도 버튼이 화면에 남아 있다 — 두 번 눌러도 다시 실행되지 않게 막는다
           inert={!open}

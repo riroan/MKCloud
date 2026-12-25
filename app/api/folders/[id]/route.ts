@@ -38,12 +38,14 @@ export const PATCH = withUser<IdCtx>(async (req, userId, ctx) => {
 });
 
 // DELETE /api/folders/:id — 폴더 지우기. 하위 폴더까지 지워지고, 안에 있던 항목은 휴지통으로 간다
-// (복원하면 폴더 없이 최상위로 돌아온다).
+// (휴지통에서 복원하면 폴더 없이 최상위로 돌아온다). 응답의 undo 를 POST /api/folders/restore 로 보내면 폴더째 되돌아온다.
 export const DELETE = withUser<IdCtx>(async (_req, userId, ctx) => {
   const id = await idParam(ctx);
   const folder = await prisma.folder.findFirst({ where: { id, userId }, select: { id: true } });
   if (!folder) throw notFound();
-  const ids = descendantIds(await listFolders(userId), id);
+  const all = await listFolders(userId);
+  const ids = descendantIds(all, id);
+  const held = await prisma.file.findMany({ where: { userId, folderId: { in: ids } }, select: { id: true, folderId: true, deletedAt: true } });
   const [trashed] = await prisma.$transaction([
     prisma.file.updateMany({
       where: { userId, folderId: { in: ids }, deletedAt: null },
@@ -52,5 +54,13 @@ export const DELETE = withUser<IdCtx>(async (_req, userId, ctx) => {
     // 하위 폴더는 FK cascade, 파일의 folderId 는 SET NULL
     prisma.folder.delete({ where: { id } }),
   ]);
-  return NextResponse.json({ ok: true, trashed: trashed.count });
+  const byId = new Map(all.map((f) => [f.id, f]));
+  const files = new Map<number, { folderId: number; trashed: number[]; already: number[] }>();
+  for (const f of held) {
+    const at = files.get(f.folderId!) ?? { folderId: f.folderId!, trashed: [], already: [] };
+    (f.deletedAt ? at.already : at.trashed).push(f.id); // 원래 휴지통에 있던 것은 자리만 되돌린다
+    files.set(f.folderId!, at);
+  }
+  const undo = { folders: ids.map((i) => byId.get(i)!), files: [...files.values()] };
+  return NextResponse.json({ ok: true, trashed: trashed.count, undo });
 });

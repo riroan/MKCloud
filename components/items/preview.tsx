@@ -7,6 +7,7 @@ import * as RD from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Link2, MessageCircle, Music, Star, Trash2, X } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { returnFocus } from "@/components/ui/return-focus";
 import { useKeep } from "@/components/ui/use-keep";
 import { opensInApp, previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
@@ -24,6 +25,11 @@ import type { ItemActions } from "./use-item-actions";
 
 const viewable = (i: FileItem) => i.text === null && opensInApp(i.name);
 const toolClass = cn(iconButtonClass, "h-11 w-11 text-white/85 hover:bg-white/10 hover:text-white sm:h-9 sm:w-9");
+
+/** 목록에서 이 항목이 있는 자리. 앨범이면 그 칸 (마지막 "+21" 칸은 가려진 것까지) — 감싼 것보다 안쪽이 뒤에 온다 */
+const placeOf = (id: number) =>
+  document.querySelector<HTMLElement>(`main [data-sweep="${id}"]`) ??
+  Array.from(document.querySelectorAll<HTMLElement>("main [data-pick]")).findLast((el) => el.dataset.pick!.split(",").includes(String(id)));
 
 // 사진·영상·음악·글·코드·PDF 를 화면 가득 보기. 지금 화면의 볼 수 있는 항목끼리 ← → 키, 양옆 버튼, 좌우로 밀기로 넘겨 본다.
 // 버튼은 폰에서는 엄지가 닿는 아래에, 맥에서는 위 오른쪽에.
@@ -81,7 +87,14 @@ export function PreviewDialog({
     setEnter(target === next ? "right" : "left");
     onNavigate?.(target);
   };
+  const firstSeen = useRef<number | null>(null);
   const close = () => {
+    // 넘겨 보다 닫으면 마지막에 본 것이 보이는 데로 — 사진 앱처럼. 이미 보이면 그대로 둔다
+    const place = item && item.id !== firstSeen.current ? placeOf(item.id) : null;
+    if (place) {
+      const { top, bottom } = place.getBoundingClientRect();
+      if (top < 100 || bottom > window.innerHeight - 90) place.scrollIntoView({ block: "center", behavior: "instant" });
+    }
     setEnter(null);
     setBars(true);
     onClose();
@@ -119,8 +132,10 @@ export function PreviewDialog({
           tabIndex={-1}
           onOpenAutoFocus={(e) => {
             e.preventDefault();
+            firstSeen.current = item?.id ?? null;
             (e.currentTarget as HTMLElement).focus();
           }}
+          onCloseAutoFocus={(e) => returnFocus(e, item && item.id !== firstSeen.current ? placeOf(item.id)?.querySelector<HTMLElement>(".nav-item, button, a") : null)}
           // 알림의 "되돌리기" 를 눌러도 미리보기가 닫히지 않게. 눌린 알림은 이 이벤트가 오기 전에
           // 이미 사라졌을 수 있다 (화면에서 떨어진 요소) — 그때도 닫지 않는다.
           onInteractOutside={(e) => {
