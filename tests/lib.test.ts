@@ -2,7 +2,7 @@ import { test } from "node:test";
 import { expect } from "./expect";
 import { fileKind, inlineType, previewKind } from "../lib/file-kind";
 import { clock, dayKey, dayLabel, formatBytes, formatEta, groupByDay, splitLinks, timeLabel } from "../lib/format";
-import { missingExtension, cleanName, contentDisposition } from "../lib/names";
+import { missingExtension, withExtension, cleanName, contentDisposition } from "../lib/names";
 import { parseRange } from "../lib/range";
 
 test("formatBytes: 단위와 자릿수", () => {
@@ -177,4 +177,14 @@ test("새 이름에 확장자를 빠뜨리면 원래 것을 알려준다", () =>
   expect(missingExtension("회의 2026.12", "회의")).toBe("");
   expect(missingExtension("README", "읽어줘")).toBe("");
   expect(missingExtension("사진.jpg", "")).toBe("");
+});
+
+test("확장자를 붙인 이름 — 빈 이름은 막고 길이를 넘지 않는다", () => {
+  expect(missingExtension("묶음.tar.gz", "백업")).toBe(".tar.gz");
+  expect(withExtension("여행", ".jpg")).toBe("여행.jpg");
+  expect(withExtension("여행.", ".jpg")).toBe("여행.jpg");
+  expect(withExtension("...", ".jpg")).toBe("");
+  expect(withExtension("..", "")).toBe("");
+  expect(withExtension("", "")).toBe("");
+  expect(withExtension("가".repeat(253), ".jpg").length).toBe(255);
 });

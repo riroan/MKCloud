@@ -257,6 +257,9 @@ export function ImageStage({
   }, []);
 
   const retry = () => {
+    view.current = { s: 1, x: 0, y: 0 };
+    setZoomed(false);
+    setLoaded(false);
     setSrc(viewSrc(item));
     setFailed(false);
   };

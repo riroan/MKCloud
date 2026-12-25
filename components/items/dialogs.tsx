@@ -2,7 +2,7 @@
 
 import { Fragment, useState } from "react";
 import { Copy, Share } from "lucide-react";
-import { dropEditDraft, readEditDraft, writeEditDraft } from "./edit-draft";
+import { currentBase, draftSaved, dropEditDraft, readEditDraft, writeEditDraft } from "./edit-draft";
 import { MoveDialog } from "./move-dialog";
 import { PreviewDialog } from "./preview";
 import type { SaveTextResult, useItemActions } from "./use-item-actions";
@@ -14,7 +14,7 @@ import { useKeep } from "@/components/ui/use-keep";
 import { useSaving } from "@/components/ui/use-saving";
 import { Input } from "@/components/ui/input";
 import { KIND_LABELS } from "@/lib/file-kind";
-import { missingExtension } from "@/lib/names";
+import { missingExtension, withExtension } from "@/lib/names";
 import type { FileItem } from "@/lib/files";
 import { clock, formatBytes } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
@@ -97,13 +97,13 @@ function RenameForm({ item, onClose, onRename }: { item: FileItem; onClose: () =
   // 이름을 통째로 새로 쓰면 확장자가 빠져 사진이 사진으로 안 열린다 — 확장자를 안 썼으면 원래 것을 붙인다
   const trimmed = name.trim();
   const added = item.text === null ? missingExtension(item.name, trimmed) : "";
+  const next = withExtension(trimmed, added);
   return (
     <form
       className="mt-4"
       onSubmit={(e) => {
         e.preventDefault();
-        const next = (added ? trimmed.replace(/\.+$/, "") : trimmed) + added;
-        void run(async () => !trimmed || next === item.name || onRename(item, next));
+        if (next) void run(async () => next === item.name || onRename(item, next));
       }}
     >
       <Input
@@ -119,12 +119,12 @@ function RenameForm({ item, onClose, onRename }: { item: FileItem; onClose: () =
           e.target.setSelectionRange(0, dot > 0 ? dot : item.name.length);
         }}
       />
-      {added && <p className="mt-2 text-caption text-text-3">확장자 {added} 는 그대로 붙여 둘게</p>}
+      {added && next && <p className="mt-2 text-caption text-text-3">확장자 {added} 는 그대로 붙여 둘게</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onClose}>
           취소
         </Button>
-        <Button type="submit" disabled={!trimmed || busy}>
+        <Button type="submit" disabled={!next || busy}>
           바꾸기
         </Button>
       </div>
@@ -303,11 +303,14 @@ export function EditNoteDialog({
 
 function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () => void; onSave: SaveText }) {
   const [draft, setDraft] = useState(() => readEditDraft(item.id) ?? { id: item.id, base: item.text ?? "", text: item.text ?? "" });
-  // 다른 기기가 먼저 고친 본문 — 보여 주고, 덮을지는 사람이 정한다
-  const [theirs, setTheirs] = useState<string | null>(null);
+  // 다른 기기가 먼저 고친 본문 — 보여 주고, 덮을지는 사람이 정한다. 담아 둔 글의 base 는 바꾸지 않는다:
+  // 바꿔 두면 닫았다 다시 열었을 때 알리지 않고 덮게 된다
+  const [theirs, setTheirs] = useState<string | null>(() => (draft.base === item.text ? null : item.text));
   const { busy, run } = useSaving(onClose);
+  const toast = useToast();
 
-  const change = (next: typeof draft) => {
+  const change = (text: string) => {
+    const next = { id: item.id, base: currentBase(item.id, draft.base), text };
     setDraft(next);
     writeEditDraft(next);
   };
@@ -319,18 +322,18 @@ function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () =
       onSubmit={(e) => {
         e.preventDefault();
         if (!trimmed) return;
-        void run(async () => {
-          if (trimmed !== draft.base || theirs !== null) {
-            const result = await onSave(item, trimmed, draft.base);
+        void run(async (isOpen) => {
+          const base = theirs ?? currentBase(item.id, draft.base);
+          if (trimmed !== base) {
+            const result = await onSave(item, trimmed, base);
             if (!result.ok) {
-              if (result.theirs !== undefined) {
-                setTheirs(result.theirs);
-                change({ ...draft, base: result.theirs });
-              }
+              if (result.theirs === undefined) return false;
+              if (isOpen()) setTheirs(result.theirs);
+              else toast("다른 기기에서 먼저 고쳐서 저장하지 않았어 — 메모 고치기를 다시 열면 고를 수 있어", "error");
               return false;
             }
           }
-          dropEditDraft(item.id);
+          draftSaved(item.id, draft.base, trimmed);
           return true;
         });
       }}
@@ -342,7 +345,7 @@ function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () =
         onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
         value={draft.text}
         readOnly={busy}
-        onChange={(e) => change({ ...draft, text: e.target.value })}
+        onChange={(e) => change(e.target.value)}
         aria-label="메모 내용"
         maxLength={20000}
         // 견줄 글이 같이 보일 때는 줄인다 — 큰 글자에서도 버튼이 화면 안에 들게

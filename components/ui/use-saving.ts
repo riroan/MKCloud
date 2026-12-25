@@ -10,10 +10,10 @@ export function useSaving(onClose: () => void) {
     open.current = true;
     return () => void (open.current = false);
   }, []);
-  const run = async (save: () => Promise<boolean>) => {
+  const run = async (save: (isOpen: () => boolean) => Promise<boolean>) => {
     if (busy) return;
     setBusy(true);
-    const ok = await save();
+    const ok = await save(() => open.current);
     setBusy(false);
     // 기다리는 사이 직접 닫고 다른 창을 열었으면 그 창은 건드리지 않는다
     if (ok && open.current) onClose();

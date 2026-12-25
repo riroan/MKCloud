@@ -75,7 +75,21 @@ export async function storedSize(userId: number, storeName: string): Promise<num
   }
 }
 
-export function readStored(userId: number, storeName: string, range?: { start: number; end: number }) {
-  const stream = createReadStream(/*turbopackIgnore: true*/ storagePath(userId, storeName), range);
-  return Readable.toWeb(stream) as unknown as ReadableStream<Uint8Array>;
+/** 본문 읽기. 처음 읽을 때 연다 — 받는 쪽이 읽기도 전에 끊기면(HEAD 포함) 열린 파일이 남기 때문 */
+export function readStored(userId: number, storeName: string, range?: { start: number; end: number }): ReadableStream<Uint8Array> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        reader ??= (
+          Readable.toWeb(createReadStream(/*turbopackIgnore: true*/ storagePath(userId, storeName), range)) as unknown as ReadableStream<Uint8Array>
+        ).getReader();
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      cancel: (reason) => reader?.cancel(reason),
+    },
+    { highWaterMark: 0 },
+  );
 }
