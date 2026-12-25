@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import { notifySupported, setNotify, useNotifyEnabled } from "@/components/items/notify";
+import { notifySupported, onPhone, setNotify, useNotifyEnabled } from "@/components/items/notify";
 
 const noop = () => () => {};
 
@@ -11,7 +11,12 @@ export function NotifyToggle() {
   const supported = useSyncExternalStore(noop, notifySupported, () => true);
   const [denied, setDenied] = useState(false);
 
-  if (!supported) return <p className="text-body-s text-text-3">이 브라우저는 알림을 지원하지 않아.</p>;
+  if (!supported)
+    return (
+      <p className="text-body-s text-text-3">
+        {onPhone() ? "폰은 앱을 벗어나면 멈춰서 알림을 받을 수 없어. 맥에서 켜 두면 폰에서 보낸 걸 알려줘." : "이 브라우저는 알림을 지원하지 않아."}
+      </p>
+    );
   return (
     <>
       <label className="flex cursor-pointer items-center justify-between gap-4">
