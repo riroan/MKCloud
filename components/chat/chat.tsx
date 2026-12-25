@@ -573,7 +573,7 @@ export function Chat({
         {/* 여기가 가까워지면 이전 항목을 이어서 그리거나 받아온다 */}
         {kind !== "image" && kind !== "video" && <FloatingDate onPick={toDay} />}
         <div ref={sentinel} aria-hidden className="h-px" />
-        <KeepPlace first={shown[0]?.id} viewKey={viewKey} onMoved={onPlaceKept} />
+        <KeepPlace first={shown[0]?.id} count={shown.length} viewKey={viewKey} onMoved={onPlaceKept} />
         {olderAt && shown.length === list.length && (
           <Link href={`/?at=${olderAt}`} className="self-center rounded-full bg-elevated px-4 py-2 text-caption font-semibold text-text-2">
             더 이전 대화 보기

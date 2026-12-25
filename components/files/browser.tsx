@@ -239,11 +239,18 @@ export function Browser({
   // 누른 즉시 반응하고, 목록은 새 결과가 올 때까지 흐려진다
   const [switching, startSwitch] = useTransition();
   const [active, setActive] = useOptimistic({ starred, shared, sort });
-  const go = (next: Parameters<typeof hrefFor>[0]) =>
+  // 아직 결과가 안 온 것에 이어 누르면 거기에 얹는다 — 검색하자마자 별을 눌러도 검색어가 사라지지 않게
+  const wanted = useRef<Parameters<typeof hrefFor>[0]>({});
+  useEffect(() => {
+    if (!switching) wanted.current = {};
+  }, [switching]);
+  const go = (next: Parameters<typeof hrefFor>[0]) => {
+    const all = (wanted.current = { ...wanted.current, ...next });
     startSwitch(() => {
-      setActive({ starred: next.starred ?? starred, shared: next.shared ?? shared, sort: (next.sort as typeof sort) ?? sort });
-      router.replace(hrefFor(next), { scroll: false });
+      setActive({ starred: all.starred ?? starred, shared: all.shared ?? shared, sort: (all.sort as typeof sort) ?? sort });
+      router.replace(hrefFor(all), { scroll: false });
     });
+  };
   const [loadingMore, startMore] = useTransition();
   const viewKey = [folderId, query, starred, shared, all, sort].join("|");
   const gaveUp = useLeaving(files);
@@ -254,7 +261,7 @@ export function Browser({
     [moreHref, loadingMore, switching, router, gaveUp],
   );
   const { count, sentinel } = useGrow(list.length, viewKey, loadMore);
-  const folderHref = (id: number | null) => hrefFor({ folder: id, q: "", starred: false, shared: false, all: false });
+  const folderHref = (id: number | null) => hrefFor({ folder: id, q: "", starred: false, shared: false, all: false, ...(all && { sort: "date" }) }); // 전체 보기의 크기순은 거기서만
 
   const [search, onSearch] = useSearchBox(query, String(folderId), (q) => go({ q }));
 
@@ -332,6 +339,11 @@ export function Browser({
         clearSelection();
       } else if ((e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) && picked.length > 0) {
         e.preventDefault();
+        // 다음 항목으로 포커스를 옮겨 둔다 — 지운 줄과 함께 사라지면 화살표가 맨 위에서 다시 시작한다
+        const gone = new Set(picked.map((f) => f.id));
+        const last = list.findLastIndex((f) => gone.has(f.id));
+        const after = list.slice(last + 1).find((f) => !gone.has(f.id)) ?? list.findLast((f) => !gone.has(f.id));
+        if (after) document.querySelector<HTMLElement>(`main [data-sweep="${after.id}"] .nav-item`)?.focus();
         actions.trash(picked);
         clearSelection();
       }
@@ -616,7 +628,7 @@ export function Browser({
                 onClick={(e) => {
                   if (e.metaKey || e.ctrlKey || e.shiftKey) return;
                   e.preventDefault();
-                  go({ starred: !starred });
+                  go({ starred: !active.starred });
                 }}
                 aria-label="즐겨찾기만 보기"
                 aria-current={active.starred || undefined}
@@ -632,7 +644,7 @@ export function Browser({
                 onClick={(e) => {
                   if (e.metaKey || e.ctrlKey || e.shiftKey) return;
                   e.preventDefault();
-                  go({ shared: !shared });
+                  go({ shared: !active.shared });
                 }}
                 aria-label="공유 중인 것만 보기"
                 aria-current={active.shared || undefined}
@@ -1099,6 +1111,8 @@ function usePressSelect(isSelecting: () => boolean, onToggle: (range: boolean) =
   const cancel = () => clearTimeout(timer.current);
   return {
     onTouchStart: (e: React.TouchEvent) => {
+      // 열린 ⋯ 메뉴를 누른 것도 여기로 올라온다 (포털) — 메뉴를 오래 눌렀다고 뒤의 파일이 골라지지 않게
+      if (!e.currentTarget.contains(e.target as Node)) return;
       fired.current = false;
       start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
       cancel();

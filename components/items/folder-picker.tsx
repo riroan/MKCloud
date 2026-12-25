@@ -19,6 +19,7 @@ export function FolderPicker({
   selected,
   onSelect,
   onConfirm,
+  onFound,
 }: {
   label: string;
   /** 최상위를 부르는 말 */
@@ -29,6 +30,8 @@ export function FolderPicker({
   selected: number | null;
   onSelect: (id: number | null) => void;
   onConfirm: (id: number | null) => void;
+  /** 찾은 폴더가 있는지 — 없으면 고른 것도 안 보이니 옮기지 못하게 */
+  onFound: (found: boolean) => void;
 }) {
   const [find, setFind] = useState("");
   const list = useRef<HTMLDivElement>(null);
@@ -71,6 +74,7 @@ export function FolderPicker({
             setFind(text);
             // 고른 것이 걸러져 안 보이면 첫 결과를 — 안 보이는 곳으로 옮기지 않게
             const found = hits(text);
+            onFound(!text.trim() || found.length > 0);
             if (text.trim() && found.length > 0 && !found.some((f) => f.id === selected)) onSelect(found[0].id);
           }}
           onKeyDown={(e) => {

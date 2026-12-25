@@ -56,6 +56,7 @@ function MoveForm({
   const [newName, setNewName] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState(true);
 
   /** 적어 둔 이름의 폴더. 고른 폴더 안에 같은 이름이 있으면 그것을, 없으면 만든다 */
   const createFolder = async (): Promise<FolderItem | null> => {
@@ -69,6 +70,7 @@ function MoveForm({
     try {
       const folder = same ?? (await api<{ folder: FolderItem }>("/api/folders", "POST", { name, parentId: selected })).folder;
       if (!same) setCreated((c) => [...c, folder]);
+      setFound(true);
       setSelected(folder.id);
       setNewName(null);
       return folder;
@@ -96,13 +98,14 @@ function MoveForm({
 
   return (
     <div className="mt-4">
-      <FolderPicker key={created.length} label="폴더" rootLabel="폴더 없음 (최상위)" folders={all} selected={selected} onSelect={setSelected} onConfirm={(id) => void confirm(id)} />
+      <FolderPicker key={created.length} label="폴더" rootLabel="폴더 없음 (최상위)" folders={all} selected={selected} onSelect={setSelected} onConfirm={(id) => void confirm(id)} onFound={setFound} />
 
       {newName === null ? (
         <button
           type="button"
+          disabled={!found}
           onClick={() => setNewName("")}
-          className="mt-2 flex items-center gap-2 rounded-md px-2.5 py-2 text-body-s text-accent hover:bg-elevated"
+          className="mt-2 flex disabled:opacity-50 items-center gap-2 rounded-md px-2.5 py-2 text-body-s text-accent hover:bg-elevated"
         >
           <FolderPlus className="w-4 h-4" aria-hidden />
           {selected === null ? "새 폴더" : `"${nameOf(selected)}" 안에 새 폴더`}
@@ -116,7 +119,7 @@ function MoveForm({
           }}
         >
           <Input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="폴더 이름" aria-label="새 폴더 이름" maxLength={255} />
-          <Button type="submit" variant="tonal" disabled={busy} className="min-h-11 shrink-0">
+          <Button type="submit" variant="tonal" disabled={busy || !found} className="min-h-11 shrink-0">
             만들기
           </Button>
         </form>
@@ -128,7 +131,7 @@ function MoveForm({
         </Button>
         <Button
           type="button"
-          disabled={busy || (items.length === 1 && selected === current && !newName?.trim())}
+          disabled={busy || !found || (items.length === 1 && selected === current && !newName?.trim())}
           onClick={() => void confirm(selected)}
         >
           옮기기
@@ -170,6 +173,7 @@ function FolderMoveForm({
   onMove: (folder: FolderItem, parentId: number | null) => void;
 }) {
   const [selected, setSelected] = useState<number | null>(folder.parentId);
+  const [found, setFound] = useState(true);
   const blocked = new Set(descendantIds(folders, folder.id));
   const confirm = (to: number | null) => {
     if (to === folder.parentId) return;
@@ -178,14 +182,14 @@ function FolderMoveForm({
   };
   return (
     <div className="mt-4">
-      <FolderPicker label="옮길 곳" rootLabel="최상위" folders={folders} hidden={blocked} selected={selected} onSelect={setSelected} onConfirm={confirm} />
+      <FolderPicker label="옮길 곳" rootLabel="최상위" folders={folders} hidden={blocked} selected={selected} onSelect={setSelected} onConfirm={confirm} onFound={setFound} />
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onClose}>
           취소
         </Button>
         <Button
           type="button"
-          disabled={selected === folder.parentId}
+          disabled={!found || selected === folder.parentId}
           onClick={() => confirm(selected)}
         >
           옮기기

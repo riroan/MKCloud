@@ -24,6 +24,11 @@ export function useSearchBox(query: string, place: string, onSearch: (q: string)
       onMoved?.(query);
     }
   }
+  // 기다리는 사이 다른 거르기를 눌렀으면 그 뒤의 것으로 찾는다
+  const search = useRef(onSearch);
+  useEffect(() => {
+    search.current = onSearch;
+  });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // 쓰자마자 다른 곳으로 갔는데 뒤늦게 찾기가 시작돼 도로 끌려오지 않게
   useEffect(() => () => clearTimeout(timer.current), [place, moved]);
@@ -32,7 +37,7 @@ export function useSearchBox(query: string, place: string, onSearch: (q: string)
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       setAsked(value.trim());
-      onSearch(value.trim());
+      search.current(value.trim());
     }, TYPING_MS);
   };
   return [text, change] as const;

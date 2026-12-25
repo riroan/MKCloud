@@ -255,8 +255,32 @@ function Pages({ doc: { pdf, ratio } }: { doc: Doc }) {
     };
   }, []);
 
+  // 돌리거나 창을 바꾸면 쪽 높이가 달라진다 — 보던 곳을 지키고 새 너비로 또렷하게 다시 그린다
+  const [width, setWidth] = useState(0);
+  const middleAt = useRef(0); // 화면 가운데가 전체의 어디쯤인지
+  const seenWidth = useRef(0);
+  useEffect(() => {
+    const box = scroller.current!;
+    seenWidth.current = box.clientWidth;
+    let timer: ReturnType<typeof setTimeout>;
+    const observer = new ResizeObserver(() => {
+      if (box.clientWidth === seenWidth.current) return;
+      seenWidth.current = box.clientWidth;
+      if (box.scrollTop > 0) box.scrollTop = middleAt.current * box.scrollHeight - box.clientHeight / 2;
+      clearTimeout(timer);
+      timer = setTimeout(() => setWidth(seenWidth.current), 200);
+    });
+    observer.observe(box);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, []);
+
   const onScroll = () => {
     const box = scroller.current!;
+    // 짧아지면서 브라우저가 끌어올린 것은 보던 곳이 아니다 (곧 위에서 맞춘다)
+    if (box.clientWidth === seenWidth.current) middleAt.current = (box.scrollTop + box.clientHeight / 2) / box.scrollHeight;
     const middle = box.getBoundingClientRect().top + box.clientHeight / 2;
     const pages = [...sheet.current!.children];
     const at = pages.findIndex((p) => p.getBoundingClientRect().bottom >= middle);
@@ -275,7 +299,7 @@ function Pages({ doc: { pdf, ratio } }: { doc: Doc }) {
       >
         <div ref={sheet} className="mx-auto flex flex-col gap-2" style={{ width: `${zoom * 100}%`, maxWidth: `${zoom * 56}rem` }}>
           {Array.from({ length: pdf.numPages }, (_, i) => (
-            <Page key={i} pdf={pdf} number={i + 1} ratio={ratio} zoom={zoom} root={scroller} />
+            <Page key={i} pdf={pdf} number={i + 1} ratio={ratio} zoom={zoom} width={width} root={scroller} />
           ))}
         </div>
       </div>
@@ -293,12 +317,15 @@ function Page({
   number,
   ratio,
   zoom,
+  width,
   root,
 }: {
   pdf: PDFDocumentProxy;
   number: number;
   ratio: number;
   zoom: number;
+  /** 바뀌면 다시 그린다 */
+  width: number;
   root: React.RefObject<HTMLDivElement | null>;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -343,7 +370,7 @@ function Page({
       // 그리다 만 것은 화면에 붙은 적이 없어 clear 가 못 본다
       if (canvas && !canvas.isConnected) canvas.width = canvas.height = 0;
     };
-  }, [near, pdf, number, zoom]);
+  }, [near, pdf, number, zoom, width]);
 
   // 멀어지면 지운다. pdf.js 가 쥐고 있는 그 쪽의 그림도 놓게 한다 — 스캔한 문서는 한 쪽에 수십 MB 다
   useEffect(() => {

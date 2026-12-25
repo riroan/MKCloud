@@ -83,8 +83,8 @@ async function create(userId: number, storeName: string, size: ThumbSize, heic: 
     if (!sm) return null;
     source = sm;
     decode = false;
-  } else if (size === "phone" && heic) {
-    // HEIC 는 푸는 게 오래 걸린다 — 한 번 풀어 lg 까지 만들어 두면 맥에서 볼 때도 기다리지 않는다
+  } else if (heic && size !== "lg") {
+    // HEIC 는 푸는 데 몇 초 걸린다 — 올릴 때(sm) 한 번만 풀어 lg 를 만들고 나머지는 거기서 줄인다. 크게 볼 때 기다리지 않게
     const lg = await thumbnail(userId, storeName, "lg", heic);
     if (!lg) return null;
     source = lg;
@@ -102,7 +102,8 @@ async function write(open: () => Image | Promise<Image>, size: ThumbSize, target
       (await open())
         .rotate() // EXIF 방향 반영 (폰 사진)
         .resize(PIXELS[size], PIXELS[size], { fit: "inside", withoutEnlargement: true })
-        .webp({ quality: size === "lg" || size === "phone" ? 84 : 74 })
+        // 크게 보기는 누른 사람이 기다리는 동안 만든다 — effort 0 이 화질은 같고 크기는 3~6% 크지만 두세 배 빠르다
+        .webp(size === "lg" || size === "phone" ? { quality: 84, effort: 0 } : { quality: 74 })
         .toFile(tmp),
     );
     await rename(/*turbopackIgnore: true*/ tmp, /*turbopackIgnore: true*/ target);
