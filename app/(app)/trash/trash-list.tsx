@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw, Trash2, X } from "lucide-react";
 import { api, bulk } from "@/components/items/api";
@@ -20,7 +20,10 @@ import { formatBytes, itemTitle } from "@/lib/format";
 
 type Confirm = { kind: "one"; item: FileItem } | { kind: "picked" } | { kind: "all"; items: FileItem[] } | null;
 
-export function TrashList({ items, daysLeft, stamp }: { items: FileItem[]; stamp: string; /** 항목 id → 완전히 지워지기까지 남은 날 */ daysLeft: Record<number, number> }) {
+export function TrashList({ items: received, daysLeft, stamp }: { items: FileItem[]; stamp: string; /** 항목 id → 완전히 지워지기까지 남은 날 */ daysLeft: Record<number, number> }) {
+  // 복원한 줄은 누르는 즉시 뺀다 — 답과 새 목록을 기다리면 폰에서는 1초쯤 그대로 있다. 새 목록이 오면 그것을 따른다
+  const [restoring, setRestoring] = useState<{ from: FileItem[]; ids: Set<number> } | null>(null);
+  const items = useMemo(() => (restoring?.from === received ? received.filter((i) => !restoring.ids.has(i.id)) : received), [received, restoring]);
   const { count, sentinel } = useGrow(items.length, "trash", null);
   const router = useRouter();
   useLiveRefresh(stamp); // 다른 기기에서 지우거나 복원한 것도 바로
@@ -51,6 +54,7 @@ export function TrashList({ items, daysLeft, stamp }: { items: FileItem[]; stamp
       toast(done);
       setSelected(new Set());
     } catch (e) {
+      setRestoring(null);
       if (e instanceof Error && e.message === "not_in_trash") toast("다른 기기에서 복원한 항목이라 지우지 않았어");
       else toast("하지 못했어 — 연결을 확인해줘", "error");
     } finally {
@@ -60,10 +64,14 @@ export function TrashList({ items, daysLeft, stamp }: { items: FileItem[]; stamp
       setConfirm(null);
     }
   };
-  const restore = (item: FileItem) => run(() => api(`/api/files/${item.id}`, "PATCH", { deleted: false }), "복원했어");
+  const restore = (item: FileItem) => {
+    setRestoring({ from: received, ids: new Set([item.id]) });
+    return run(() => api(`/api/files/${item.id}`, "PATCH", { deleted: false }), "복원했어");
+  };
   const all = (action: "restore" | "purge", list: FileItem[], done: string) =>
     run(async () => {
       const ids = list.map((i) => i.id);
+      if (action === "restore") setRestoring({ from: received, ids: new Set(ids) });
       if ((await bulk(action, ids)).length < ids.length) throw new Error("partial");
     }, done);
   // 비우기도 물어볼 때 화면에 있던 것만 지운다 — 그사이 다른 기기에서 휴지통에 넣은 것까지 말없이 지우지 않게
