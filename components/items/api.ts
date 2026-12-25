@@ -65,9 +65,21 @@ export const imageSrc = (item: { id: number; name: string }) =>
 const VIEW_ORIGINAL_UNDER = 1024 * 1024;
 const RESIZABLE = /\.(jpe?g|png|webp|avif)$/i;
 
+/**
+ * 폰에서는 더 작은 것(phone)으로 충분하다 — 느린 망에서 넘길 때마다 기다리지 않게.
+ * 카메라 비율의 사진만: 세로로 긴 스크린샷은 긴 변을 맞추면 가로가 모자라 글자가 흐려진다.
+ */
+function phoneFits(item: { width?: number | null; height?: number | null }): boolean {
+  if (typeof window === "undefined" || !item.width || !item.height) return false;
+  if (Math.max(item.width, item.height) / Math.min(item.width, item.height) > 1.5) return false;
+  return Math.min(window.screen.width, window.screen.height) * window.devicePixelRatio <= 1320;
+}
+
 /** 크게 보기에 쓸 사진 주소. 두 번 눌러 키우면 그때 원본(imageSrc)을 받는다. 움직이는 GIF 는 늘 원본. */
-export const viewSrc = (item: { id: number; name: string; size: number }) =>
-  item.size > VIEW_ORIGINAL_UNDER && RESIZABLE.test(item.name) ? `/api/files/${item.id}/thumb?size=lg` : imageSrc(item);
+export const viewSrc = (item: { id: number; name: string; size: number; width?: number | null; height?: number | null }) =>
+  isHeic(item.name) || (item.size > VIEW_ORIGINAL_UNDER && RESIZABLE.test(item.name))
+    ? `/api/files/${item.id}/thumb?size=${phoneFits(item) ? "phone" : "lg"}`
+    : imageSrc(item);
 
 /** 끌어서 바탕화면·파인더에 놓으면 원본이 내려받아지게 (크롬) */
 export function setDownloadDrag(e: React.DragEvent, item: { id: number; name: string }) {

@@ -8,8 +8,8 @@ import { decodeHeic } from "@/lib/heic";
 import { storagePath } from "@/lib/storage";
 
 // 긴 변 픽셀. 화면에 놓이는 크기의 3배(아이폰 레티나)까지만 — 크면 받는 시간만 늘어난다.
-// xs: 목록 줄(40px) · md: 바둑판·앨범 칸 · sm: 말풍선(224px) · lg: 크게 보기
-const PIXELS = { xs: 160, md: 420, sm: 700, lg: 2400 } as const;
+// xs: 목록 줄(40px) · md: 바둑판·앨범 칸 · sm: 말풍선(224px) · phone: 폰에서 크게 보기(화면 가로 1206px 에 4:3 사진이 꽉 차는 크기) · lg: 크게 보기
+const PIXELS = { xs: 160, md: 420, sm: 700, phone: 1620, lg: 2400 } as const;
 export type ThumbSize = keyof typeof PIXELS;
 export const isThumbSize = (v: string | null): v is ThumbSize => v !== null && v in PIXELS;
 
@@ -83,6 +83,12 @@ async function create(userId: number, storeName: string, size: ThumbSize, heic: 
     if (!sm) return null;
     source = sm;
     decode = false;
+  } else if (size === "phone" && heic) {
+    // HEIC 는 푸는 게 오래 걸린다 — 한 번 풀어 lg 까지 만들어 두면 맥에서 볼 때도 기다리지 않는다
+    const lg = await thumbnail(userId, storeName, "lg", heic);
+    if (!lg) return null;
+    source = lg;
+    decode = false;
   }
   return write(() => openImage(source, decode), size, target);
 }
@@ -96,7 +102,7 @@ async function write(open: () => Image | Promise<Image>, size: ThumbSize, target
       (await open())
         .rotate() // EXIF 방향 반영 (폰 사진)
         .resize(PIXELS[size], PIXELS[size], { fit: "inside", withoutEnlargement: true })
-        .webp({ quality: size === "lg" ? 84 : 74 })
+        .webp({ quality: size === "lg" || size === "phone" ? 84 : 74 })
         .toFile(tmp),
     );
     await rename(/*turbopackIgnore: true*/ tmp, /*turbopackIgnore: true*/ target);
