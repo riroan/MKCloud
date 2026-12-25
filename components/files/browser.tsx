@@ -1304,9 +1304,9 @@ const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where
       {...press}
       // 화면 밖 줄은 그리지 않는다 — 수천 줄을 펼쳐 두고 고르기 시작할 때 몇 배 빠르다. 줄 높이는 글자 크기만 따른다
       className={cn(
-        "flex items-center gap-3 py-2 pl-3 pr-2 [contain-intrinsic-size:auto_2.53125rem] [content-visibility:auto]",
-        // 안 그린 줄의 높이 = 글 두 줄 (0.9375 + 0.75) × 1.5. 넓은 화면의 한 줄짜리는 아이콘 높이. 조금만 어긋나도 뒤로 돌아온 자리가 몇 줄씩 밀린다
-        !where && !item.shareToken && "md:[contain-intrinsic-size:auto_2.5rem]",
+        // 안 그린 줄의 높이 = 아이콘 높이. 글 두 줄이 그보다 조금이라도 크면 (사파리는 줄 높이를 내림해 크롬과도 다르다)
+        // 뒤로 돌아온 자리가 몇 줄씩 밀린다 — 그래서 아랫줄의 높이를 줄여 둔다
+        "flex items-center gap-3 py-2 pl-3 pr-2 [contain-intrinsic-size:auto_2.5rem] [content-visibility:auto]",
         pressClass,
         selected && "bg-accent/10",
       )}
@@ -1321,7 +1321,7 @@ const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where
             </span>
             {item.starred && <Star className="h-3 w-3 shrink-0 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           </span>
-          <span className="block truncate text-micro tabular-nums text-text-3" suppressHydrationWarning>
+          <span className="block truncate text-micro leading-[1.0625rem] tabular-nums text-text-3" suppressHydrationWarning>
             {/* 넓은 화면에서는 크기·날짜가 오른쪽 열로 간다 */}
             <span className="md:hidden">
               {formatBytes(item.size)} · {formatDate(item.createdAt)}
@@ -1377,12 +1377,12 @@ const GridCard = memo(function GridCard({ item, actions, selected, onToggle, whe
         </span>
         <span className="block py-2 pl-2.5 pr-10">
           <span className="flex items-center gap-1">
-            <span className="truncate text-caption font-medium">
+            <span className="truncate text-caption font-medium leading-[1.25rem]">
               <Highlight text={foundTitle(item, query)} query={query} />
             </span>
             {item.starred && <Star className="h-3 w-3 shrink-0 fill-current text-kind-doc" aria-label="즐겨찾기" />}
           </span>
-          <span className="block truncate text-micro tabular-nums text-text-3" suppressHydrationWarning>
+          <span className="block truncate text-micro leading-[1rem] tabular-nums text-text-3" suppressHydrationWarning>
             {/* 좁은 칸에서는 뒤가 잘린다 — 더 찾게 되는 쪽을 앞에 */}
             {where || formatDate(item.createdAt)} · {formatBytes(item.size)}
           </span>

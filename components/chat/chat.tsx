@@ -211,12 +211,19 @@ export function Chat({
 
   // 읽던 자리를 적어 둔다 — 스크롤이 멈췄을 때, 그리고 목록을 새로 받았을 때 (Next 가 기록을 새로 쓰면서 지운다)
   const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const rememberPlace = useCallback(() => {
-    clearTimeout(resting.current);
-    resting.current = setTimeout(() => stillAt(viewKey) && savePlace(viewKey, isAtBottom()), 200);
-  }, [viewKey]);
+  const savedItems = useRef(items);
+  const rememberPlace = useCallback(
+    (wait = 200) => {
+      const save = () => stillAt(viewKey) && savePlace(viewKey, isAtBottom());
+      clearTimeout(resting.current);
+      if (wait) resting.current = setTimeout(save, wait);
+      else save();
+    },
+    [viewKey],
+  );
   useEffect(() => {
-    rememberPlace();
+    rememberPlace(savedItems.current === items ? undefined : 0);
+    savedItems.current = items;
     return () => clearTimeout(resting.current);
   }, [items, rememberPlace]);
 

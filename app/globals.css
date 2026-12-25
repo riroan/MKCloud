@@ -385,8 +385,9 @@ button:not(:disabled),
 /* 파일 격자: 화면 밖 카드는 그리지 않는다. 안 그린 카드의 높이(정사각 그림 + 글 두 줄)를 미리 셈해 둬서 스크롤이 튀지 않는다 */
 .file-grid {
   --cols: 2;
-  /* 카드마다 셈하면 메뉴를 열 때마다 천 번씩 다시 한다 — 여기서 한 번만 길이로 셈해 물려준다 */
-  --card-h: calc((100cqw - (var(--cols) - 1) * 0.625rem) / var(--cols) - 2px + 1rem + var(--text-caption) * 1.5 + var(--text-micro) * 1.5);
+  /* 카드마다 셈하면 메뉴를 열 때마다 천 번씩 다시 한다 — 여기서 한 번만 길이로 셈해 물려준다.
+     글 두 줄의 높이는 떨어지는 값으로 정해 둔다: 사파리는 줄 높이를 내림해서 크롬과 다르다 */
+  --card-h: calc((100cqw - (var(--cols) - 1) * 0.625rem) / var(--cols) - 2px + 1rem + 1.25rem + 1rem);
 }
 @media (min-width: 640px) {
   .file-grid {
