@@ -24,7 +24,9 @@ export type Upload = {
 
 export type UploadDone = { item: FileItem; duplicate: boolean };
 
-const CONCURRENCY = 2;
+// 한 번에 이만큼. 무턱대고 나란히 보내면 작은 쪽이 먼저 끝나 사진 순서가 뒤바뀐다 — 앞 파일보다 먼저 끝날 수
+// 없을 때만 다음 것을 겹쳐 시작한다 (pump). 회선은 쉬지 않고 순서도 지켜진다
+const CONCURRENCY = 3;
 // 이보다 큰 파일은 조각으로 나눠 올린다 — 끊겨도 받은 데서 이어 올릴 수 있게
 const CHUNKED_FROM = 8 * 1024 * 1024;
 // 끊겼을 때 다시 시도하는 간격 (초). 다 쓰면 오류로 두고 사용자가 다시 누르게 한다
@@ -47,6 +49,8 @@ type Job = {
   uploadId?: string;
   chunkSize?: number;
   attempts: number;
+  /** 지금 내보내는 중이면 아직 못 보낸 바이트 */
+  left?: number;
 };
 
 // 금방 끝나는 건 기기에 맡기지 않는다
@@ -54,6 +58,8 @@ const KEEP_AFTER_MS = 1500;
 const KEEP_TRIES = 5;
 
 class Fatal extends Error {}
+
+const isLarge = (job: Job) => job.file.size > CHUNKED_FROM;
 
 // 파일 업로드 대기열. 한 번에 2개씩, 파일마다 진행률을 알려준다.
 // 작은 파일은 한 번에, 큰 파일은 8MB 조각으로 — 연결이 끊기면 자동으로 다시 붙어 이어 올린다.
@@ -205,21 +211,34 @@ class UploadQueue {
   };
 
   private pump() {
-    while (this.active.size < CONCURRENCY && this.waiting.length > 0) {
-      const key = this.waiting.shift()!;
-      const job = this.jobs.get(key);
-      if (job) void this.run(key, job);
+    while (this.active.size < CONCURRENCY) {
+      // 큰 파일은 오래 걸리니 작은 것들이 그 뒤에 줄 서지 않게 따로 센다
+      const busy = [...this.active.keys()].map((key) => this.jobs.get(key)).filter((job) => job?.left !== undefined);
+      const blocked = (job: Job) =>
+        busy.some((b) => isLarge(b!) === isLarge(job) && (isLarge(job) || job.file.size < b!.left! * 1.5));
+      // 새치기는 없다 — 큰 것·작은 것 저마다 맨 앞 하나만 본다
+      const first = (large: boolean) => this.waiting.findIndex((key) => isLarge(this.jobs.get(key)!) === large);
+      const next = [first(false), first(true)].filter((i) => i >= 0 && !blocked(this.jobs.get(this.waiting[i])!)).sort((x, y) => x - y)[0] ?? -1;
+      if (next < 0) return;
+      const [key] = this.waiting.splice(next, 1);
+      void this.run(key, this.jobs.get(key)!);
     }
+  }
+
+  private sent(job: Job) {
+    job.left = undefined;
+    this.pump();
   }
 
   private async run(key: number, job: Job) {
     const abort = new AbortController();
     this.active.set(key, abort);
+    job.left = job.file.size;
     this.patch(key, { status: "uploading" });
     try {
       for (;;) {
         try {
-          const done = job.file.size > CHUNKED_FROM ? await this.sendChunked(key, job, abort.signal) : await this.sendWhole(key, job, abort.signal);
+          const done = isLarge(job) ? await this.sendChunked(key, job, abort.signal) : await this.sendWhole(key, job, abort.signal);
           this.active.delete(key);
           // 미리보기를 먼저 넘긴다 — 말풍선이 그려질 때 이미 있어야 깜빡이지 않는다
           releaseUploadPreview(job.file, done.duplicate ? undefined : done.item.id);
@@ -233,8 +252,10 @@ class UploadQueue {
           // 연결 문제 — 잠깐 기다렸다가 받은 데서 이어 올린다 (연결이 돌아오면 바로)
           this.rates.delete(key); // 끊긴 동안은 속도에 넣지 않는다
           this.patch(key, { status: "waiting", eta: undefined });
+          this.sent(job); // 기다리는 동안 다른 것을 보낸다
           await waitForRetry(RETRY_DELAYS[job.attempts++], abort.signal);
           if (abort.signal.aborted) return;
+          job.left = job.file.size;
           this.patch(key, { status: "uploading" });
         }
       }
@@ -246,12 +267,13 @@ class UploadQueue {
   }
 
   // 본문을 그대로 보낸다 (multipart 아님) — 서버가 메모리에 올리지 않고 디스크로 흘려보낸다
-  private send(method: string, url: string, body: Blob, signal: AbortSignal, onProgress: (loaded: number) => void) {
+  private send(method: string, url: string, body: Blob, signal: AbortSignal, onProgress: (loaded: number) => void, onSent?: () => void) {
     return new Promise<{ status: number; body: Record<string, unknown> | null }>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open(method, url);
       xhr.responseType = "json";
       xhr.upload.onprogress = (e) => onProgress(e.loaded);
+      xhr.upload.onload = () => onSent?.();
       xhr.onload = () => resolve({ status: xhr.status, body: xhr.response });
       xhr.onerror = () => reject(new Error("network"));
       xhr.ontimeout = () => reject(new Error("network"));
@@ -274,9 +296,12 @@ class UploadQueue {
   private async sendWhole(key: number, job: Job, signal: AbortSignal): Promise<UploadDone> {
     const params = new URLSearchParams({ name: job.file.name, type: job.file.type, device: this.device });
     if (job.folderId !== null) params.set("folderId", String(job.folderId));
-    const res = await this.send("POST", `/api/files/upload?${params}`, job.file, signal, (loaded) =>
-      this.progress(key, job.file.size ? loaded / job.file.size : 1),
-    );
+    const onProgress = (loaded: number) => {
+      job.left = Math.max(0, job.file.size - loaded);
+      this.progress(key, job.file.size ? loaded / job.file.size : 1);
+      if (this.waiting.length) this.pump();
+    };
+    const res = await this.send("POST", `/api/files/upload?${params}`, job.file, signal, onProgress, () => this.sent(job));
     if (res.status !== 201 || !res.body?.item) this.fail(res.status, res.body);
     return res.body as unknown as UploadDone;
   }

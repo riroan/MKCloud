@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ApiError, notFound, withUser } from "@/lib/api";
 import { publish } from "@/lib/bus";
-import { diskFull, registerStored } from "@/lib/ingest";
+import { diskFull, inTurn, registerStored } from "@/lib/ingest";
 import { isDiskFull } from "@/lib/storage";
 import { appendChunk, finishPartial, partialInfo, removePartial } from "@/lib/partial";
 
@@ -37,17 +37,16 @@ export const PATCH = withUser<Ctx>(
     }
     if (received < info.meta.size) return NextResponse.json({ offset: received });
 
-    const hash = await finishPartial(userId, id);
-    const result = await registerStored({
+    const result = await inTurn(userId, async () => registerStored({
       userId,
       storeName: id,
       name: info.meta.name,
       size: info.meta.size,
-      hash,
+      hash: await finishPartial(userId, id),
       mime: info.meta.mime,
       device: info.meta.device,
       folderId: info.meta.folderId,
-    });
+    }));
     publish(userId);
     return NextResponse.json(result, { status: 201 });
   },

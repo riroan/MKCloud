@@ -37,6 +37,14 @@ async function freeName(userId: number, folderId: number | null, name: string): 
   return numberedName(name, taken);
 }
 
+// 받은 순서대로 하나씩 등록한다 — 여러 장을 이어 보낼 때 순서가 뒤바뀌거나, 동시에 온 같은 이름·같은 내용이 서로를 못 보는 일이 없게
+const turns = new Map<number, Promise<unknown>>();
+export function inTurn<T>(userId: number, work: () => Promise<T>): Promise<T> {
+  const mine = (turns.get(userId) ?? Promise.resolve()).then(work, work);
+  turns.set(userId, mine);
+  return mine;
+}
+
 /**
  * 디스크에 이미 저장된 본문(storeName)을 항목으로 등록한다.
  * 같은 폴더에 같은 내용(SHA-256 + 크기)이 이미 있으면 새 본문은 지우고 기존 항목을 돌려준다
@@ -111,7 +119,9 @@ export async function ingestStream(
     // 업로드 도중 연결이 끊긴 경우 등 — 반쯤 쓴 파일은 saveStream 이 지웠다
     throw new ApiError(400, "upload_failed");
   }
-  return registerStored({ userId, storeName, ...saved, name: meta.name, mime: meta.mime, device: meta.device, folderId: meta.folderId });
+  return inTurn(userId, () =>
+    registerStored({ userId, storeName, ...saved, name: meta.name, mime: meta.mime, device: meta.device, folderId: meta.folderId }),
+  );
 }
 
 /** 메모의 이름 = 첫 줄 (다운로드·공유 때 파일명으로 쓰임) */
