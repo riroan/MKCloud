@@ -18,15 +18,17 @@ const SORTS = {
 const PAGE = 1000;
 type Sort = keyof typeof SORTS;
 
-type SearchParams = Promise<{ folder?: string; q?: string; sort?: string; starred?: string; shared?: string; n?: string }>;
+type SearchParams = Promise<{ folder?: string; q?: string; sort?: string; starred?: string; shared?: string; all?: string; n?: string }>;
 
 // 폴더 보기 — 폴더 트리로 정리해서 보는 화면. 검색(?q=)·즐겨찾기(?starred=1)·공유 중(?shared=1)은 모든 폴더에서 찾는다.
+// ?all=1 은 폴더 구분 없이 전부 (설정의 "큰 파일부터 보기").
 export default async function FilesPage({ searchParams }: { searchParams: SearchParams }) {
   const userId = await requireUserIdOrLogin();
   const params = await searchParams;
   const q = params.q?.trim().slice(0, 100) || "";
   const starred = params.starred === "1";
   const shared = params.shared === "1";
+  const all = params.all === "1";
   // 주소에 없으면 마지막으로 고른 정렬 (쿠키)
   const sortParam = params.sort ?? (await cookies()).get("mkcloud-sort")?.value;
   const sort: Sort = sortParam && sortParam in SORTS ? (sortParam as Sort) : "date";
@@ -39,7 +41,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   // 지워진 폴더 주소로 들어오면 최상위로
   if (folderId !== null && !folders.some((f) => f.id === folderId)) redirect("/files");
 
-  const everywhere = !!q || starred || shared;
+  const everywhere = !!q || starred || shared || all;
   const [rows, counts, stamp] = await Promise.all([
     prisma.file.findMany({
       where: {
@@ -80,6 +82,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
         query={q}
         starred={starred}
         shared={shared}
+        all={all}
         sort={sort}
         initialView={view}
       />

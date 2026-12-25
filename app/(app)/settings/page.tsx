@@ -105,6 +105,11 @@ export default async function SettingsPage() {
               )}
             </ul>
           )}
+          {usage.used > 0 && (
+            <Link href="/files?all=1&sort=size" className="mt-3 inline-flex min-h-9 items-center text-body-s font-medium text-accent hover:underline">
+              큰 파일부터 보기
+            </Link>
+          )}
         </Section>
 
         <Section title="알림">

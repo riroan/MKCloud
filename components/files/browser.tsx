@@ -112,6 +112,7 @@ export function Browser({
   query,
   starred,
   shared,
+  all,
   sort,
   initialView,
   hasMore,
@@ -125,6 +126,8 @@ export function Browser({
   query: string;
   starred: boolean;
   shared: boolean;
+  /** 폴더 구분 없이 전부 */
+  all: boolean;
   sort: keyof typeof SORT_LABELS;
   initialView: View;
   /** 이 화면에 다 싣지 못한 항목이 서버에 더 있는지 */
@@ -147,7 +150,7 @@ export function Browser({
   const [view, setView] = useState<View>(initialView);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   // 다른 폴더·검색으로 옮기면 처음부터 — 돌아왔을 때 잊고 있던 선택이 되살아나지 않게
-  const place = [folderId, query, starred, shared].join("|");
+  const place = [folderId, query, starred, shared, all].join("|");
   const [pickedIn, setPickedIn] = useState(place);
   if (pickedIn !== place) {
     setPickedIn(place);
@@ -168,7 +171,7 @@ export function Browser({
   // Shift-클릭 범위 선택의 기준 (마지막으로 누른 항목)
   const anchor = useRef<number | null>(null);
 
-  const everywhere = !!query || starred || shared;
+  const everywhere = !!query || starred || shared || all;
   const trail = folderTrail(folders, folderId);
   const subfolders = everywhere
     ? query
@@ -217,7 +220,7 @@ export function Browser({
   }, [addFiles]);
 
   // ─── 주소 (?folder= · ?q= · ?starred= · ?shared= · ?sort=) ───
-  const hrefFor = (next: { folder?: number | null; q?: string; starred?: boolean; shared?: boolean; sort?: string }) => {
+  const hrefFor = (next: { folder?: number | null; q?: string; starred?: boolean; shared?: boolean; all?: boolean; sort?: string }) => {
     const params = new URLSearchParams();
     const folder = next.folder === undefined ? folderId : next.folder;
     const q = next.q ?? query;
@@ -228,6 +231,7 @@ export function Browser({
     if (q) params.set("q", q);
     if (star) params.set("starred", "1");
     if (share) params.set("shared", "1");
+    if (next.all ?? all) params.set("all", "1");
     if (s !== "date") params.set("sort", s);
     const qs = params.toString();
     return qs ? `/files?${qs}` : "/files";
@@ -241,7 +245,7 @@ export function Browser({
       router.replace(hrefFor(next), { scroll: false });
     });
   const [loadingMore, startMore] = useTransition();
-  const viewKey = [folderId, query, starred, shared, sort].join("|");
+  const viewKey = [folderId, query, starred, shared, all, sort].join("|");
   const gaveUp = useLeaving(files);
   const moreHref = hasMore ? `${hrefFor({})}${hrefFor({}).includes("?") ? "&" : "?"}n=${files.length + 1000}` : null;
   const loadMore = useMemo(
@@ -250,7 +254,7 @@ export function Browser({
     [moreHref, loadingMore, switching, router, gaveUp],
   );
   const { count, sentinel } = useGrow(list.length, viewKey, loadMore);
-  const folderHref = (id: number | null) => hrefFor({ folder: id, q: "", starred: false, shared: false });
+  const folderHref = (id: number | null) => hrefFor({ folder: id, q: "", starred: false, shared: false, all: false });
 
   const [search, onSearch] = useSearchBox(query, String(folderId), (q) => go({ q }));
 
@@ -585,7 +589,7 @@ export function Browser({
               {everywhere && (
                 <span className="flex shrink-0 items-center gap-0.5 text-text">
                   <ChevronRight className="w-3.5 h-3.5 text-text-4" aria-hidden />
-                  <span className="whitespace-nowrap px-1.5 font-medium">{query ? `"${query}" 검색` : [starred && "즐겨찾기", shared && "공유 중"].filter(Boolean).join(" · ")}</span>
+                  <span className="whitespace-nowrap px-1.5 font-medium">{query ? `"${query}" 검색` : [starred && "즐겨찾기", shared && "공유 중"].filter(Boolean).join(" · ") || "모든 파일"}</span>
                 </span>
               )}
             </nav>
@@ -710,7 +714,7 @@ export function Browser({
         )}
       >
         {empty ? (
-          everywhere ? (
+          query || starred || shared ? (
             <Empty
               icon={query ? Search : starred ? Star : Link2}
               title={query ? `"${query}" 을 찾지 못했어` : starred ? "즐겨찾기한 게 없어" : "공유 중인 게 없어"}
