@@ -55,6 +55,7 @@ import { formatBytes, formatDate, formatEta, itemTitle } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { isLeaving, markLeaving, useLeaving } from "@/components/items/leaving";
+import { useToday } from "@/components/items/use-today";
 import { useGrow } from "@/components/items/use-grow";
 import { sameItemProps } from "@/lib/same-item";
 
@@ -391,7 +392,9 @@ export function Browser({
     }
   };
 
+  const today = useToday();
   const itemProps = (item: FileItem) => ({
+    today,
     item,
     actions,
     selected: selected.has(item.id),
@@ -1073,6 +1076,8 @@ type ItemProps = {
   /** 하나라도 골라 둔 상태 — 이때는 항목을 누르면 열지 않고 고르기만 */
   isSelecting: () => boolean;
   onDragItem: (e: React.DragEvent, item: FileItem) => void;
+  /** 날짜가 바뀌면 다시 그리게 ("오늘 14:05" → "어제") */
+  today: string;
 };
 
 function Checkbox({ item, selected, onToggle, className }: Pick<ItemProps, "item" | "selected" | "onToggle"> & { className?: string }) {

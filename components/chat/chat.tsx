@@ -16,6 +16,7 @@ import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type Drop
 import { isLeaving, useLeaving } from "@/components/items/leaving";
 import { notifyEnabled } from "@/components/items/notify";
 import { useItemActions } from "@/components/items/use-item-actions";
+import { useToday } from "@/components/items/use-today";
 import { useUploads } from "@/components/items/use-uploads";
 import type { FolderItem } from "@/lib/folders";
 import { Bubble } from "./bubble";
@@ -98,6 +99,7 @@ export function Chat({
   const [search, setSearch] = useState(query);
   const [searchOpen, setSearchOpen] = useState(!!query);
   const { focus, viewKey } = useJump(`${kind}|${query}`, at);
+  useToday(); // 날짜 구분선의 "오늘"·"어제"
   // 옛 대화를 보다가 무언가 보내 최신 대화로 옮겨 가는 중 — 끊겨 있으면 오래 걸릴 수 있으니 보낸 것은 바로 보여준다
   const [leaving, setLeaving] = useState(false);
   // 검색 결과 ↔ 앞뒤 대화를 오가면 검색 칸도 주소를 따라간다
