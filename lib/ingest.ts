@@ -1,7 +1,6 @@
 // 새 항목 받기 (서버 전용) — 화면에서 올리기, 조각 업로드, 단축어(/api/inbox)가 같이 쓴다.
 // 저장 한도 확인 · 같은 내용 중복 방지 · 같은 이름 피하기를 한곳에서.
 import { createHash, randomUUID } from "node:crypto";
-import { rename } from "node:fs/promises";
 import { ApiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { fileKind, isHeic } from "@/lib/file-kind";
@@ -9,12 +8,23 @@ import { imageSize, thumbnail } from "@/lib/thumb";
 import { FILE_SELECT, getUsage, toFileItem, type FileItem } from "@/lib/files";
 import { numberedName } from "@/lib/names";
 import { NOTE_MAX } from "@/lib/note";
-import { isDiskFull, removeStored, saveStream, storagePath, TooLargeError } from "@/lib/storage";
+import { removePartial } from "@/lib/partial";
+import { purgeExpiredTrash } from "@/lib/purge";
+import { isDiskFull, partialPath, placeStored, saveStream, storedSize, TooLargeError, unplaceStored } from "@/lib/storage";
 
 export type Ingested = { item: FileItem; duplicate: boolean };
 
+// 휴지통을 열지 않아도 기간이 지난 것이 자리를 차지하고 있지 않게, 자리를 따질 때 가끔 치운다
+const tidied = new Map<number, number>();
+async function tidyTrash(userId: number) {
+  if (Date.now() - (tidied.get(userId) ?? 0) < 6 * 3_600_000) return;
+  tidied.set(userId, Date.now());
+  await purgeExpiredTrash(userId).catch(() => {}); // 못 치워도 받는 데는 지장 없다
+}
+
 /** 새 파일이 들어갈 자리가 있는지. 없으면 왜 없는지 알린다. pending: 올리는 중인 것이 앞으로 차지할 한도 */
 export async function checkRoom(userId: number, size: number, pending = 0): Promise<number> {
+  await tidyTrash(userId);
   const usage = await getUsage(userId);
   const quota = usage.quota - usage.used - usage.trash;
   if (size > quota - pending) throw new ApiError(413, "quota_exceeded");
@@ -47,13 +57,23 @@ export function inTurn<T>(userId: number, work: () => Promise<T>): Promise<T> {
   return mine;
 }
 
+/** 같은 storeName 으로 이미 등록된 항목. 등록은 됐는데 본문을 옮기지 못했으면 받아 둔 것(bodyId)으로 채운다 */
+export async function registered(userId: number, storeName: string, bodyId: string): Promise<FileItem | null> {
+  const row = await prisma.file.findFirst({ where: { userId, storeName }, select: FILE_SELECT });
+  if (!row) return null;
+  if (row.text === null && (await storedSize(userId, storeName)) === null) await placeStored(userId, bodyId, storeName).catch(() => {});
+  return toFileItem(row);
+}
+
 /**
- * 디스크에 이미 저장된 본문(storeName)을 항목으로 등록한다.
+ * 받아 둔 본문(bodyId, lib/storage.ts partialPath)을 항목으로 등록한다.
  * 같은 폴더에 같은 내용(SHA-256 + 크기)이 이미 있으면 새 본문은 지우고 기존 항목을 돌려준다
  * (휴지통에 있었다면 복원). 그렇지 않으면 이름이 겹치지 않게 등록.
+ * 등록하지 못하면 본문은 받아 둔 자리에 그대로 있다 — 몇 GB 를 다시 보내지 않고 등록만 다시 하게.
  */
 export async function registerStored(input: {
   userId: number;
+  bodyId: string;
   storeName: string;
   name: string;
   size: number;
@@ -64,24 +84,31 @@ export async function registerStored(input: {
   /** 같은 내용이 있어도 새로 저장한다 */
   always?: boolean;
 }): Promise<Ingested> {
-  const { userId, storeName, size, hash } = input;
+  const { userId, bodyId, storeName, size, hash } = input;
+  // 올리는 사이 다른 기기에서 폴더를 지웠으면 폴더 밖에 둔다
+  const folder = input.folderId && (await prisma.folder.findFirst({ where: { id: input.folderId, userId }, select: { id: true } }));
+  const folderId = folder ? folder.id : null;
+  const same = input.always ? null : await prisma.file.findFirst({
+    // 같은 폴더 안에서만 중복으로 본다 — 다른 폴더에도 같은 파일을 두고 싶을 수 있다
+    where: { userId, hash, size: BigInt(size), text: null, folderId },
+    select: { id: true, storeName: true, deletedAt: true },
+    orderBy: [{ deletedAt: "asc" }, { id: "desc" }], // 휴지통 아닌 것 우선
+  });
+  if (same) {
+    const item = same.deletedAt
+      ? await prisma.file.update({ where: { id: same.id }, data: { deletedAt: null }, select: FILE_SELECT })
+      : await prisma.file.findUniqueOrThrow({ where: { id: same.id }, select: FILE_SELECT });
+    // 목록에는 있는데 디스크에서 본문이 사라졌던 것이면 (백업에서 되살린 뒤 등) 새로 받은 것으로 채운다
+    if ((await storedSize(userId, same.storeName)) === null) await placeStored(userId, bodyId, same.storeName);
+    return { item: toFileItem(item), duplicate: true };
+  }
+  const name = await freeName(userId, folderId, input.name);
+  const kind = fileKind(name);
+  const dims = kind === "image" ? await imageSize(partialPath(userId, bodyId)) : null;
+  await placeStored(userId, bodyId, storeName);
+  let file;
   try {
-    const same = input.always ? null : await prisma.file.findFirst({
-      // 같은 폴더 안에서만 중복으로 본다 — 다른 폴더에도 같은 파일을 두고 싶을 수 있다
-      where: { userId, hash, size: BigInt(size), text: null, folderId: input.folderId },
-      orderBy: [{ deletedAt: "asc" }, { id: "desc" }], // 휴지통 아닌 것 우선
-    });
-    if (same) {
-      await removeStored(userId, storeName);
-      const item = same.deletedAt
-        ? await prisma.file.update({ where: { id: same.id }, data: { deletedAt: null }, select: FILE_SELECT })
-        : await prisma.file.findUniqueOrThrow({ where: { id: same.id }, select: FILE_SELECT });
-      return { item: toFileItem(item), duplicate: true };
-    }
-    const name = await freeName(userId, input.folderId, input.name);
-    const kind = fileKind(name);
-    const dims = kind === "image" ? await imageSize(storagePath(userId, storeName)) : null;
-    const file = await prisma.file.create({
+    file = await prisma.file.create({
       data: {
         userId,
         name,
@@ -92,17 +119,20 @@ export async function registerStored(input: {
         mime: input.mime.slice(0, 255) || "application/octet-stream",
         kind,
         device: input.device,
-        folderId: input.folderId,
+        folderId,
       },
       select: FILE_SELECT,
     });
-    // 사진은 미리 썸네일을 만들어 둔다 — 다른 기기에서 열었을 때 바로 뜨게 (응답은 기다리지 않는다)
-    if (file.kind === "image") void thumbnail(userId, storeName, "sm", isHeic(name));
-    return { item: toFileItem(file), duplicate: false };
   } catch (e) {
-    await removeStored(userId, storeName);
-    throw e;
+    await unplaceStored(userId, storeName, bodyId);
+    // 저장은 됐는데 DB 의 답만 끊긴 것일 수 있다
+    const item = await registered(userId, storeName, bodyId).catch(() => null);
+    if (!item) throw e;
+    return { item, duplicate: false };
   }
+  // 사진은 미리 썸네일을 만들어 둔다 — 다른 기기에서 열었을 때 바로 뜨게 (응답은 기다리지 않는다)
+  if (file.kind === "image") void thumbnail(userId, storeName, "sm", isHeic(name));
+  return { item: toFileItem(file), duplicate: false };
 }
 
 /** 요청 본문 하나를 파일로 받는다 (디스크로 스트리밍). */
@@ -113,10 +143,10 @@ export async function ingestStream(
 ): Promise<Ingested> {
   const remaining = await checkRoom(userId, meta.declaredSize ?? 0);
 
-  const storeName = randomUUID();
+  const bodyId = randomUUID();
   let saved: { size: number; hash: string };
   try {
-    saved = await saveStream(body, userId, storeName, remaining);
+    saved = await saveStream(body, userId, bodyId, remaining);
   } catch (e) {
     if (e instanceof TooLargeError) throw new ApiError(413, "quota_exceeded");
     if (isDiskFull(e)) throw diskFull();
@@ -125,15 +155,15 @@ export async function ingestStream(
   }
   return inTurn(userId, async () => {
     const { once, name, mime, device, folderId, always } = meta;
-    if (once) {
-      const known = await prisma.file.findUnique({ where: { storeName: once }, select: FILE_SELECT });
-      if (known) {
-        await removeStored(userId, storeName);
-        return { item: toFileItem(known), duplicate: true };
-      }
-      await rename(/*turbopackIgnore: true*/ storagePath(userId, storeName), storagePath(userId, once));
+    const storeName = once ?? bodyId;
+    try {
+      const known = once ? await registered(userId, once, bodyId) : null;
+      if (known) return { item: known, duplicate: true };
+      return await registerStored({ userId, bodyId, storeName, ...saved, name, mime, device, folderId, always });
+    } finally {
+      // 이어 올릴 수 없는 길이라 남겨 둘 까닭이 없다 (등록됐으면 벌써 제자리로 옮겨져 있다)
+      await removePartial(userId, bodyId);
     }
-    return registerStored({ userId, storeName: once ?? storeName, ...saved, name, mime, device, folderId, always });
   });
 }
 

@@ -87,7 +87,7 @@ SDK 는 없다 — 그냥 HTTP + JSON 이라 `curl`·`fetch`·`requests` 등 아
 | `GET /api/zip?ids=1,2,3` · `?folder=12` | read | 여러 개·폴더를 zip 하나로 |
 | `GET /api/folders` | read | 폴더 전부 → `{folders: [{id, name, parentId}]}` |
 | `GET /api/events` | read | 변경 알림 (Server-Sent Events, `change` 이벤트) |
-| `POST /api/inbox` | upload | 파일(본문 그대로, `?name=`)·글(`text/plain` 또는 `{"text"}`)·multipart 보내기 |
+| `POST /api/inbox` | upload | 파일(본문 그대로, `?name=`)·글(이름 없이 `text/plain` 또는 `{"text"}`)·multipart 보내기 |
 | `POST /api/notes` | full | 메모 `{"text": "…"}`. 2만 자가 넘으면 `.txt` 파일로 저장 (`/api/inbox` 도 같다) |
 | `POST /api/files/upload?name=&type=&folderId=` | full | 파일 올리기 (본문 = 파일 그대로) |
 | `POST /api/uploads` → `PATCH /api/uploads/:id?offset=` | full | 큰 파일 조각 업로드 (끊기면 `GET /api/uploads/:id` 로 위치 확인 후 이어서) |

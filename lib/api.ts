@@ -3,7 +3,7 @@
 // 400 {error:"invalid", issues} · 404 {error:"not_found"}.
 import { NextResponse } from "next/server";
 import type { z } from "zod";
-import { requireUserId } from "@/lib/auth-server";
+import { requireUserId, Unauthenticated } from "@/lib/auth-server";
 import { publish } from "@/lib/bus";
 import { scopeAllows } from "@/lib/scopes";
 import { hasBearer, tokenFromBearer } from "@/lib/token-auth";
@@ -50,8 +50,10 @@ async function authenticate(req: Request, sessionOnly: boolean): Promise<number 
   }
   try {
     return await requireUserId();
-  } catch {
-    return errorResponse(401, "unauthenticated");
+  } catch (e) {
+    // DB 가 잠깐 안 되는 것까지 401 로 답하면 화면은 로그인이 끝난 줄 알고 나가 버린다 (5xx 면 다시 시도한다)
+    if (e instanceof Unauthenticated) return errorResponse(401, "unauthenticated");
+    throw e;
   }
 }
 

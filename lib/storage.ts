@@ -2,7 +2,7 @@
 // 경로: STORAGE_DIR/<userId>/<storeName>. storeName 은 서버가 만든 UUID 라 경로 조작 여지가 없다.
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rm, stat, statfs } from "node:fs/promises";
+import { mkdir, rename, rm, stat, statfs } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -16,6 +16,20 @@ export function storagePath(userId: number, storeName: string): string {
   if (!/^[0-9a-f-]{36}$/.test(storeName)) throw new Error("bad storeName");
   return path.join(storageDir(), String(userId), storeName);
 }
+
+/** 아직 항목으로 등록되지 않은 본문이 머무는 곳. 등록이 안 끝난 채 남으면 며칠 뒤 치워진다 (lib/partial.ts sweepPartials) */
+export function partialPath(userId: number, id: string): string {
+  if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("bad upload id");
+  return path.join(storageDir(), String(userId), "partial", id);
+}
+
+/** 받아 둔 본문을 항목의 자리로 */
+export const placeStored = (userId: number, id: string, storeName: string) =>
+  rename(/*turbopackIgnore: true*/ partialPath(userId, id), /*turbopackIgnore: true*/ storagePath(userId, storeName));
+
+/** 등록하지 못했다 — 다시 등록할 수 있게 도로 */
+export const unplaceStored = (userId: number, storeName: string, id: string) =>
+  rename(/*turbopackIgnore: true*/ storagePath(userId, storeName), /*turbopackIgnore: true*/ partialPath(userId, id));
 
 /** 저장하는 디스크에 실제로 남은 자리. 알 수 없으면 (아직 폴더가 없는 등) 제한하지 않는다 */
 export async function freeBytes(): Promise<number> {
@@ -32,14 +46,14 @@ export const isDiskFull = (e: unknown) => ["ENOSPC", "EDQUOT"].includes((e as No
 
 export class TooLargeError extends Error {}
 
-/** 요청 본문을 디스크로 흘려보냄. maxBytes 를 넘으면 지우고 TooLargeError. 저장한 크기와 내용의 SHA-256 을 돌려줌. */
+/** 요청 본문을 임시 자리(partialPath)로 흘려보냄. maxBytes 를 넘으면 지우고 TooLargeError. 저장한 크기와 내용의 SHA-256 을 돌려줌. */
 export async function saveStream(
   body: ReadableStream<Uint8Array>,
   userId: number,
-  storeName: string,
+  id: string,
   maxBytes: number,
 ): Promise<{ size: number; hash: string }> {
-  const target = storagePath(userId, storeName);
+  const target = partialPath(userId, id);
   await mkdir(/*turbopackIgnore: true*/ path.dirname(target), { recursive: true });
   let written = 0;
   const digest = createHash("sha256");
@@ -76,13 +90,18 @@ export async function storedSize(userId: number, storeName: string): Promise<num
 }
 
 /** 본문 읽기. 처음 읽을 때 연다 — 받는 쪽이 읽기도 전에 끊기면(HEAD 포함) 열린 파일이 남기 때문 */
-export function readStored(userId: number, storeName: string, range?: { start: number; end: number }): ReadableStream<Uint8Array> {
+export function readStored(
+  userId: number,
+  storeName: string,
+  range?: { start: number; end: number },
+  signal?: AbortSignal,
+): ReadableStream<Uint8Array> {
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
         reader ??= (
-          Readable.toWeb(createReadStream(/*turbopackIgnore: true*/ storagePath(userId, storeName), range)) as unknown as ReadableStream<Uint8Array>
+          Readable.toWeb(createReadStream(/*turbopackIgnore: true*/ storagePath(userId, storeName), { ...range, signal })) as unknown as ReadableStream<Uint8Array>
         ).getReader();
         const { done, value } = await reader.read();
         if (done) controller.close();

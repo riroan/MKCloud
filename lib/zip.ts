@@ -29,7 +29,7 @@ export function zipPaths(entries: { name: string; text: string | null; dir: stri
   });
 }
 
-export async function zipResponse(entries: ZipEntry[], zipName: string): Promise<Response> {
+export async function zipResponse(entries: ZipEntry[], zipName: string, signal?: AbortSignal): Promise<Response> {
   const names = zipPaths(entries);
   const encoder = new TextEncoder();
   // 크기를 먼저 다 알아 둔다 — 전체 크기를 알려야 브라우저가 얼마나 남았는지 보여준다
@@ -40,8 +40,9 @@ export async function zipResponse(entries: ZipEntry[], zipName: string): Promise
     if (size === null) continue; // 본문이 사라진 항목은 건너뜀
     found.push({ name: names[i], lastModified: e.createdAt, size, text, entry: e });
   }
+  // signal: 받다가 취소하면 client-zip 은 읽던 파일을 닫지 않는다 — 열린 채 남으면 지워도 자리가 비지 않는다
   async function* inputs() {
-    for (const { text, entry, ...meta } of found) yield { ...meta, input: text ?? readStored(entry.userId, entry.storeName) };
+    for (const { text, entry, ...meta } of found) yield { ...meta, input: text ?? readStored(entry.userId, entry.storeName, undefined, signal) };
   }
   const zip = downloadZip(inputs());
   return new Response(zip.body, {

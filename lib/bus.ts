@@ -26,3 +26,16 @@ export function publish(userId: number): void {
     }
   }
 }
+
+const closers = ((globalThis as unknown as { __mkcloudClosers?: Set<() => void> }).__mkcloudClosers ??= new Set());
+
+/** 서버가 내려갈 때 부른다. 돌려준 함수로 그만둔다 */
+export function onShutdown(close: () => void): () => void {
+  closers.add(close);
+  return () => closers.delete(close);
+}
+
+/** 열려 있는 실시간 연결을 모두 끊는다 — 끝나지 않는 연결이라, 두면 서버가 강제로 꺼질 때까지 기다린다 */
+export function closeAll(): void {
+  for (const close of [...closers]) close();
+}

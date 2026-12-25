@@ -71,10 +71,11 @@ export function toFileItem(f: FileRow): FileItem {
     kind: f.kind,
     text: f.text,
     device: f.device,
-    shareToken: f.shareToken,
-    shareExpiresAt: f.shareExpiresAt?.toISOString() ?? null,
-    // 해시는 클라이언트로 보내지 않는다 — 걸려 있는지만
-    shareHasPassword: f.sharePassword !== null,
+    // 기한이 지난 링크는 공유하지 않는 것과 같다
+    ...(f.shareExpiresAt && f.shareExpiresAt <= new Date()
+      ? { shareToken: null, shareExpiresAt: null, shareHasPassword: false }
+      : // 해시는 클라이언트로 보내지 않는다 — 걸려 있는지만
+        { shareToken: f.shareToken, shareExpiresAt: f.shareExpiresAt?.toISOString() ?? null, shareHasPassword: f.sharePassword !== null }),
     folderId: f.folderId,
     starred: f.starred,
     width: f.width,

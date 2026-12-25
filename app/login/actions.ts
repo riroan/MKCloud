@@ -35,11 +35,11 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
     return { error: `로그인 시도가 너무 많아. ${minutes}분 뒤에 다시 해줘.` };
   }
 
+  rateLimitHit(rlKey, LOGIN_WINDOW_MS); // 확인하기 전에 센다 — 한꺼번에 보낸 것들이 다 통과하지 않게
   const user = await prisma.user.findUnique({ where: { email } });
   // 타이밍 공격 완화: 계정이 없어도 더미 해시로 bcrypt 를 실행해 응답 시간을 비슷하게 유지
   const ok = await verifyPassword(password, user?.password ?? (await getDummyPasswordHash()));
   if (!user || !ok) {
-    rateLimitHit(rlKey, LOGIN_WINDOW_MS);
     return { error: "이메일 또는 비밀번호가 맞지 않아." };
   }
   rateLimitReset(rlKey);

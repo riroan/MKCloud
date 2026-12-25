@@ -309,6 +309,13 @@ class UploadQueue {
     throw new Fatal(ERRORS[String(body?.error)] ?? "보내지 못했어");
   }
 
+  /** 줄 서 있는 사이 다른 기기에서 그 폴더를 지웠다 — 버리지 않고 폴더 밖에 담는다 */
+  private folderGone(job: Job, body: Record<string, unknown> | null) {
+    if (body?.error !== "folder_not_found" || job.folderId === null) return false;
+    job.folderId = null;
+    return true;
+  }
+
   private async sendWhole(key: number, job: Job, signal: AbortSignal): Promise<UploadDone> {
     const params = new URLSearchParams({ name: job.file.name, type: job.file.type, device: this.device });
     if (job.folderId !== null) params.set("folderId", String(job.folderId));
@@ -321,6 +328,7 @@ class UploadQueue {
       job.left = 0;
       this.pump();
     });
+    if (this.folderGone(job, res.body)) return this.sendWhole(key, job, signal);
     if (res.status !== 201 || !res.body?.item) this.fail(res.status, res.body);
     return res.body as unknown as UploadDone;
   }
@@ -336,6 +344,7 @@ class UploadQueue {
         signal,
       });
       const body = await res.json().catch(() => null);
+      if (this.folderGone(job, body)) return this.sendChunked(key, job, signal);
       if (!res.ok) this.fail(res.status, body);
       job.uploadId = body.id;
       job.chunkSize = body.chunkSize;
@@ -344,7 +353,7 @@ class UploadQueue {
       // 이어 올리기: 서버가 어디까지 받았는지 묻는다
       const res = await fetch(`/api/uploads/${job.uploadId}`, { signal, cache: "no-store" });
       if (res.status === 404) {
-        // 서버에 남은 게 없다 (하루 넘게 방치됐거나 서버가 바뀜) → 처음부터
+        // 서버에 남은 게 없다 (며칠 방치됐거나 서버가 바뀜) → 처음부터
         job.uploadId = undefined;
         return this.sendChunked(key, job, signal);
       }

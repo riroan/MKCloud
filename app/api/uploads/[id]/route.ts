@@ -1,11 +1,9 @@
 import { NextResponse } from "next/server";
 import { ApiError, notFound, withUser } from "@/lib/api";
 import { publish } from "@/lib/bus";
-import { prisma } from "@/lib/db";
-import { FILE_SELECT, toFileItem } from "@/lib/files";
-import { diskFull, inTurn, registerStored, type Ingested } from "@/lib/ingest";
+import { diskFull, inTurn, registered, registerStored, type Ingested } from "@/lib/ingest";
 import { isDiskFull } from "@/lib/storage";
-import { appendChunk, finishPartial, hashPartial, partialInfo, removePartial } from "@/lib/partial";
+import { appendChunk, hashPartial, partialInfo, removePartial } from "@/lib/partial";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 3600;
@@ -23,8 +21,8 @@ function remember(userId: number, id: string, result: Ingested) {
 async function finished(userId: number, id: string): Promise<Ingested | null> {
   const known = recent.get(`${userId}:${id}`);
   if (known) return known;
-  const file = await prisma.file.findFirst({ where: { userId, storeName: id }, select: FILE_SELECT });
-  return file && { item: toFileItem(file), duplicate: false };
+  const item = await registered(userId, id, id);
+  return item && { item, duplicate: false };
 }
 
 // GET /api/uploads/:id — 지금까지 받은 크기 (이어 올릴 위치)
@@ -57,7 +55,7 @@ export const PATCH = withUser<Ctx>(
 
     let received = info.offset;
     if (req.body && info.offset < info.meta.size) {
-      received = await appendChunk(userId, id, req.body, info.meta.size - info.offset).catch((e) => {
+      received = await appendChunk(userId, id, req.body, offset, info.meta.size).catch((e) => {
         throw isDiskFull(e) ? diskFull() : e;
       });
     }
@@ -68,12 +66,15 @@ export const PATCH = withUser<Ctx>(
     const result = await inTurn(userId, async () => {
       // 답이 끊겨 다시 보낸 요청이면 앞 요청이 벌써 끝냈을 수 있다
       const done = await finished(userId, id);
-      if (done) return done;
+      if (done) {
+        await removePartial(userId, id);
+        return done;
+      }
       if (!hash) throw notFound();
-      await finishPartial(userId, id);
       const { name, size, mime, device, folderId } = info.meta;
-      const ingested = await registerStored({ userId, storeName: id, name, size, hash, mime, device, folderId });
+      const ingested = await registerStored({ userId, bodyId: id, storeName: id, name, size, hash, mime, device, folderId });
       remember(userId, id, ingested);
+      await removePartial(userId, id);
       return ingested;
     });
     publish(userId);

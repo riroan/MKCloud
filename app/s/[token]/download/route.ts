@@ -5,7 +5,7 @@ import { redirectTo } from "@/lib/redirect";
 import { verifyPassword } from "@/lib/auth";
 import { clientIp } from "@/lib/client-ip";
 import { fileResponse, findShared } from "@/lib/files";
-import { rateLimitHit, rateLimitStatus } from "@/lib/rate-limit";
+import { rateLimitHit, rateLimitStatus, rateLimitUndo } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -44,13 +44,11 @@ export async function POST(req: Request, ctx: Ctx) {
 
   const key = `share:${await clientIp()}`;
   const back = (error: string) => redirectTo(`/s/${token}?error=${error}`, 303);
-  if (rateLimitStatus(key, 10).limited) return back("limit");
-
   const form = await req.formData().catch(() => null);
   const password = form?.get("password");
-  if (typeof password !== "string" || !(await verifyPassword(password.slice(0, 100), file.sharePassword))) {
-    rateLimitHit(key, 10 * 60 * 1000);
-    return back("password");
-  }
+  if (rateLimitStatus(key, 10).limited) return back("limit");
+  rateLimitHit(key, 10 * 60 * 1000);
+  if (typeof password !== "string" || !(await verifyPassword(password.slice(0, 100), file.sharePassword))) return back("password");
+  rateLimitUndo(key);
   return fileResponse(req, file, false);
 }
