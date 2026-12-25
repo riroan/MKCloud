@@ -140,11 +140,11 @@ export function Chat({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if ((e.target as Element).closest?.("input, textarea, [contenteditable], [role=dialog], [role=menu]")) return;
+      if ((e.target as Element).closest?.("input, textarea, [contenteditable], [role=dialog][data-state=open], [role=menu]")) return;
       if (e.key !== "/") {
         // 그냥 치기 시작하면 글 칸에 (한글 첫 자모는 "Process" 로 온다). Space 는 단추를 누르거나 화면을 내리는 것
         const typing = (e.key.length === 1 && e.key !== " ") || e.key === "Process";
-        if (typing && !e.repeat && !document.querySelector("[role=dialog], [data-selecting]")) inputRef.current?.focus();
+        if (typing && !e.repeat && !document.querySelector("[role=dialog][data-state=open], [data-selecting]")) inputRef.current?.focus();
         return;
       }
       e.preventDefault();

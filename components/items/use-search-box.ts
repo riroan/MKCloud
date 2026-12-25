@@ -32,6 +32,12 @@ export function useSearchBox(query: string, place: string, onSearch: (q: string)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // 쓰자마자 다른 곳으로 갔는데 뒤늦게 찾기가 시작돼 도로 끌려오지 않게
   useEffect(() => () => clearTimeout(timer.current), [place, moved]);
+  // 뒤로 가면 주소가 먼저 바뀌고 화면은 받은 뒤에 바뀐다. 그 사이에 찾으면 돌아간 자리를 덮어쓴다
+  useEffect(() => {
+    const onBack = () => clearTimeout(timer.current);
+    window.addEventListener("popstate", onBack);
+    return () => window.removeEventListener("popstate", onBack);
+  }, []);
   const change = (value: string) => {
     setText(value);
     clearTimeout(timer.current);
