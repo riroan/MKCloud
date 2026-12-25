@@ -19,6 +19,12 @@ const SCOPE_LABELS: Record<string, string> = {
   read: "읽기",
   full: "전체",
 };
+// 고른 권한으로 무엇을 할 수 있는지 — 고르는 칸 아래에 그것만 보여준다
+const SCOPE_HINTS: Record<string, string> = {
+  upload: "올리기만 돼. 목록은 못 봐 — 아이폰 단축어에 알맞아.",
+  read: "목록 보기와 내려받기만 돼.",
+  full: "고치기·옮기기·지우기까지 다 돼.",
+};
 
 const noopSubscribe = () => () => {};
 
@@ -63,19 +69,20 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
 
   return (
     <div className="space-y-4">
-      <p className="text-body-s text-text-2">
-        로그인 없이 단축어·다른 서비스에서 쓰는 토큰. 권한은 만들 때 고른다 — <b>보내기만</b>(단축어용, 목록은 못 봄) ·{" "}
-        <b>읽기</b>(목록·내려받기) · <b>전체</b>(고치기·옮기기·지우기까지). 토큰으로 다른 토큰을 만들 수는 없어.
-      </p>
+      <p className="text-body-s text-text-2">로그인 없이 단축어나 다른 서비스에서 보내고 받을 때 써.</p>
 
       {fresh && (
         <div className="rounded-md border border-accent/40 bg-accent/10 p-3">
           <p className="text-caption font-semibold text-accent">새 토큰 — 지금만 볼 수 있어. 복사해 둬.</p>
-          <div className="mt-2 flex items-center gap-2">
-            <code className="min-w-0 flex-1 break-all font-mono text-caption">{fresh}</code>
-            <IconButton label="토큰 복사" onClick={() => copy(fresh)}>
-              <Copy className="w-4 h-4" aria-hidden />
-            </IconButton>
+          <code className="mt-2 block break-all font-mono text-caption">{fresh}</code>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => copy(fresh)}>
+              토큰 복사
+            </Button>
+            {/* 단축어의 헤더 칸에 그대로 붙여넣게 */}
+            <Button size="sm" variant="tonal" onClick={() => copy(`Bearer ${fresh}`)}>
+              헤더 값으로 복사
+            </Button>
           </div>
         </div>
       )}
@@ -141,6 +148,9 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
         <Button type="submit" variant="tonal" className="min-h-11 shrink-0" disabled={busy}>
           토큰 만들기
         </Button>
+        <p className="w-full text-caption text-text-3" aria-live="polite">
+          {SCOPE_HINTS[scope]}
+        </p>
       </form>
 
       <details className="rounded-md border border-line bg-app px-3 py-2 text-body-s text-text-2">
@@ -180,7 +190,7 @@ curl -H "Authorization: Bearer $TOKEN" --data-binary @a.pdf "${origin}/api/inbox
           </li>
           <li>
             방식 <b>POST</b>, 헤더에 <code className="font-mono text-caption">Authorization</code> ={" "}
-            <code className="font-mono text-caption">Bearer 토큰</code>.
+            <code className="font-mono text-caption">Bearer 토큰</code> (만든 직후의 <b>헤더 값으로 복사</b>).
           </li>
           <li>
             요청 본문 <b>양식</b> → 필드 추가: 사진·파일은 종류 <b>파일</b>, 값 <b>단축어 입력</b>. 글·링크를 보내려면 이름{" "}

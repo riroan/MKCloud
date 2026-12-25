@@ -11,6 +11,7 @@ import { useKeep } from "@/components/ui/use-keep";
 import { opensInApp, previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { formatBytes, formatDate } from "@/lib/format";
+import { decodeText } from "@/lib/text-encoding";
 import { cn } from "@/lib/utils";
 import { downloadUrl, viewSrc } from "./api";
 import { copyText } from "./clipboard";
@@ -184,7 +185,7 @@ export function PreviewDialog({
                         title="내용 복사"
                         className={toolClass}
                         onClick={async () => {
-                          const ok = await copyText(fetch(downloadUrl(current.id)).then((r) => r.text()));
+                          const ok = await copyText(fetch(downloadUrl(current.id)).then(readText));
                           toast(ok ? "내용을 복사했어" : "복사하지 못했어", ok ? "ok" : "error");
                         }}
                       >
@@ -277,6 +278,7 @@ export function PreviewDialog({
 
 // 글·코드 파일 내용. 아주 큰 파일은 앞부분만 받아 보여준다.
 const TEXT_LIMIT = 512 * 1024;
+const readText = async (r: Response) => decodeText(new Uint8Array(await r.arrayBuffer()));
 
 function TextPreview({ item }: { item: FileItem }) {
   const [text, setText] = useState<string | null>(null);
@@ -285,7 +287,7 @@ function TextPreview({ item }: { item: FileItem }) {
   useEffect(() => {
     const ctrl = new AbortController();
     fetch(downloadUrl(item.id), { signal: ctrl.signal, headers: cut ? { Range: `bytes=0-${TEXT_LIMIT - 1}` } : undefined })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((r) => (r.ok ? readText(r) : Promise.reject(new Error(String(r.status)))))
       .then(setText, () => !ctrl.signal.aborted && setFailed(true));
     return () => ctrl.abort();
   }, [item.id, cut]);

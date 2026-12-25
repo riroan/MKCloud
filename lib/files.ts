@@ -8,6 +8,7 @@ import { contentDisposition } from "@/lib/names";
 import { inlineType } from "@/lib/file-kind";
 import { parseRange } from "@/lib/range";
 import { freeBytes, readStored, storedSize } from "@/lib/storage";
+import { textEncoding } from "@/lib/text-encoding";
 
 export type FileItem = {
   id: number;
@@ -167,7 +168,11 @@ export async function fileResponse(
   const size = await storedSize(file.userId, file.storeName);
   if (size === null) return Response.json({ error: "file_missing" }, { status: 410 });
 
-  const safeType = inline ? inlineType(file.name) : null;
+  let safeType = inline ? inlineType(file.name) : null;
+  if (safeType?.startsWith("text/") && size > 0) {
+    const head = await new Response(readStored(file.userId, file.storeName, { start: 0, end: Math.min(size, 65_536) - 1 })).bytes();
+    safeType = `text/plain; charset=${textEncoding(head)}`;
+  }
   // 본문은 올린 뒤 바뀌지 않는다 (storeName 마다 고정). 이름은 바뀔 수 있어 같이 넣는다 — 형식이 이름을 따르므로
   const etag = `"${file.storeName}-${createHash("sha1").update(file.name).digest("hex").slice(0, 8)}"`;
   const headers = new Headers({
