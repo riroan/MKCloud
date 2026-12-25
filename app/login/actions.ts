@@ -1,6 +1,6 @@
 "use server";
 
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { signSession, verifyPassword, getDummyPasswordHash } from "@/lib/auth";
@@ -48,5 +48,6 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   rateLimitReset(rlKey);
 
   await setSessionCookie(await signSession({ sub: String(user.id), email: user.email, ver: user.sessionVersion }));
-  redirect(isSafeInternalPath(next) ? next! : "/");
+  // replace — 로그인한 뒤 뒤로 가면 로그인 화면이 다시 나오지 않게
+  redirect(isSafeInternalPath(next) ? next! : "/", RedirectType.replace);
 }
