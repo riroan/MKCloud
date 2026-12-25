@@ -94,7 +94,7 @@ SDK 는 없다 — 그냥 HTTP + JSON 이라 `curl`·`fetch`·`requests` 등 아
 | `PATCH /api/files/:id` | full | `{name, starred, folderId, deleted, shared, shareExpiresHours, sharePassword, text, baseText}` 중 필요한 것 (`baseText`: 고치기 전 본문 — 그사이 바뀌었으면 덮지 않는다) |
 | `POST /api/files/bulk` | full | `{"action": "trash", "ids": […]}` — action 은 `trash`·`restore`·`purge`·`move`(+`folderId`) |
 | `DELETE /api/files/:id` | full | 완전 삭제 (되돌릴 수 없음). 휴지통에 있는 것만 — 아니면 `409 not_in_trash` |
-| `POST /api/folders` · `PATCH`/`DELETE /api/folders/:id` | full | 폴더 만들기 `{name, parentId}` · 이름 바꾸기·옮기기 · 지우기 |
+| `POST /api/folders` · `PATCH`/`DELETE /api/folders/:id` | full | 폴더 만들기 `{name, parentId}` · 이름 바꾸기·옮기기 · 지우기. 지운 답의 `undo` 를 그대로 `POST /api/folders/restore` 로 보내면 되돌린다 |
 | `DELETE /api/trash` | full | 휴지통 비우기 |
 
 항목(`FileItem`): `{id, name, size, kind, text, device, folderId, starred, shareToken, shareExpiresAt, shareHasPassword, createdAt, deletedAt}` —
@@ -108,7 +108,7 @@ TOKEN=mkc_…   # 설정에서 만든 토큰
 B=https://cloud.example.com
 
 curl -H "Authorization: Bearer $TOKEN" "$B/api/files?kind=image&limit=20"          # 사진 20개
-curl -OJ -H "Authorization: Bearer $TOKEN" "$B/api/files/42/download"              # 원본 받기
+curl -o a.pdf -H "Authorization: Bearer $TOKEN" "$B/api/files/42/download"          # 원본 받기
 curl -H "Authorization: Bearer $TOKEN" --data-binary @report.pdf \
      "$B/api/files/upload?name=report.pdf&type=application/pdf"                    # 올리기 (전체 권한)
 curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
