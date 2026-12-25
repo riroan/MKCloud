@@ -19,6 +19,7 @@ export function Composer({
   inputRef,
   onEditLast,
   hidden,
+  above,
 }: {
   device: string;
   onSendText: (text: string) => void;
@@ -28,6 +29,8 @@ export function Composer({
   onEditLast: () => void;
   /** 여러 개 고르는 중 */
   hidden?: boolean;
+  /** 작성 칸 바로 위에 떠 있을 것 — 여러 줄을 써서 칸이 커지면 같이 올라간다 */
+  above?: React.ReactNode;
 }) {
   const [text, setTextState] = useState("");
   // 쓰던 글은 이 기기에 남겨 둔다 — 다른 화면에 다녀오거나 앱이 닫혀도 이어서 쓰게
@@ -100,6 +103,7 @@ export function Composer({
         paddingBottom: "max(env(safe-area-inset-bottom), 0.625rem)",
       }}
     >
+      {above}
       <div className="mx-auto flex w-full max-w-3xl items-end gap-2 px-3 pt-2.5">
         <input
           ref={fileRef}

@@ -666,17 +666,6 @@ export function Chat({
         )}
       </main>
 
-      {(showJump || showLatest) && (
-        <button
-          type="button"
-          onClick={() => (detached ? go("/") : scrollToBottom(true))}
-          className="pressable fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-caption font-semibold text-accent-ink shadow-float"
-        >
-          <ArrowDown className="w-4 h-4" aria-hidden />
-          {showLatest ? "최신 대화로" : "새 항목"}
-        </button>
-      )}
-
       {full >= 0.9 && (
         <p className="mx-auto w-full max-w-3xl px-4 pb-2 text-caption text-danger">
           저장 공간이 거의 찼어 ({formatBytes(usage.used + usage.trash)} / {formatBytes(usage.capacity)}).{" "}
@@ -687,6 +676,18 @@ export function Chat({
       )}
 
       <Composer
+        above={
+          (showJump || showLatest) && (
+            <button
+              type="button"
+              onClick={() => (detached ? go("/") : scrollToBottom(true))}
+              className="pressable visible absolute bottom-full left-1/2 mb-4 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-caption font-semibold text-accent-ink shadow-float"
+            >
+              <ArrowDown className="w-4 h-4" aria-hidden />
+              {showLatest ? "최신 대화로" : "새 항목"}
+            </button>
+          )
+        }
         device={device}
         onSendText={sendText}
         onFiles={addFiles}
