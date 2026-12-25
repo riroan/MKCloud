@@ -1,6 +1,7 @@
 // 파일·폴더 조회와 직렬화 (서버 전용). BigInt·Date 를 클라이언트로 넘길 수 있는 값으로 바꾼다.
 import { createHash } from "node:crypto";
 import { ApiError } from "@/lib/api";
+import { BODY_LENGTH } from "@/lib/body-length";
 import { prisma } from "@/lib/db";
 import type { FolderItem } from "@/lib/folders";
 import { contentDisposition } from "@/lib/names";
@@ -190,10 +191,10 @@ export async function fileResponse(
   }
   if (range) {
     headers.set("Content-Range", `bytes ${range.start}-${range.end}/${size}`);
-    headers.set("Content-Length", String(range.end - range.start + 1));
+    headers.set(BODY_LENGTH, String(range.end - range.start + 1));
     return new Response(readStored(file.userId, file.storeName, range), { status: 206, headers });
   }
-  headers.set("Content-Length", String(size));
+  headers.set(BODY_LENGTH, String(size));
   if (size === 0) return new Response(null, { status: 200, headers });
   return new Response(readStored(file.userId, file.storeName), { status: 200, headers });
 }
