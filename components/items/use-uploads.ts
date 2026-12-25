@@ -57,6 +57,8 @@ type Job = {
   /** 조각 업로드의 서버 쪽 id — 있으면 이어 올릴 수 있다 */
   uploadId?: string;
   chunkSize?: number;
+  /** 조각을 키웠다가 끊겼다 — 앞단이 큰 요청을 끊는 곳일 수 있으니 이 파일은 더 키우지 않는다 */
+  steady?: boolean;
   attempts: number;
   /** 한 번이라도 끊겨 다시 보냈거나, 앱이 꺼졌다 이어 올리는 것 */
   resent?: boolean;
@@ -378,14 +380,17 @@ class UploadQueue {
 
     const small = job.chunkSize ?? CHUNKED_FROM;
     let chunkSize = small;
-    let max = CHUNK_MAX;
+    let max = job.steady ? small : CHUNK_MAX;
     for (;;) {
       const chunk = file.slice(offset, offset + chunkSize);
       const base = offset;
       const began = performance.now();
       const res = await this.send("PATCH", `/api/uploads/${job.uploadId}?offset=${offset}`, chunk, signal, (loaded) =>
         this.progress(key, (base + loaded) / file.size),
-      );
+      ).catch((e) => {
+        if (chunkSize > small) job.steady = true;
+        throw e;
+      });
       if (res.status === 201 && res.body?.item) return res.body as unknown as UploadDone;
       if (res.status === 409 && typeof res.body?.offset === "number") {
         offset = res.body.offset; // 서버가 가진 위치로 맞춘다

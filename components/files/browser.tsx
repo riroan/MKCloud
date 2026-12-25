@@ -396,9 +396,10 @@ export function Browser({
   // ─── 폴더 만들기·이름 바꾸기·지우기 ───
   const folderFailed = (e: unknown) => {
     const why = e instanceof Error ? e.message : "";
-    if (why === "not_found") refresh();
+    const gone = why === "not_found" || why === "folder_not_found";
+    if (gone) refresh();
     toast(
-      why === "not_found" ? "다른 기기에서 지운 폴더야" : why === "invalid_parent" ? "그 폴더로는 옮길 수 없어" : "하지 못했어 — 연결을 확인해줘",
+      gone ? "다른 기기에서 지운 폴더야" : why === "invalid_parent" ? "그 폴더로는 옮길 수 없어" : "하지 못했어 — 연결을 확인해줘",
       "error",
     );
   };

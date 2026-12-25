@@ -187,7 +187,8 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
         const body: ShareBody = { shared: true };
         if (hours !== undefined) body.shareExpiresHours = hours;
         if (password) body.sharePassword = password;
-        else if (removePassword || !item.shareHasPassword) body.sharePassword = null;
+        // 새로 여는 링크가 아니면 없애라고 할 때만 — 창을 띄운 사이 다른 기기에서 건 비밀번호를 지우지 않게
+        else if (removePassword || !shared) body.sharePassword = null;
         void run(() => onSave(item, body));
       }}
     >

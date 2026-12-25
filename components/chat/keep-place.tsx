@@ -15,11 +15,13 @@ type Snapshot = { el: Element; top: number }[] | null;
 export class KeepPlace extends Component<Props> {
   getSnapshotBeforeUpdate(prev: Props): Snapshot {
     if ((prev.first === this.props.first && prev.count === this.props.count) || prev.viewKey !== this.props.viewKey) return null;
+    // 머리말과 필터 줄에 가린 것은 보던 것이 아니다
+    const edge = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-h")) || 0;
     const seen: { el: Element; top: number }[] = [];
     // 앨범은 앞에 사진이 더 붙으면 새로 만들어진다 — 하나가 사라져도 되게 화면에 걸친 걸 모두 재 둔다
     for (const el of document.querySelectorAll("[data-keep]")) {
       const { top, bottom } = el.getBoundingClientRect();
-      if (bottom <= 0) continue;
+      if (bottom <= edge) continue;
       if (top >= window.innerHeight) break;
       seen.push({ el, top });
     }

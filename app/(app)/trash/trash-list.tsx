@@ -117,7 +117,7 @@ export function TrashList({ items, daysLeft, stamp }: { items: FileItem[]; stamp
           </>
         )}
       </div>
-      <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
         {items.slice(0, count).map((item) => (
           <li key={item.id} className={`flex items-center gap-3 py-2.5 pl-3 pr-2 ${selected.has(item.id) ? "bg-accent/10" : ""}`}>
             <input
