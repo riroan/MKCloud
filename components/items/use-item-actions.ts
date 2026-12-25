@@ -34,6 +34,9 @@ type Patched = { item: FileItem };
 
 export type SaveTextResult = { ok: true } | { ok: false; /** 다른 기기가 먼저 고친 본문 */ theirs?: string };
 
+/** 휴지통에 들어가면 공유가 풀린다 — 되돌려도 그 주소는 살아나지 않는다 */
+export const SHARE_LOST = "되돌렸어 — 공유 링크는 끊겼으니 다시 만들어줘";
+
 // 항목에 할 수 있는 동작 (복사·공유·즐겨찾기·휴지통·이름·이동) — 채팅 보기와 폴더 보기가 같이 쓴다.
 // 다이얼로그가 필요한 동작(미리보기·이름 바꾸기·이동)은 대상만 상태로 들고, 화면이 다이얼로그를 그린다.
 // items: 서버가 준 지금 목록
@@ -153,7 +156,7 @@ export function useItemActions(refresh: () => void, items: FileItem[]) {
                 setVisible(back, true);
                 refresh();
                 if (back.length < done.length) failed();
-                else if (unshared) toast("되돌렸어 — 공유 링크는 끊겼으니 다시 만들어줘");
+                else if (unshared) toast(SHARE_LOST);
               } catch (e) {
                 failed(e);
               }

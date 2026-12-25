@@ -2,12 +2,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { parseBody, withUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
+import { cleanName } from "@/lib/names";
 
-const ids = z.array(z.number().int()).max(100_000);
+const id = z.number().int().positive().max(2 ** 31 - 1);
+const ids = z.array(id).max(100_000);
 const schema = z.object({
   /** 위 폴더가 먼저 오는 순서로 */
-  folders: z.array(z.object({ id: z.number().int(), name: z.string().min(1).max(255), parentId: z.number().int().nullable() })).min(1).max(5000),
-  files: z.array(z.object({ folderId: z.number().int(), trashed: ids, already: ids })).max(5000),
+  folders: z.array(z.object({ id, name: z.string().max(255).transform((n) => cleanName(n) ?? "폴더"), parentId: id.nullable() })).min(1).max(5000),
+  files: z.array(z.object({ folderId: id, trashed: ids, already: ids })).max(5000),
 });
 
 const CHUNK = 1000;
@@ -20,12 +22,10 @@ export const POST = withUser(async (req, userId) => {
   const root = input.folders[0].parentId;
   const parent = root === null ? null : await prisma.folder.findFirst({ where: { id: root, userId }, select: { id: true } });
   await prisma.$transaction(async (tx) => {
-    // 두 번 누른 것이면 이미 있다
-    const there = new Set((await tx.folder.findMany({ where: { id: { in: [...wanted] } }, select: { id: true } })).map((f) => f.id));
-    for (const f of input.folders) {
-      if (there.has(f.id)) continue;
-      await tx.folder.create({ data: { id: f.id, userId, name: f.name, parentId: f.parentId !== null && wanted.has(f.parentId) ? f.parentId : (parent?.id ?? null) } });
-    }
+    await tx.folder.createMany({
+      data: input.folders.map((f) => ({ id: f.id, userId, name: f.name, parentId: f.parentId !== null && wanted.has(f.parentId) ? f.parentId : (parent?.id ?? null) })),
+      skipDuplicates: true, // 두 번 누른 것이면 이미 있다
+    });
     const mine = new Set((await tx.folder.findMany({ where: { userId, id: { in: [...wanted] } }, select: { id: true } })).map((f) => f.id));
     for (const { folderId, trashed, already } of input.files) {
       if (!mine.has(folderId)) continue;

@@ -36,11 +36,11 @@ import { useLaunchFiles } from "@/components/items/use-launch";
 import { UploadPanel } from "./upload-panel";
 import { SelectionBar } from "@/components/items/selection-bar";
 import { placeDropped } from "@/components/items/drop-upload";
-import { ItemMenu, keepDialogFocus, menuContentClass, menuItemClass, useContextMenu } from "@/components/items/item-menu";
+import { ItemMenu, MenuContent, menuItemClass, useContextMenu } from "@/components/items/item-menu";
 import { ItemOpen } from "@/components/items/item-open";
 import { DropOverlay, isHiddenName, nameClipboardFiles, NOTHING_TO_UPLOAD, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
 import { FolderMoveDialog } from "@/components/items/move-dialog";
-import { useItemActions, type ItemActions } from "@/components/items/use-item-actions";
+import { SHARE_LOST, useItemActions, type ItemActions } from "@/components/items/use-item-actions";
 import { sweepFrom, useSweep } from "@/components/items/use-sweep";
 import { useDuplicateToast, useUploads } from "@/components/items/use-uploads";
 import { Highlight } from "@/components/highlight";
@@ -268,8 +268,6 @@ export function Browser({
   const { count, sentinel } = useGrow(list.length, viewKey, loadMore);
   const folderHref = (id: number | null) => hrefFor({ folder: id, q: "", starred: false, shared: false, all: false, ...(all && { sort: "date" }) }); // 전체 보기의 크기순은 거기서만
 
-  const [search, onSearch] = useSearchBox(query, String(folderId), (q) => go({ q }));
-
   const changeView = (next: View) => {
     setView(next);
     rememberView(next);
@@ -469,10 +467,14 @@ export function Browser({
   const deleteFolder = async (folder: FolderItem) => {
     setFolderDialog(null);
     try {
-      const { trashed, undo } = await api<{ trashed: number; undo: object }>(`/api/folders/${folder.id}`, "DELETE");
+      const { trashed, unshared, undo } = await api<{ trashed: number; unshared: number; undo: object }>(`/api/folders/${folder.id}`, "DELETE");
       toast(trashed > 0 ? `폴더를 지웠어 — 안에 있던 ${trashed}개는 휴지통으로` : "폴더를 지웠어", "ok", {
         label: "되돌리기",
-        onClick: () => void api("/api/folders/restore", "POST", undo).then(refresh, folderFailed),
+        onClick: () =>
+          void api("/api/folders/restore", "POST", undo).then(() => {
+            refresh();
+            if (unshared > 0) toast(SHARE_LOST);
+          }, folderFailed),
       });
       refresh();
     } catch (e) {
@@ -494,6 +496,11 @@ export function Browser({
     onDragItem,
   });
 
+  const subCounts = useMemo(() => {
+    const n = new Map<number, number>();
+    for (const f of folders) if (f.parentId !== null) n.set(f.parentId, (n.get(f.parentId) ?? 0) + 1);
+    return n;
+  }, [folders]);
   const empty = subfolders.length === 0 && list.length === 0 && uploads.length === 0;
 
   const sortChoices = (
@@ -530,20 +537,7 @@ export function Browser({
           <div className="flex items-center gap-2">
             <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5 focus-within:border-accent">
               <Search className="w-4 h-4 shrink-0 text-text-3" aria-hidden />
-              <input
-                ref={searchInput}
-                value={search}
-                onChange={(e) => onSearch(e.target.value)}
-                placeholder="이름·메모 검색 (모든 폴더)"
-                onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
-                aria-label="검색"
-                className="composer-input h-full min-w-0 flex-1 bg-transparent text-body-s outline-none placeholder:text-text-4"
-              />
-              {search && (
-                <button type="button" aria-label="검색 지우기" className="text-text-3 hover:text-text" onClick={() => onSearch("")}>
-                  <X className="w-4 h-4" aria-hidden />
-                </button>
-              )}
+              <SearchField inputRef={searchInput} query={query} place={String(folderId)} onSearch={(q) => go({ q })} />
             </div>
             <button
               type="button"
@@ -608,7 +602,7 @@ export function Browser({
                 <Plus className="w-5 h-5" aria-hidden />
               </Menu.Trigger>
               <Menu.Portal>
-                <Menu.Content align="end" sideOffset={6} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={keepDialogFocus}>
+                <MenuContent align="end" sideOffset={6}>
                   <Menu.Item className={menuItemClass} onSelect={() => fileInput.current?.click()}>
                     <Plus className="w-4 h-4" aria-hidden />
                     사진·파일 올리기
@@ -620,7 +614,7 @@ export function Browser({
                   <Menu.Item className={menuItemClass} onSelect={() => setFolderDialog({ mode: "create" })}>
                     <FolderPlus className="w-4 h-4" aria-hidden />새 폴더
                   </Menu.Item>
-                </Menu.Content>
+                </MenuContent>
               </Menu.Portal>
             </Menu.Root>
           </div>
@@ -712,9 +706,9 @@ export function Browser({
                   <ChevronDown className="hidden w-3.5 h-3.5 text-text-4 sm:block" aria-hidden />
                 </Menu.Trigger>
                 <Menu.Portal>
-                  <Menu.Content align="end" sideOffset={4} collisionPadding={8} className={cn(menuContentClass, "min-w-36")}>
+                  <MenuContent align="end" className="min-w-36">
                     {sortChoices}
-                  </Menu.Content>
+                  </MenuContent>
                 </Menu.Portal>
               </Menu.Root>
             </div>
@@ -727,7 +721,7 @@ export function Browser({
                 <SlidersHorizontal className="w-4 h-4" aria-hidden />
               </Menu.Trigger>
               <Menu.Portal>
-                <Menu.Content align="end" sideOffset={4} collisionPadding={8} className={cn(menuContentClass, "min-w-48")}>
+                <MenuContent align="end" className="min-w-48">
                   {(
                     [
                       ["starred", "즐겨찾기만", Star],
@@ -750,7 +744,7 @@ export function Browser({
                   <Menu.Separator className="my-1.5 h-px bg-line" />
                   <Menu.Label className="px-2.5 pb-1 pt-0.5 text-caption text-text-3">정렬</Menu.Label>
                   {sortChoices}
-                </Menu.Content>
+                </MenuContent>
               </Menu.Portal>
             </Menu.Root>
             <div role="group" aria-label="보기 방식" className="flex shrink-0 rounded-md bg-elevated p-0.5">
@@ -845,7 +839,7 @@ export function Browser({
                     <span className="block truncate text-body-s font-medium">
                       <Highlight text={f.name} query={query} />
                     </span>
-                    <span className="block text-micro tabular-nums text-text-3">{folderSummary(folders, f.id, counts)}</span>
+                    <span className="block text-micro tabular-nums text-text-3">{folderSummary(subCounts.get(f.id) ?? 0, f.id, counts)}</span>
                   </span>
                 </Link>
               </FolderBox>
@@ -855,6 +849,7 @@ export function Browser({
             ))}
           </ul>
         ) : (
+          <div className="[container-type:inline-size]">
           <ul className="file-grid grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {subfolders.map((f) => (
               <FolderBox
@@ -874,7 +869,7 @@ export function Browser({
                     <span className="line-clamp-2 text-caption font-medium">
                       <Highlight text={f.name} query={query} />
                     </span>
-                    <span className="block truncate text-micro tabular-nums text-text-3">{folderSummary(folders, f.id, counts)}</span>
+                    <span className="block truncate text-micro tabular-nums text-text-3">{folderSummary(subCounts.get(f.id) ?? 0, f.id, counts)}</span>
                   </span>
                 </Link>
               </FolderBox>
@@ -885,6 +880,7 @@ export function Browser({
               <GridCard key={item.id} {...itemProps(item)} />
             ))}
           </ul>
+          </div>
         )}
         {/* 여기가 가까워지면 이어서 더 그린다 */}
         <div ref={sentinel} aria-hidden className="h-px" />
@@ -1010,8 +1006,7 @@ function nearestItem(key: string): HTMLElement | null {
 }
 
 /** "폴더 2 · 파일 13" · "비어 있음" */
-function folderSummary(folders: FolderItem[], id: number, counts: Record<string, number>): string {
-  const subs = folders.filter((f) => f.parentId === id).length;
+function folderSummary(subs: number, id: number, counts: Record<string, number>): string {
   const files = counts[id] ?? 0;
   return [subs > 0 && `폴더 ${subs}`, files > 0 && `파일 ${files}`].filter(Boolean).join(" · ") || "비어 있음";
 }
@@ -1022,6 +1017,29 @@ function FolderTile({ small }: { small?: boolean }) {
     <span className={cn("inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-accent/12 text-accent", small && "max-sm:h-8 max-sm:w-8")} aria-hidden>
       <Folder className="h-5 w-5 fill-current" />
     </span>
+  );
+}
+
+/** 검색 칸. 글자는 여기서만 쥔다 — 한 글자 칠 때마다 목록 전체를 다시 그리지 않게 */
+function SearchField({ inputRef, query, place, onSearch }: { inputRef: React.Ref<HTMLInputElement>; query: string; place: string; onSearch: (q: string) => void }) {
+  const [text, setText] = useSearchBox(query, place, onSearch);
+  return (
+    <>
+      <input
+        ref={inputRef}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="이름·메모 검색 (모든 폴더)"
+        onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
+        aria-label="검색"
+        className="composer-input h-full min-w-0 flex-1 bg-transparent text-body-s outline-none placeholder:text-text-4"
+      />
+      {text && (
+        <button type="button" aria-label="검색 지우기" className="text-text-3 hover:text-text" onClick={() => setText("")}>
+          <X className="w-4 h-4" aria-hidden />
+        </button>
+      )}
+    </>
   );
 }
 
@@ -1044,13 +1062,32 @@ function FolderBox({
 }
 
 function FolderMenu({ folder, onAction, ...menu }: { folder: FolderItem; onAction: (dialog: FolderDialog) => void; open: boolean; onOpenChange: (open: boolean) => void }) {
+  // 처음 열기 전까지는 그냥 버튼만 (ItemMenu 와 같게) — 폴더가 수백 개면 화면을 옮길 때마다 느려진다
+  const [mounted, setMounted] = useState(false);
+  if (!mounted && !menu.open)
+    return (
+      <button
+        type="button"
+        aria-label={`${folder.name} 폴더 메뉴`}
+        title="더 보기"
+        aria-haspopup="menu"
+        aria-expanded={false}
+        className={iconButtonClass}
+        onClick={() => {
+          setMounted(true);
+          menu.onOpenChange(true);
+        }}
+      >
+        <MoreHorizontal className="w-4 h-4" aria-hidden />
+      </button>
+    );
   return (
     <Menu.Root {...menu}>
       <Menu.Trigger aria-label={`${folder.name} 폴더 메뉴`} title="더 보기" className={iconButtonClass}>
         <MoreHorizontal className="w-4 h-4" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Content align="end" sideOffset={4} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={keepDialogFocus}>
+        <MenuContent align="end">
           <Menu.Item className={menuItemClass} onSelect={() => onAction({ mode: "rename", folder })}>
             <Pencil className="w-4 h-4" aria-hidden />
             이름 바꾸기
@@ -1073,7 +1110,7 @@ function FolderMenu({ folder, onAction, ...menu }: { folder: FolderItem; onActio
             <Trash2 className="w-4 h-4" aria-hidden />
             폴더 지우기
           </Menu.Item>
-        </Menu.Content>
+        </MenuContent>
       </Menu.Portal>
     </Menu.Root>
   );

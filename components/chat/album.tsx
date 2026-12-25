@@ -4,7 +4,7 @@ import { memo, useState } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { CircleCheck, Download, FolderInput, Laptop, MoreHorizontal, Smartphone, Trash2 } from "lucide-react";
 import { setDownloadDrag } from "@/components/items/api";
-import { keepDialogFocus, menuContentClass, menuItemClass } from "@/components/items/item-menu";
+import { MenuContent, menuItemClass } from "@/components/items/item-menu";
 import { dropLocalPreview, localPreview } from "@/components/items/local-previews";
 import { useBroken } from "@/components/items/use-broken";
 import { KindIcon } from "@/components/kind-icon";
@@ -87,7 +87,7 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions, pi
             <MoreHorizontal className="h-4 w-4" aria-hidden />
           </Menu.Trigger>
           <Menu.Portal>
-            <Menu.Content align={mine ? "end" : "start"} sideOffset={4} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={keepDialogFocus}>
+            <MenuContent align={mine ? "end" : "start"}>
               <Menu.Label className="px-2.5 pb-1 pt-1.5 text-micro text-text-4">사진 {items.length}장 모두</Menu.Label>
               <Menu.Item className={menuItemClass} onSelect={() => onPick(ids)}>
                 <CircleCheck className="h-4 w-4" aria-hidden />
@@ -108,7 +108,7 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions, pi
                 <Trash2 className="h-4 w-4" aria-hidden />
                 휴지통으로
               </Menu.Item>
-            </Menu.Content>
+            </MenuContent>
           </Menu.Portal>
         </Menu.Root>
         <PickMark on={on.size === ids.length} label={`사진 ${items.length}장 모두`} className={cn("absolute bottom-1", mine ? "right-1" : "left-1")} />

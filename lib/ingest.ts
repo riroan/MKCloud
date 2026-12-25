@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ApiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
+import type { Prisma } from "@/lib/generated/prisma/client";
 import { fileKind } from "@/lib/file-kind";
 import { imageSize, thumbnail } from "@/lib/thumb";
 import { FILE_SELECT, getUsage, toFileItem, type FileItem } from "@/lib/files";
@@ -99,13 +100,19 @@ export async function registerStored(input: {
   // 올리는 사이 다른 기기에서 폴더를 지웠으면 폴더 밖에 둔다
   const folder = input.folderId && (await prisma.folder.findFirst({ where: { id: input.folderId, userId }, select: { id: true } }));
   const folderId = folder ? folder.id : null;
-  const same = input.always ? null : await prisma.file.findFirst({
+  const twin = {
     // 같은 폴더 안에서만 중복으로 본다 — 다른 폴더에도 같은 파일을 두고 싶을 수 있다
     // 빈 파일은 내용이 모두 같다 — 이름까지 같을 때만 (__init__.py, .gitkeep 같은 것들)
     where: { userId, hash, size: BigInt(size), text: null, folderId, ...(size === 0 && { name: input.name }) },
-    select: { id: true, storeName: true, deletedAt: true },
+    select: { id: true, name: true, storeName: true, deletedAt: true },
     orderBy: [{ deletedAt: "asc" }, { id: "desc" }], // 휴지통 아닌 것 우선
-  });
+  } satisfies Prisma.FileFindManyArgs;
+  // DB 는 대소문자와 이모지를 가리지 않는다 (Makefile = makefile, 😀 = 🚀)
+  const same = input.always
+    ? null
+    : size === 0
+      ? (await prisma.file.findMany(twin)).find((f) => f.name === input.name)
+      : await prisma.file.findFirst(twin);
   if (same) {
     const item = same.deletedAt
       ? await prisma.file.update({ where: { id: same.id }, data: { deletedAt: null }, select: FILE_SELECT })
@@ -118,9 +125,8 @@ export async function registerStored(input: {
   const kind = fileKind(name);
   const dims = kind === "image" ? await imageSize(partialPath(userId, bodyId)) : null;
   await placeStored(userId, bodyId, storeName);
-  let file;
-  try {
-    file = await prisma.file.create({
+  const create = (folderId: number | null) =>
+    prisma.file.create({
       data: {
         userId,
         name,
@@ -134,6 +140,13 @@ export async function registerStored(input: {
         folderId,
       },
       select: FILE_SELECT,
+    });
+  let file;
+  try {
+    file = await create(folderId).catch((e) => {
+      // 확인한 바로 뒤에 폴더가 지워졌다 (외래 키 위반)
+      if (e?.code === "P2003" && folderId !== null) return create(null);
+      throw e;
     });
   } catch (e) {
     // 저장은 됐는데 DB 의 답만 끊긴 것일 수 있다. undefined = 그것도 확인하지 못했다

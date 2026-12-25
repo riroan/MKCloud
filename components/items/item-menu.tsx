@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import Link from "next/link";
 import { CircleCheck, Copy, Download, ExternalLink, FolderInput, FolderOpen, Info, Link2, MessageCircle, MoreHorizontal, Pencil, Settings2, Star, StarOff, Trash2 } from "lucide-react";
@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { downloadUrl } from "./api";
 import type { ItemActions } from "./use-item-actions";
 
-export const menuContentClass = "menu-content z-40 min-w-44 rounded-lg border border-line-2 bg-overlay p-1.5 shadow-float";
+const menuContentClass = "menu-content z-40 min-w-44 rounded-lg border border-line-2 bg-overlay p-1.5 shadow-float";
 export const menuItemClass =
   "flex cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 py-2 text-body-s text-text-2 outline-none transition-colors data-[highlighted]:bg-elevated data-[highlighted]:text-text";
 
@@ -86,7 +86,7 @@ function FullMenu({
         <MoreHorizontal className="w-4 h-4" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Content align={align} sideOffset={4} collisionPadding={8} className={cn(menuContentClass, "item-menu")} onCloseAutoFocus={keepDialogFocus}>
+        <MenuContent align={align} className="item-menu">
           {onPick && (
             <Menu.Item className={menuItemClass} onSelect={onPick}>
               <CircleCheck className="w-4 h-4" aria-hidden />
@@ -167,7 +167,7 @@ function FullMenu({
             <Trash2 className="w-4 h-4" aria-hidden />
             <Label full="휴지통으로" short="휴지통" />
           </Menu.Item>
-        </Menu.Content>
+        </MenuContent>
       </Menu.Portal>
     </Menu.Root>
   );
@@ -195,10 +195,61 @@ export function useContextMenu() {
   };
 }
 
+// 손가락을 떼고 click 이 올 때까지
+const TAP_MS = 700;
+
+/**
+ * 폰에서 메뉴 바깥을 눌러 닫을 때, 그 자리에 있던 것까지 눌리지 않게 (사진이 열리거나 폴더로 들어간다).
+ * Radix 는 손가락이 닿는 순간 메뉴를 닫고 밑의 것을 다시 누를 수 있게 한다 — 뒤이어 오는 click 하나를 삼킨다.
+ */
+function swallowTap(e: CustomEvent<{ originalEvent: PointerEvent }>) {
+  // 마우스는 그런 일이 없다. 벌써 닫히는 중이면 다음 것을 누르는 것이다
+  if (e.detail.originalEvent.pointerType === "mouse" || !document.querySelector('[role="menu"][data-state="open"]')) return;
+  const stop = new AbortController();
+  const end = () => stop.abort();
+  const options = { capture: true, signal: stop.signal };
+  window.addEventListener(
+    "click",
+    (click) => {
+      click.preventDefault();
+      click.stopPropagation();
+      end();
+    },
+    options,
+  );
+  setTimeout(() => window.addEventListener("pointerdown", end, options), 0);
+  setTimeout(end, TAP_MS);
+}
+
+/** 이 앱의 모든 메뉴 상자 */
+export function MenuContent({ className, ...props }: React.ComponentProps<typeof Menu.Content>) {
+  // 뒤로 가면 닫는다 — 목록이 바뀌어 누른 단추가 화면 밖으로 가면 메뉴는 안 보이는데 아무것도 눌리지 않는다.
+  // 여닫는 상태는 메뉴마다 다른 데 있어서 Esc 로 알린다
+  useEffect(() => {
+    // Esc 로 닫고 스크롤한 다음 ↓ 를 누르면 화면 밖에 남은 그 단추의 메뉴가 열린다 — 단추를 데려온다
+    const button = document.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
+    const at = button?.getBoundingClientRect();
+    if (at && (at.bottom < 0 || at.top > window.innerHeight)) button!.scrollIntoView({ block: "center" });
+    const onBack = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    window.addEventListener("popstate", onBack);
+    return () => window.removeEventListener("popstate", onBack);
+  }, []);
+  return (
+    <Menu.Content
+      sideOffset={4}
+      collisionPadding={8}
+      className={cn(menuContentClass, className)}
+      onCloseAutoFocus={keepDialogFocus}
+      onPointerDownOutside={swallowTap}
+      {...props}
+    />
+  );
+}
+
 /**
  * 메뉴에서 창(이름 바꾸기 등)을 열었으면, 닫히는 메뉴가 포커스를 자기 버튼으로 되돌리지 않게 한다.
  * 창이 포커스를 도로 가져오면서 입력칸 글을 통째로 선택해, "확장자 앞까지만 선택" 이 풀린다.
  */
-export function keepDialogFocus(e: Event) {
+function keepDialogFocus(e: Event) {
   if (document.querySelector('[role="dialog"]')) e.preventDefault();
 }

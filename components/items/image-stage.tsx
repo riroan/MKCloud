@@ -286,7 +286,16 @@ export function ImageStage({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  // 못 열면 원본으로, 그것도 안 되면 서버가 그린 그림으로 — 이름은 .jpg 인데 속은 HEIC 인 사진을 맥의 크롬은 못 연다
+  const tried = useRef(new Set<string>());
+  const onError = () => {
+    tried.current.add(src);
+    const other = [original, `/api/files/${item.id}/thumb?size=lg`].find((u) => !tried.current.has(u));
+    if (other) setSrc(other);
+    else setFailed(true);
+  };
   const retry = () => {
+    tried.current.clear();
     view.current = { s: 1, x: 0, y: 0 };
     setZoomed(false);
     setLoaded(false);
@@ -335,7 +344,7 @@ export function ImageStage({
             draggable={false}
             onLoad={() => setLoaded(true)}
             // 화면에 맞춘 이미지를 못 만들면 원본으로
-            onError={() => (src !== original ? setSrc(original) : setFailed(true))}
+            onError={onError}
             className={`pointer-events-auto max-h-full max-w-full object-contain sm:rounded-md ${zoomed ? "cursor-grab active:cursor-grabbing" : "sm:cursor-zoom-in"} ${loaded ? "" : "opacity-0"}`}
           />
         </div>

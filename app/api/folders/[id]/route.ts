@@ -45,24 +45,33 @@ export const DELETE = withUser<IdCtx>(async (_req, userId, ctx) => {
   if (!folder) throw notFound();
   const all = await listFolders(userId);
   const ids = descendantIds(all, id);
-  const held = await prisma.file.findMany({ where: { userId, folderId: { in: ids } }, select: { id: true, folderId: true, deletedAt: true } });
-  const [trashed] = await prisma.$transaction([
-    prisma.file.updateMany({
-      where: { userId, folderId: { in: ids }, deletedAt: null },
-      data: { deletedAt: new Date(), shareToken: null, shareExpiresAt: null, sharePassword: null },
-    }),
-    // FK cascade 에 맡기면 열다섯 단계보다 깊은 폴더를 못 지운다 (InnoDB 의 한계) — 서로 떼어 놓고 한꺼번에.
-    // 파일의 folderId 는 SET NULL
-    prisma.folder.updateMany({ where: { userId, id: { in: ids } }, data: { parentId: null } }),
-    prisma.folder.deleteMany({ where: { userId, id: { in: ids } } }),
-  ]);
+  const inside = { userId, folderId: { in: ids } };
+  const now = new Date();
+  const { held, unshared } = await prisma.$transaction(
+    async (tx) => {
+      const unshared = await tx.file.count({ where: { ...inside, deletedAt: null, shareToken: { not: null } } });
+      await tx.file.updateMany({ where: { ...inside, deletedAt: null }, data: { deletedAt: now, shareToken: null, shareExpiresAt: null, sharePassword: null } });
+      // 옮긴 다음에 센다 — 지우는 사이에 올라온 파일도 되돌릴 때 빠지지 않게
+      const held = await tx.file.findMany({ where: { ...inside, deletedAt: { not: null } }, select: { id: true, folderId: true, deletedAt: true } });
+      // FK cascade 에 맡기면 열다섯 단계보다 깊은 폴더를 못 지운다 (InnoDB 의 한계) — 서로 떼어 놓고 한꺼번에.
+      // 파일의 folderId 는 SET NULL
+      await tx.folder.updateMany({ where: { userId, id: { in: ids } }, data: { parentId: null } });
+      await tx.folder.deleteMany({ where: { userId, id: { in: ids } } });
+      return { held, unshared };
+    },
+    // 앞서 읽은 뒤에 커밋된 것도 보이게
+    { isolationLevel: "ReadCommitted", timeout: 30_000 },
+  );
   const byId = new Map(all.map((f) => [f.id, f]));
   const files = new Map<number, { folderId: number; trashed: number[]; already: number[] }>();
+  let trashed = 0;
   for (const f of held) {
+    const justNow = +f.deletedAt! === +now;
+    if (justNow) trashed++;
     const at = files.get(f.folderId!) ?? { folderId: f.folderId!, trashed: [], already: [] };
-    (f.deletedAt ? at.already : at.trashed).push(f.id); // 원래 휴지통에 있던 것은 자리만 되돌린다
+    (justNow ? at.trashed : at.already).push(f.id); // 원래 휴지통에 있던 것은 자리만 되돌린다
     files.set(f.folderId!, at);
   }
   const undo = { folders: ids.map((i) => byId.get(i)!), files: [...files.values()] };
-  return NextResponse.json({ ok: true, trashed: trashed.count, undo });
+  return NextResponse.json({ ok: true, trashed, unshared, undo });
 });
