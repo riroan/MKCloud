@@ -1,6 +1,7 @@
 // 새 항목 받기 (서버 전용) — 화면에서 올리기, 조각 업로드, 단축어(/api/inbox)가 같이 쓴다.
 // 저장 한도 확인 · 같은 내용 중복 방지 · 같은 이름 피하기를 한곳에서.
 import { createHash, randomUUID } from "node:crypto";
+import { rename } from "node:fs/promises";
 import { ApiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { fileKind, isHeic } from "@/lib/file-kind";
@@ -60,10 +61,12 @@ export async function registerStored(input: {
   mime: string;
   device: string;
   folderId: number | null;
+  /** 같은 내용이 있어도 새로 저장한다 */
+  always?: boolean;
 }): Promise<Ingested> {
   const { userId, storeName, size, hash } = input;
   try {
-    const same = await prisma.file.findFirst({
+    const same = input.always ? null : await prisma.file.findFirst({
       // 같은 폴더 안에서만 중복으로 본다 — 다른 폴더에도 같은 파일을 두고 싶을 수 있다
       where: { userId, hash, size: BigInt(size), text: null, folderId: input.folderId },
       orderBy: [{ deletedAt: "asc" }, { id: "desc" }], // 휴지통 아닌 것 우선
@@ -106,7 +109,7 @@ export async function registerStored(input: {
 export async function ingestStream(
   userId: number,
   body: ReadableStream<Uint8Array>,
-  meta: { name: string; mime: string; device: string; folderId: number | null; declaredSize?: number },
+  meta: { name: string; mime: string; device: string; folderId: number | null; declaredSize?: number; always?: boolean; /** 이 storeName 으로 이미 등록돼 있으면 그것을 돌려준다 */ once?: string },
 ): Promise<Ingested> {
   const remaining = await checkRoom(userId, meta.declaredSize ?? 0);
 
@@ -120,9 +123,18 @@ export async function ingestStream(
     // 업로드 도중 연결이 끊긴 경우 등 — 반쯤 쓴 파일은 saveStream 이 지웠다
     throw new ApiError(400, "upload_failed");
   }
-  return inTurn(userId, () =>
-    registerStored({ userId, storeName, ...saved, name: meta.name, mime: meta.mime, device: meta.device, folderId: meta.folderId }),
-  );
+  return inTurn(userId, async () => {
+    const { once, name, mime, device, folderId, always } = meta;
+    if (once) {
+      const known = await prisma.file.findUnique({ where: { storeName: once }, select: FILE_SELECT });
+      if (known) {
+        await removeStored(userId, storeName);
+        return { item: toFileItem(known), duplicate: true };
+      }
+      await rename(/*turbopackIgnore: true*/ storagePath(userId, storeName), storagePath(userId, once));
+    }
+    return registerStored({ userId, storeName: once ?? storeName, ...saved, name, mime, device, folderId, always });
+  });
 }
 
 /** 메모의 이름 = 첫 줄 (다운로드·공유 때 파일명으로 쓰임) */
@@ -132,7 +144,7 @@ export function noteName(text: string): string {
 
 /**
  * 보낸 글 저장. 메모로는 긴 글(로그·문서를 붙여 넣은 것)은 .txt 파일로 — 말없이 잘리지 않게.
- * 응답이 끊겨 같은 글이 다시 와도 내용이 같으면 하나만 남는다 (registerStored).
+ * 메모와 똑같이 다룬다: 같은 key 로 다시 오면 (그사이 옮기거나 지웠어도) 처음 것을, 같은 글을 새로 보내면 새 항목을.
  */
 export async function saveText(userId: number, text: string, device: string, key?: string): Promise<FileItem> {
   if (text.length <= NOTE_MAX) return createNote(userId, text, device, key);
@@ -143,6 +155,8 @@ export async function saveText(userId: number, text: string, device: string, key
     device,
     folderId: null,
     declaredSize: bytes.length,
+    always: true,
+    once: key ? keyedUUID(`${userId}:${key}`) : undefined,
   });
   return item;
 }

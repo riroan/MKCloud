@@ -41,16 +41,20 @@ export const dropEditDraft = (id: number) => writeAll(readAll().filter((d) => d.
 
 // 이 기기가 방금 저장한 것. 저장하는 사이 창을 닫고 다시 열어 더 썼다면, 그 글의 바탕은 이제 저장한 본문이다 —
 // 그러지 않으면 내가 저장한 글을 "다른 기기에서 고쳤다" 고 하게 된다
-const saved = new Map<number, { from: string; to: string }>();
+// 이어서 여러 번 저장해도 목록이 새로 오기 전이면 처음 글에서 찾아올 수 있게 지나온 본문을 모아 둔다.
+const saved = new Map<number, { past: Set<string>; now: string }>();
 
 export function currentBase(id: number, base: string): string {
   const s = saved.get(id);
-  return s && s.from === base ? s.to : base;
+  return s?.past.has(base) ? s.now : base;
 }
 
 /** 저장이 끝났다. 그 뒤에 더 쓴 글이 있으면 지우지 않고 바탕만 바꿔 둔다 */
 export function draftSaved(id: number, from: string, to: string) {
-  saved.set(id, { from, to });
+  const before = saved.get(id);
+  const past = before && (before.now === from || before.past.has(from)) ? new Set([...before.past, before.now, from]) : new Set([from]);
+  past.delete(to);
+  saved.set(id, { past, now: to });
   const draft = readEditDraft(id);
   if (!draft) return;
   if (draft.text.trim() === to) dropEditDraft(id);

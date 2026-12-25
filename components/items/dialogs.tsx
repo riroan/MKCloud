@@ -303,10 +303,12 @@ export function EditNoteDialog({
 }
 
 function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () => void; onSave: SaveText }) {
-  const [draft, setDraft] = useState(() => readEditDraft(item.id) ?? { id: item.id, base: item.text ?? "", text: item.text ?? "" });
+  // 방금 저장하고 바로 다시 열면 목록은 아직 옛 글이다 — 저장한 글에서 시작한다 (옛 글로 되돌려 버리지 않게)
+  const [now] = useState(() => currentBase(item.id, item.text ?? ""));
+  const [draft, setDraft] = useState(() => readEditDraft(item.id) ?? { id: item.id, base: now, text: now });
   // 다른 기기가 먼저 고친 본문 — 보여 주고, 덮을지는 사람이 정한다. 담아 둔 글의 base 는 바꾸지 않는다:
   // 바꿔 두면 닫았다 다시 열었을 때 알리지 않고 덮게 된다
-  const [theirs, setTheirs] = useState<string | null>(() => (draft.base === item.text ? null : item.text));
+  const [theirs, setTheirs] = useState<string | null>(() => (draft.base === now ? null : now));
   const { busy, run } = useSaving(onClose);
   const toast = useToast();
 
