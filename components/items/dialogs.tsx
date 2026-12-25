@@ -1,10 +1,11 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Copy, Share } from "lucide-react";
+import { dropEditDraft, readEditDraft, writeEditDraft } from "./edit-draft";
 import { MoveDialog } from "./move-dialog";
 import { PreviewDialog } from "./preview";
-import type { useItemActions } from "./use-item-actions";
+import type { SaveTextResult, useItemActions } from "./use-item-actions";
 import { folderPathLabel, type FolderItem } from "@/lib/folders";
 import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -274,6 +275,8 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
   );
 }
 
+type SaveText = (item: FileItem, text: string, baseText: string) => Promise<SaveTextResult>;
+
 // 보낸 메모 고치기
 export function EditNoteDialog({
   item,
@@ -282,7 +285,7 @@ export function EditNoteDialog({
 }: {
   item: FileItem | null;
   onClose: () => void;
-  onSave: (item: FileItem, text: string) => void;
+  onSave: SaveText;
 }) {
   const shown = useKeep(item);
   return (
@@ -292,16 +295,44 @@ export function EditNoteDialog({
   );
 }
 
-function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () => void; onSave: (item: FileItem, text: string) => void }) {
-  const [text, setText] = useState(item.text ?? "");
-  const trimmed = text.trim();
+function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () => void; onSave: SaveText }) {
+  const [draft, setDraft] = useState(() => readEditDraft(item.id) ?? { id: item.id, base: item.text ?? "", text: item.text ?? "" });
+  // 다른 기기가 먼저 고친 본문 — 보여 주고, 덮을지는 사람이 정한다
+  const [theirs, setTheirs] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => void (open.current = false);
+  }, []);
+
+  const change = (next: typeof draft) => {
+    setDraft(next);
+    writeEditDraft(next);
+  };
+  const trimmed = draft.text.trim();
+
   return (
     <form
       className="mt-4"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        if (trimmed && trimmed !== item.text) onSave(item, trimmed);
-        onClose();
+        if (!trimmed || busy) return;
+        if (trimmed !== draft.base || theirs !== null) {
+          setBusy(true);
+          const result = await onSave(item, trimmed, draft.base);
+          setBusy(false);
+          // 못 했으면 창을 닫지 않는다 — 쓰던 글이 사라지지 않게
+          if (!result.ok) {
+            if (result.theirs !== undefined) {
+              setTheirs(result.theirs);
+              change({ ...draft, base: result.theirs });
+            }
+            return;
+          }
+        }
+        dropEditDraft(item.id);
+        if (open.current) onClose();
       }}
     >
       <textarea
@@ -309,19 +340,35 @@ function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () =
         data-autofocus
         // 이어 쓰기 좋게 글 끝에
         onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
+        value={draft.text}
+        readOnly={busy}
+        onChange={(e) => change({ ...draft, text: e.target.value })}
         aria-label="메모 내용"
         maxLength={20000}
-        rows={7}
+        // 견줄 글이 같이 보일 때는 줄인다 — 큰 글자에서도 버튼이 화면 안에 들게
+        rows={theirs !== null ? 4 : 7}
         className="w-full resize-y rounded-md border border-line bg-surface px-3 py-2.5 text-body-s leading-relaxed focus:border-accent"
       />
+      {theirs !== null && (
+        <div role="alert" className="mt-3 rounded-md bg-elevated px-3 py-2.5">
+          <p className="text-body-s font-semibold">그사이 다른 기기에서 이렇게 고쳤어</p>
+          <p className="mt-1 max-h-[min(8rem,20dvh)] overflow-y-auto whitespace-pre-wrap text-body-s text-text-2 [overflow-wrap:anywhere]">{theirs}</p>
+        </div>
+      )}
       <div className="mt-4 flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onClose}>
-          취소
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            // 저장하는 중에 닫으면 결과를 모르니 남겨 둔다
+            if (!busy) dropEditDraft(item.id);
+            onClose();
+          }}
+        >
+          {theirs !== null ? "내 것 버리기" : "취소"}
         </Button>
-        <Button type="submit" disabled={!trimmed}>
-          저장
+        <Button type="submit" disabled={!trimmed || busy}>
+          {busy ? "저장 중…" : theirs !== null ? "덮어쓰기" : "저장"}
         </Button>
       </div>
     </form>

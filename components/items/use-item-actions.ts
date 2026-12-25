@@ -26,6 +26,8 @@ export type ItemActions = {
 
 type Patched = { item: FileItem };
 
+export type SaveTextResult = { ok: true } | { ok: false; /** 다른 기기가 먼저 고친 본문 */ theirs?: string };
+
 // 항목에 할 수 있는 동작 (복사·공유·즐겨찾기·휴지통·이름·이동) — 채팅 보기와 폴더 보기가 같이 쓴다.
 // 다이얼로그가 필요한 동작(미리보기·이름 바꾸기·이동)은 대상만 상태로 들고, 화면이 다이얼로그를 그린다.
 export function useItemActions(refresh: () => void) {
@@ -159,12 +161,19 @@ export function useItemActions(refresh: () => void) {
     }
   };
 
-  const saveText = async (item: FileItem, text: string) => {
+  /** 메모 고치기. 그사이 다른 기기에서 고쳤으면 덮지 않고 지금 본문을 돌려준다 */
+  const saveText = async (item: FileItem, text: string, baseText: string): Promise<SaveTextResult> => {
     try {
-      await patch(item.id, { text });
+      await patch(item.id, { text, baseText });
       refresh();
-    } catch {
+      return { ok: true };
+    } catch (e) {
+      if (e instanceof Error && e.message === "changed") {
+        const now = await api<Patched>(`/api/files/${item.id}`).catch(() => null);
+        if (now?.item.text != null) return { ok: false, theirs: now.item.text };
+      }
       failed();
+      return { ok: false };
     }
   };
 
