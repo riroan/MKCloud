@@ -20,6 +20,9 @@ const KIND_COLORS: Record<string, string> = Object.fromEntries(
   ["image", "video", "audio", "doc", "archive", "code", "other"].map((k) => [k, `var(--color-kind-${k})`]).concat([["note", "var(--color-accent)"]]),
 );
 
+// 비우면 돌아올 자리 — "기타" 의 회색과 헷갈리지 않게 빗금으로
+const TRASH_FILL = "repeating-linear-gradient(135deg, var(--color-line-2) 0 2px, var(--color-elevated) 2px 5px)";
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="rounded-lg border border-line bg-surface p-4">
@@ -71,7 +74,7 @@ export default async function SettingsPage() {
             {kinds.filter((k, i) => k.size > 0 && (i === 0 || visible(k.size))).map((k) => (
               <div key={k.kind} className="h-full min-w-[2px]" style={{ width: pct(k.size), background: KIND_COLORS[k.kind] ?? KIND_COLORS.other }} />
             ))}
-            {visible(usage.trash) && <div className="h-full min-w-[2px] bg-text-4" style={{ width: pct(usage.trash) }} />}
+            {visible(usage.trash) && <div className="h-full min-w-[2px]" style={{ width: pct(usage.trash), background: TRASH_FILL }} />}
           </div>
           {kinds.length > 0 && (
             <ul className="mt-4 space-y-2 border-t border-line pt-4">
@@ -92,7 +95,7 @@ export default async function SettingsPage() {
               {usage.trash > 0 && (
                 <li>
                   <Link href="/trash" className="-mx-2 flex items-center gap-3 rounded-md px-2 py-0.5 text-body-s transition-colors hover:bg-elevated">
-                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-elevated text-text-3" aria-hidden>
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-2" style={{ background: TRASH_FILL }} aria-hidden>
                       <Trash2 className="h-1/2 w-1/2" />
                     </span>
                     <span className="flex-1 text-text-2">휴지통</span>
