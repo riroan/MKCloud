@@ -621,6 +621,14 @@ li > .pick-mark:not([aria-checked="true"]) {
     animation: mkSheetOut 180ms ease-in forwards;
   }
 }
+/* 눕힌 폰: 자판이 절반을 가린다 — 남은 자리의 가운데에 */
+@media (min-width: 640px) and (max-height: 499px) {
+  .dialog-content {
+    top: calc(var(--vvh, 100dvh) / 2);
+    max-height: calc(var(--vvh, 100dvh) - 1rem);
+    overscroll-behavior: contain;
+  }
+}
 @keyframes mkSheetIn {
   from {
     transform: translateY(100%);
