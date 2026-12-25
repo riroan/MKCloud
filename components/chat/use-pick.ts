@@ -31,7 +31,8 @@ export function usePick(list: FileItem[], viewKey: string) {
   const toggle = useCallback((targets: number[], range = false) => {
     if (targets.length === 0) return;
     const { list, viewKey } = latest.current;
-    const from = range && anchor.current !== null ? list.findIndex((i) => i.id === anchor.current) : -1;
+    // 고른 게 없으면 예전 기준은 잊는다 — 풀고 나서 Shift 로 하나 골랐는데 그 사이가 다 골라지지 않게
+    const from = range && latest.current.selecting && anchor.current !== null ? list.findIndex((i) => i.id === anchor.current) : -1;
     const to = list.findIndex((i) => i.id === targets[0]);
     anchor.current = targets[0];
     setState((s) => {
@@ -66,6 +67,7 @@ export function usePick(list: FileItem[], viewKey: string) {
       cancel();
       const target = (e.target as Element).closest("[data-press]");
       if (!target || e.touches.length > 1) return;
+      (target as HTMLElement).draggable = false; // 아이폰은 draggable 인 것을 길게 누르면 끌기를 시작해 쓸어서 고르기가 끊긴다
       start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
       timer.current = setTimeout(() => {
         fired.current = true;

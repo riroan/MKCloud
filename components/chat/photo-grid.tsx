@@ -4,7 +4,7 @@ import { memo } from "react";
 import { Play } from "lucide-react";
 import { PickMark } from "./pick-mark";
 import { KindIcon } from "@/components/kind-icon";
-import { downloadUrl } from "@/components/items/api";
+import { downloadUrl, setDownloadDrag } from "@/components/items/api";
 import { useBroken } from "@/components/items/use-broken";
 import { VideoFrame } from "@/components/items/video-frame";
 import type { ItemActions } from "@/components/items/use-item-actions";
@@ -28,7 +28,7 @@ export function PhotoGrid({ items, actions, picked }: { items: FileItem[]; actio
       <ul className="grid grid-cols-3 gap-0.5 overflow-hidden rounded-lg sm:grid-cols-4 md:grid-cols-5">
         {day.items.map((item) => (
           // 화면 밖 칸은 그리지 않는다. 비율을 칸 자체에 줘서 안 그려도 높이가 같다 — 스크롤이 튀지 않게
-          <li key={item.id} data-keep={item.id} data-pick={item.id} data-sweep={item.id} data-press className="relative aspect-square [-webkit-touch-callout:none] [content-visibility:auto] pointer-coarse:select-none">
+          <li key={item.id} data-keep={item.id} data-pick={item.id} data-sweep={item.id} data-press draggable onDragStart={(e) => setDownloadDrag(e, item)} className="relative aspect-square [-webkit-touch-callout:none] [content-visibility:auto] pointer-coarse:select-none">
             <Tile item={item} actions={actions} />
             <PickMark on={picked.has(item.id)} label={item.name} className="absolute right-1.5 top-1.5" />
             {picked.has(item.id) && <span aria-hidden className="picked-tile" />}
@@ -50,7 +50,7 @@ const Tile = memo(function Tile({ item, actions }: { item: FileItem; actions: It
           src={`/api/files/${item.id}/thumb?size=md`}
           alt=""
           loading="lazy"
-          draggable={false} // 아이폰은 사진을 길게 누르면 끌기를 시작해 쓸어서 고르기가 끊긴다
+          draggable={false} // 끌면 썸네일이 아니라 원본이 가게 (li 의 onDragStart)
           ref={ref}
           onError={onError}
           className="h-full w-full object-cover"

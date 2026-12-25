@@ -62,10 +62,11 @@ export const PATCH = withUser<IdCtx>(async (req, userId, ctx) => {
   }
   if (input.text !== undefined) {
     if (file.text === null) throw new ApiError(400, "not_a_note");
-    if (input.baseText !== undefined && file.text !== input.baseText && file.text !== input.text) throw new ApiError(409, "changed");
-    data.text = input.text;
-    data.size = BigInt(Buffer.byteLength(input.text, "utf8"));
-    data.name = noteName(input.text);
+    const text = input.text.normalize("NFC"); // lib/ingest.ts saveText 와 같게
+    if (input.baseText !== undefined && file.text !== input.baseText && file.text !== text) throw new ApiError(409, "changed");
+    data.text = text;
+    data.size = BigInt(Buffer.byteLength(text, "utf8"));
+    data.name = noteName(text);
   }
   if (input.shared !== undefined) {
     if (input.shared && (file.deletedAt || data.deletedAt)) throw new ApiError(400, "in_trash");

@@ -264,8 +264,9 @@ export function Browser({
   // ─── 선택 ───
   // Shift 를 누르고 고르면 마지막으로 고른 항목부터 여기까지 전부 선택 (파인더·드라이브처럼)
   const toggle = useCallback((id: number, range: boolean) => {
-    const { list } = latest.current;
-    const from = range && anchor.current !== null ? list.findIndex((f) => f.id === anchor.current) : -1;
+    const { list, picked } = latest.current;
+    // 고른 게 없으면 예전 기준은 잊는다
+    const from = range && picked.length > 0 && anchor.current !== null ? list.findIndex((f) => f.id === anchor.current) : -1;
     const to = list.findIndex((f) => f.id === id);
     anchor.current = id;
     setSelected((s) => {

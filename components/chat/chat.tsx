@@ -17,7 +17,8 @@ import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type Drop
 import { isLeaving, useLeaving } from "@/components/items/leaving";
 import { notifyEnabled } from "@/components/items/notify";
 import { SelectionBar } from "@/components/items/selection-bar";
-import { copyText, isBareCopy } from "@/components/items/clipboard";
+import { imageSrc } from "@/components/items/api";
+import { copyImage, copyText, isBareCopy } from "@/components/items/clipboard";
 import { useItemActions } from "@/components/items/use-item-actions";
 import { useToday } from "@/components/items/use-today";
 import { useUploads } from "@/components/items/use-uploads";
@@ -109,6 +110,8 @@ export function Chat({
   const router = useRouter();
   const toast = useToast();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const filtered = !!query || !!kind;
 
   // 방금 이 기기에서 보낸 항목 — 서버 목록에 들어올 때까지 바로 보여준다
   const [sent, setSent] = useState<FileItem[]>([]);
@@ -264,23 +267,6 @@ export function Chat({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  // ⌘C — 폰에서 방금 보낸 것을 맥에서 바로 붙여넣게, 아무것도 고르지 않았으면 마지막 글·사진을 복사한다
-  useEffect(() => {
-    if (pick.selecting || detached) return; // 고른 게 있으면 SelectionBar 가 받는다
-    const latest = list.at(-1);
-    const onKey = (e: KeyboardEvent) => {
-      if (!latest || !isBareCopy(e)) return;
-      if (latest.text !== null) {
-        const text = latest.text;
-        const short = text.replace(/\s+/g, " ").trim();
-        void copyText(text).then((ok) => toast(ok ? `마지막 글을 복사했어 — "${short.length > 24 ? `${short.slice(0, 24)}…` : short}"` : "복사하지 못했어", ok ? "ok" : "error"));
-      } else if (latest.kind === "image") actions.copyImage(latest);
-      else return;
-      e.preventDefault();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
   const unseen = hiddenSince === null ? 0 : list.filter((i) => arrivedAfter(i, hiddenSince) && !sentIds.has(i.id)).length;
   useEffect(() => showUnseen(unseen), [unseen]);
 
@@ -335,6 +321,44 @@ export function Chat({
     stickRef.current = isAtBottom() || stickRef.current;
     setSent((s) => [...s, item]);
     refresh();
+  });
+  // ⌘C — 폰에서 방금 보낸 것을 맥에서 바로 붙여넣게, 아무것도 고르지 않았으면 마지막 글·사진을 복사한다
+  const copyLatest = async () => {
+    const done = (ok: boolean, item: { name: string; text: string | null }) => {
+      const what = (item.text ?? item.name).replace(/\s+/g, " ").trim();
+      if (!ok) return toast("복사하지 못했어", "error");
+      toast(`마지막 ${item.text !== null ? "글을" : "사진을"} 복사했어 — ${what.length > 24 ? `${what.slice(0, 24)}…` : what}`);
+    };
+    // 아직 보내는 중인 글이 맨 아래에 있으면 그것
+    const pending = pendingNotes.at(-1);
+    if (pending) return done(await copyText(pending.text), { name: "", text: pending.text });
+    const shown = list.at(-1);
+    if (!shown) return;
+    // 막 깨어난 맥은 방금 온 것을 아직 못 받았을 수 있다 — 서버의 마지막을 물어보고, 안 되면 보이는 것으로
+    const latest: Promise<FileItem> = filtered
+      ? Promise.resolve(shown)
+      : fetch("/api/files?limit=1", { cache: "no-store", signal: AbortSignal.timeout(1500) })
+          .then((r) => r.json())
+          .then((r) => r.items[0] ?? shown)
+          .catch(() => shown);
+    const textOf = (item: FileItem) => item.text ?? Promise.reject(new Error("not_text"));
+    const imageOf = (item: FileItem) => (item.kind === "image" ? imageSrc(item) : Promise.reject(new Error("not_image")));
+    // 사파리는 키를 누른 바로 그때 불러야 받아 준다 — 보이는 것과 같은 종류라고 보고 먼저 부른다
+    let ok = shown.text !== null ? await copyText(latest.then(textOf)) : shown.kind === "image" && (await copyImage(latest.then(imageOf)));
+    const item = await latest;
+    if (item.text === null && item.kind !== "image") return toast("마지막 항목은 글이나 사진이 아니라 복사할 수 없어", "error");
+    if (!ok) ok = item.text !== null ? await copyText(item.text) : await copyImage(imageSrc(item));
+    done(ok, item);
+  };
+  useEffect(() => {
+    if (pick.selecting || detached) return; // 고른 게 있으면 SelectionBar 가 받는다
+    const onKey = (e: KeyboardEvent) => {
+      if (!isBareCopy(e)) return;
+      e.preventDefault();
+      void copyLatest();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   });
   const sendText = (text: string) => {
     enqueue(text, device);
@@ -450,7 +474,6 @@ export function Chat({
   };
 
   const folderNames = new Map(folders.map((f) => [f.id, f.name]));
-  const filtered = !!query || !!kind;
   const full = (usage.used + usage.trash) / usage.capacity;
   const showLatest = at !== 0 && !leaving && (detached || !atBottom);
   const showJump = !atBottom && lastId > seenId;

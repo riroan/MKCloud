@@ -31,7 +31,7 @@ export function SelectionBar({ picked, actions, onAll, onClear }: { picked: File
     if (!isBareCopy(e)) return;
     if (notes) void copyNotes();
     else if (picked.length === 1 && picked[0].kind === "image") actions.copyImage(picked[0]);
-    else return;
+    else toast("글이나 사진 한 장만 복사할 수 있어 — 나머지는 받기로", "error");
     e.preventDefault();
   });
   useEffect(() => {

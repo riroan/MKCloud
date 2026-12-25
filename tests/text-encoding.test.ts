@@ -10,6 +10,10 @@ test("글 파일의 글자 방식을 알아본다", () => {
   expect(decodeText(cp949)).toBe("안녕,한글");
   expect(textEncoding(cp949.slice(0, -1))).toBe("euc-kr"); // 글자 가운데서 잘려도
   expect(textEncoding(new Uint8Array([...cp949, 0x8c, 0x63, 0x94, 0xee]))).toBe("euc-kr"); // "똠뷁" — CP949 에만 있는 글자 (Node 는 못 읽지만 브라우저는 읽는다)
+  // 한글 없이 기호만 있는 표 — "84㎡", "→①", "ㅋㅋ"
+  expect(decodeText(new Uint8Array([0x38, 0x34, 0xa7, 0xb3]))).toBe("84㎡");
+  expect(decodeText(new Uint8Array([0xa1, 0xe6, 0xa8, 0xe7]))).toBe("→①");
+  expect(decodeText(new Uint8Array([0xa4, 0xbb, 0xa4, 0xbb]))).toBe("ㅋㅋ");
   // it’s “ok” — 영어 윈도우에서 만든 것
   expect(decodeText(new Uint8Array([0x69, 0x74, 0x92, 0x73, 0x20, 0x93, 0x6f, 0x6b, 0x94]))).toBe("it’s “ok”");
   expect(decodeText(utf8("안녕 hello"))).toBe("안녕 hello");

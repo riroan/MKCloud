@@ -12,10 +12,10 @@ export function textEncoding(bytes: Uint8Array): "utf-8" | "utf-16le" | "utf-16b
     // 한글로 읽어도 깨지는 게 많으면 한글 파일이 아니다
     const broken = (as: string) => new TextDecoder(as).decode(bytes, { stream: true }).split("\ufffd").length - 1;
     if (broken("euc-kr") * 4 > broken("utf-8")) return "utf-8";
-    // 영어 글의 둥근 따옴표(’ “ ”)도 뒤 글자와 묶여 드문 한글로 읽힌다. 진짜 한글 글이면 흔한 글자(완성형)가 있다
+    // 영어 글의 둥근 따옴표(’ “ ”)도 뒤 글자와 묶여 드문 한글로 읽힌다. 진짜 한글 글이면 흔한 글자(완성형 한글, ㎡ → ① 같은 기호)가 있다
     for (let i = 0; i < bytes.length - 1; i++) {
       if (bytes[i] < 0x80) continue;
-      if (bytes[i] >= 0xb0 && bytes[i] <= 0xc8 && bytes[i + 1] >= 0xa1) return "euc-kr";
+      if (bytes[i] >= 0xa1 && bytes[i] <= 0xc8 && bytes[i + 1] >= 0xa1) return "euc-kr";
       i++;
     }
     return "windows-1252";
