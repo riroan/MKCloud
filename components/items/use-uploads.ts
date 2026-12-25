@@ -35,6 +35,9 @@ const JUST_NOW_MS = 10 * 60_000;
 const CONCURRENCY = 3;
 // 이보다 큰 파일은 조각으로 나눠 올린다 — 끊겨도 받은 데서 이어 올릴 수 있게
 const CHUNKED_FROM = 8 * 1024 * 1024;
+// 조각마다 답을 기다리는 동안 회선이 논다 — 금방 끝나면 다음 조각을 두 배로 키운다. 끊겨도 받은 데까지는 서버에 남아 잃는 것은 없다
+const CHUNK_MAX = 64 * 1024 * 1024;
+const GROW_UNDER_MS = 2000;
 // 끊겼을 때 다시 시도하는 간격 (초). 다 쓰면 오류로 두고 사용자가 다시 누르게 한다
 const RETRY_DELAYS = [1, 2, 4, 8, 15, 30, 30, 30];
 
@@ -373,10 +376,13 @@ class UploadQueue {
       offset = body.offset;
     }
 
-    const chunkSize = job.chunkSize ?? CHUNKED_FROM;
+    const small = job.chunkSize ?? CHUNKED_FROM;
+    let chunkSize = small;
+    let max = CHUNK_MAX;
     for (;;) {
       const chunk = file.slice(offset, offset + chunkSize);
       const base = offset;
+      const began = performance.now();
       const res = await this.send("PATCH", `/api/uploads/${job.uploadId}?offset=${offset}`, chunk, signal, (loaded) =>
         this.progress(key, (base + loaded) / file.size),
       );
@@ -385,11 +391,17 @@ class UploadQueue {
         offset = res.body.offset; // 서버가 가진 위치로 맞춘다
         continue;
       }
+      if (res.status === 413 && !res.body?.error && chunkSize > small) {
+        // 앞단 프록시가 요청 크기를 막아 둔 곳 — 키우지 않고 간다
+        chunkSize = max = small;
+        continue;
+      }
       if (res.status !== 200 || typeof res.body?.offset !== "number") this.fail(res.status, res.body);
       // 하나도 안 늘었으면 쉬지 않고 같은 조각을 되풀이하지 않게 실패로 센다
       if (res.body.offset <= base) throw new Error("stuck");
       job.attempts = 0; // 진행이 있었으니 재시도 횟수 초기화
       offset = res.body.offset;
+      if (performance.now() - began < GROW_UNDER_MS) chunkSize = Math.min(chunkSize * 2, max);
       this.progress(key, offset / file.size);
     }
   }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useOnline } from "@/components/items/live";
 import { DayPick } from "./day-pick";
 
 // 보고 나서 누를 틈은 있게
@@ -14,6 +15,7 @@ const HIDE_AFTER = 1500;
 export function FloatingDate({ onPick }: { onPick: (day: string) => void }) {
   const [{ label, day }, setDate] = useState({ label: "", day: "" });
   const [visible, setVisible] = useState(false);
+  const online = useOnline();
   const pill = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     let frame = 0;
@@ -57,7 +59,8 @@ export function FloatingDate({ onPick }: { onPick: (day: string) => void }) {
   return (
     <div
       className={`pointer-events-none fixed inset-x-0 z-10 flex justify-center transition-opacity duration-200 ${visible ? "opacity-100" : "opacity-0"}`}
-      style={{ top: "calc(var(--header-h) + 3.25rem)" }}
+      // 끊겼다는 안내가 떠 있으면 그 아래로
+      style={{ top: `calc(var(--header-h) + ${online ? 3.25 : 6.5}rem)` }}
     >
       <span ref={pill} className={`relative rounded-full border border-line-2 bg-overlay/90 px-3 py-1 text-micro font-medium text-text-2 shadow-float backdrop-blur-md ${visible ? "pointer-events-auto" : ""}`}>
         <span aria-hidden>{label}</span>

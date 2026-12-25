@@ -182,9 +182,11 @@ const subscribeOnline = (onChange: () => void) => {
   };
 };
 
+export const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+
 /** 인터넷이 끊기면 필터 줄 아래에 알린다 — 다시 붙으면 저절로 사라지고 올리던 건 이어서 */
 export function OfflineBanner() {
-  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+  const online = useOnline();
   if (online) return null;
   return (
     <div
