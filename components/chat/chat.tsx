@@ -17,6 +17,7 @@ import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type Drop
 import { isLeaving, useLeaving } from "@/components/items/leaving";
 import { notifyEnabled } from "@/components/items/notify";
 import { SelectionBar } from "@/components/items/selection-bar";
+import { copyText, isBareCopy } from "@/components/items/clipboard";
 import { useItemActions } from "@/components/items/use-item-actions";
 import { useToday } from "@/components/items/use-today";
 import { useUploads } from "@/components/items/use-uploads";
@@ -259,6 +260,23 @@ export function Chat({
         actions.trash(pick.picked);
         pick.clear();
       }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  // ⌘C — 폰에서 방금 보낸 것을 맥에서 바로 붙여넣게, 아무것도 고르지 않았으면 마지막 글·사진을 복사한다
+  useEffect(() => {
+    if (pick.selecting || detached) return; // 고른 게 있으면 SelectionBar 가 받는다
+    const latest = list.at(-1);
+    const onKey = (e: KeyboardEvent) => {
+      if (!latest || !isBareCopy(e)) return;
+      if (latest.text !== null) {
+        const text = latest.text;
+        const short = text.replace(/\s+/g, " ").trim();
+        void copyText(text).then((ok) => toast(ok ? `마지막 글을 복사했어 — "${short.length > 24 ? `${short.slice(0, 24)}…` : short}"` : "복사하지 못했어", ok ? "ok" : "error"));
+      } else if (latest.kind === "image") actions.copyImage(latest);
+      else return;
+      e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

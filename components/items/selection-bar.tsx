@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useEffectEvent } from "react";
 import { CheckCheck, Copy, Download, FolderInput, Trash2, X } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -7,7 +8,7 @@ import type { FileItem } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { downloadUrl } from "./api";
-import { copyText } from "./clipboard";
+import { copyText, isBareCopy } from "./clipboard";
 import { SaveToPhone } from "./save-to-phone";
 import type { ItemActions } from "./use-item-actions";
 
@@ -20,6 +21,23 @@ export function SelectionBar({ picked, actions, onAll, onClear }: { picked: File
   const toast = useToast();
   const media = picked.length <= SAVE_MAX && picked.every((p) => p.kind === "image" || p.kind === "video");
   const notes = picked.every((p) => p.text !== null);
+  const copyNotes = async () => {
+    const ok = await copyText(picked.map((p) => p.text).join("\n"));
+    toast(ok ? `글 ${picked.length}개를 복사했어` : "복사하지 못했어", ok ? "ok" : "error");
+    if (ok) onClear();
+  };
+  // ⌘C — 고른 글 전부, 또는 고른 사진 한 장
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (!isBareCopy(e)) return;
+    if (notes) void copyNotes();
+    else if (picked.length === 1 && picked[0].kind === "image") actions.copyImage(picked[0]);
+    else return;
+    e.preventDefault();
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   return (
     <div
       role="toolbar"
@@ -42,12 +60,8 @@ export function SelectionBar({ picked, actions, onAll, onClear }: { picked: File
           variant="ghost"
           size="sm"
           aria-label="복사"
-          title="복사"
-          onClick={async () => {
-            const ok = await copyText(picked.map((p) => p.text).join("\n"));
-            toast(ok ? `글 ${picked.length}개를 복사했어` : "복사하지 못했어", ok ? "ok" : "error");
-            if (ok) onClear();
-          }}
+          title="복사 (⌘C)"
+          onClick={copyNotes}
         >
           <Copy className="w-4 h-4" aria-hidden />
           <span className="hidden sm:inline">복사</span>
