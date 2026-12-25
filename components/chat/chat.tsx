@@ -202,6 +202,22 @@ export function Chat({
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  // 폰을 돌리거나 창·글자 크기가 바뀌면 대화 높이가 달라진다 — 최신을 보던 중이면 계속 최신이 보이게
+  const probe = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const keep = () => {
+      if (stickRef.current && !goingDown.current) scrollToBottom();
+    };
+    // 글자 크기는 알려주는 이벤트가 없어서 1rem 짜리 요소의 크기로 안다
+    const observer = new ResizeObserver(keep);
+    if (probe.current) observer.observe(probe.current);
+    window.addEventListener("resize", keep);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", keep);
+    };
+  }, []);
+
   // 보던 자리를 지키려고 스크롤을 옮긴 건 사용자가 올린 게 아니다. 내려가던 중이었다면 그게 취소됐으니 마저 내려간다
   const onPlaceKept = () => {
     lastYRef.current = window.scrollY;
@@ -411,6 +427,7 @@ export function Chat({
   return (
     // data-selecting: 여러 개 고르는 중 (globals.css .pick-mark)
     <div className="flex min-w-0 flex-1 flex-col" data-selecting={pick.selecting ? "" : undefined}>
+      <span ref={probe} aria-hidden className="pointer-events-none invisible fixed left-0 top-0 h-[1rem] w-full" />
       {/* 필터 줄 */}
       <div
         className="sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
