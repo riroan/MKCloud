@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUp, ClipboardPaste, Plus } from "lucide-react";
 import { canPaste, readClipboard } from "@/components/items/clipboard";
 import { useToast } from "@/components/ui/toast";
@@ -50,12 +50,18 @@ export function Composer({
   const pasting = device === "mobile" && pasteReady && text === "";
   const sentAt = useRef(0);
 
-  const resize = () => {
+  // 쓴 만큼 커진다 — 어디까지인지는 max-h-* 가 정한다
+  const resize = useCallback(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-  };
+    el.style.height = `${el.scrollHeight}px`;
+  }, [inputRef]);
+  // 폰을 돌리면 줄 수가 달라진다
+  useEffect(() => {
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [resize]);
 
   useEffect(() => {
     let draft: string | null = null;
@@ -147,7 +153,7 @@ export function Composer({
                 onEditLast();
               }
             }}
-            className="composer-input max-h-40 min-w-0 flex-1 resize-none bg-transparent px-4 py-2.5 text-body-s leading-snug text-text placeholder:text-text-4 outline-none"
+            className="composer-input max-h-[min(10rem,25vh)] min-w-0 flex-1 resize-none bg-transparent px-4 py-2.5 text-body-s leading-snug text-text placeholder:text-text-4 outline-none"
           />
         </div>
         <button
