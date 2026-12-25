@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ApiError, withUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { FILE_SELECT, toFileItem } from "@/lib/files";
+import { searchWhere } from "@/lib/search";
 
 const KINDS = ["note", "image", "video", "audio", "doc", "archive", "code", "other"] as const;
 
@@ -31,7 +32,7 @@ export const GET = withUser(async (req, userId) => {
       userId,
       deletedAt: trash ? { not: null } : null,
       ...(folder ? { folderId: folder === "root" ? null : Number(folder) } : {}),
-      ...(q ? { OR: [{ name: { contains: q } }, { text: { contains: q } }] } : {}),
+      ...searchWhere(q),
       ...(kind ? { kind } : {}),
       ...(starred ? { starred: true } : {}),
       ...(cursor ? { id: { lt: Number(cursor) } } : {}),

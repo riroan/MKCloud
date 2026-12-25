@@ -4,6 +4,7 @@ import { Chat } from "@/components/chat/chat";
 import { requireUserIdOrLogin } from "@/lib/auth-server";
 import { prisma } from "@/lib/db";
 import { FILE_SELECT, getUsage, listFolders, listStamp, readStart, toFileItem } from "@/lib/files";
+import { searchWhere } from "@/lib/search";
 
 const PAGE = 100;
 // starred: 종류는 아니지만 같은 자리에서 고른다
@@ -35,7 +36,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
     userId,
     deletedAt: null,
     ...(kind === "starred" ? { starred: true } : kind ? { kind } : {}),
-    ...(q ? { OR: [{ name: { contains: q } }, { text: { contains: q } }] } : {}),
+    ...searchWhere(q),
   };
   const asOf = readStart();
   const [rows, newer, usage, stamp, folders, kinds, starred] = await Promise.all([

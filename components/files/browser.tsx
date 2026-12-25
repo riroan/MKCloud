@@ -55,6 +55,7 @@ import { opensInApp } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { folderPathLabel, folderTrail, type FolderItem } from "@/lib/folders";
 import { formatBytes, formatDate, formatEta, itemTitle } from "@/lib/format";
+import { searchTerms } from "@/lib/search";
 import { cn } from "@/lib/utils";
 
 import { isLeaving, markLeaving, useLeaving } from "@/components/items/leaving";
@@ -161,7 +162,7 @@ export function Browser({
   const trail = folderTrail(folders, folderId);
   const subfolders = everywhere
     ? query
-      ? folders.filter((f) => f.name.toLowerCase().includes(query.toLowerCase()))
+      ? folders.filter((f) => searchTerms(query).every((t) => f.name.toLowerCase().includes(t.toLowerCase())))
       : []
     : folders.filter((f) => f.parentId === folderId);
   const list = useMemo(() => applyLocal(files), [files, applyLocal]);

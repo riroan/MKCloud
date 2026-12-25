@@ -5,6 +5,7 @@ import { Browser } from "@/components/files/browser";
 import { requireUserIdOrLogin } from "@/lib/auth-server";
 import { prisma } from "@/lib/db";
 import { FILE_SELECT, listFolders, listStamp, toFileItem } from "@/lib/files";
+import { searchWhere } from "@/lib/search";
 
 export const metadata = { title: "파일 · MKCloud" };
 
@@ -48,7 +49,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
         ...(starred ? { starred: true } : {}),
         AND: [
           // 이름, 그리고 메모 내용에서도 찾는다 (채팅 검색과 같게)
-          q ? { OR: [{ name: { contains: q } }, { text: { contains: q } }] } : {},
+          searchWhere(q),
           // 지금 링크로 열리는 것만 (만료된 건 빼고)
           shared ? { shareToken: { not: null }, OR: [{ shareExpiresAt: null }, { shareExpiresAt: { gt: new Date() } }] } : {},
         ],
