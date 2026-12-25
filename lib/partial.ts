@@ -73,14 +73,19 @@ export async function appendChunk(userId: number, id: string, body: ReadableStre
   return (await stat(/*turbopackIgnore: true*/ p.data)).size;
 }
 
-/** 다 받은 조각 파일을 본 저장 위치(storeName = id)로 옮기고 내용의 SHA-256 을 돌려준다. */
-export async function finishPartial(userId: number, id: string): Promise<string> {
+/** 다 받은 조각 파일의 SHA-256. 몇 GB 면 수십 초 걸린다 */
+export async function hashPartial(userId: number, id: string): Promise<string> {
   const p = paths(userId, id);
   const digest = createHash("sha256");
   for await (const chunk of createReadStream(/*turbopackIgnore: true*/ p.data)) digest.update(chunk as Buffer);
+  return digest.digest("hex");
+}
+
+/** 다 받은 조각 파일을 본 저장 위치(storeName = id)로 옮긴다. */
+export async function finishPartial(userId: number, id: string): Promise<void> {
+  const p = paths(userId, id);
   await rename(/*turbopackIgnore: true*/ p.data, /*turbopackIgnore: true*/ storagePath(userId, id));
   await rm(/*turbopackIgnore: true*/ p.meta, { force: true });
-  return digest.digest("hex");
 }
 
 export async function removePartial(userId: number, id: string): Promise<void> {

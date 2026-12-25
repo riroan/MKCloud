@@ -104,8 +104,8 @@ export default function PdfView({ item, onFailed }: { item: FileItem; onFailed: 
     return () => {
       stopped = true;
       range?.abort();
-      void Promise.resolve(task?.destroy())
-        .catch(() => {})
+      // 일꾼이 죽었으면 destroy 가 답을 영영 기다린다
+      void Promise.race([Promise.resolve(task?.destroy()).catch(() => {}), new Promise((resolve) => setTimeout(resolve, 1000))])
         .then(() => worker?.terminate());
     };
   }, [item.id, item.size]);

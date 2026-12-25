@@ -69,6 +69,7 @@ export function Chat({
   hasNewer,
   newerHref,
   moreHref,
+  olderAt,
   folders,
   kinds,
 }: {
@@ -86,6 +87,8 @@ export function Chat({
   hasNewer: boolean;
   newerHref: string | null;
   moreHref: string | null;
+  /** 한 화면에 담을 만큼 다 받았는데 더 이전 것이 있으면, 지금 가장 오래된 항목 — 거기서부터 새로 이어 본다 */
+  olderAt: number | null;
   folders: FolderItem[];
   /** 가진 항목의 종류들 — 없는 종류의 칩은 보여주지 않는다 */
   kinds: string[];
@@ -327,14 +330,16 @@ export function Chat({
   const [loadingMore, startMore] = useTransition();
   const [loadingNewer, startNewer] = useTransition();
   // 화면을 옮겨 가는 중(switching)에 이어 받기를 하면 그 이동이 취소된다 — 그동안은 받지 않는다
-  useLeaving(viewKey);
+  const gaveUp = useLeaving(items);
   const loadMore = useMemo(
     () => (moreHref && !switching ? () => stillAt(viewKey) && !isLeaving() && startMore(() => router.replace(moreHref, { scroll: false })) : null),
-    [moreHref, switching, viewKey, router],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- gaveUp: 건너뛴 이어 받기를 다시 하게
+    [moreHref, switching, viewKey, router, gaveUp],
   );
   const loadNewer = useMemo(
     () => (newerHref && !switching && !loadingNewer ? () => stillAt(viewKey) && !isLeaving() && startNewer(() => router.replace(newerHref, { scroll: false })) : null),
-    [newerHref, switching, loadingNewer, viewKey, router],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 위와 같다
+    [newerHref, switching, loadingNewer, viewKey, router, gaveUp],
   );
   const { shown, sentinel } = useTimelineWindow(
     list,
@@ -409,7 +414,7 @@ export function Chat({
             </div>
           ) : (
             <>
-              <nav aria-label="종류" className="scrollbar-hidden fade-end flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-6">
+              <nav data-same-view aria-label="종류" className="scrollbar-hidden fade-end flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-6">
                 {FILTERS.filter((f) => !f.kind || f.kind === kind || kinds.includes(f.kind)).map((f) => (
                   <Link
                     key={f.kind}
@@ -455,6 +460,11 @@ export function Chat({
         {kind !== "image" && kind !== "video" && <FloatingDate />}
         <div ref={sentinel} aria-hidden className="h-px" />
         <KeepPlace first={shown[0]?.id} viewKey={viewKey} onMoved={onPlaceKept} />
+        {olderAt && shown.length === list.length && (
+          <Link href={`/?at=${olderAt}`} className="self-center rounded-full bg-elevated px-4 py-2 text-caption font-semibold text-text-2">
+            더 이전 대화 보기
+          </Link>
+        )}
         {(moreHref || shown.length < list.length) && (
           <p role="status" className="py-2 text-center text-caption text-text-4">
             이전 항목 불러오는 중…

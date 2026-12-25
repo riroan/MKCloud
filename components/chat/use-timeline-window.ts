@@ -63,7 +63,8 @@ export function useTimelineWindow(list: FileItem[], viewKey: string, onNeedMore:
       clearTimeout(timer);
     };
     // 늘릴 때마다 다시 붙인다 — 늘린 뒤에도 끝이 아직 가까우면 이어서 더 늘리게
-  }, [from, list.length, viewKey]);
+    // (onNeedMore: 이동 중이라 건너뛴 뒤 다시 받을 수 있게 됐을 때도)
+  }, [from, list.length, viewKey, onNeedMore]);
 
   return { shown, sentinel };
 }

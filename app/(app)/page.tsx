@@ -13,8 +13,10 @@ const AROUND = 60;
 
 type SearchParams = Promise<{ q?: string; kind?: string; n?: string; at?: string; a?: string; b?: string }>;
 
+// 한 화면에 담는 만큼. 채팅은 다 차면 거기서부터 "채팅에서 보기" 로 이어 본다. 검색·필터는 그럴 수 없으니 넉넉히
 const MOST = 2000;
-const count = (value: string | undefined, min: number) => Math.min(Math.max(Number.parseInt(value ?? "", 10) || min, min), MOST);
+const MOST_FILTERED = 20_000;
+const count = (value: string | undefined, min: number, max = MOST) => Math.min(Math.max(Number.parseInt(value ?? "", 10) || min, min), max);
 
 // 홈 — 나에게 보내는 채팅방. 최근 PAGE 개를 오래된 순(아래가 최신)으로.
 export default async function HomePage({ searchParams }: { searchParams: SearchParams }) {
@@ -24,7 +26,8 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   const kind = KINDS.includes(params.kind ?? "") ? params.kind! : "";
   // 그 항목의 앞뒤 대화 보기 — 거르지 않은 채팅에서만 뜻이 있다. a: 그 앞으로 몇 개, b: 그 뒤로 몇 개
   const at = !q && !kind && /^\d{1,15}$/.test(params.at ?? "") ? Number(params.at) : 0;
-  const limit = at ? count(params.a, AROUND) : count(params.n, PAGE);
+  const most = q || kind ? MOST_FILTERED : MOST;
+  const limit = at ? count(params.a, AROUND) : count(params.n, PAGE, most);
   const after = count(params.b, AROUND);
 
   const where = {
@@ -74,7 +77,8 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
         at={at}
         hasNewer={newer.length > after}
         newerHref={newer.length > after && after < MOST ? atHref(limit, after + PAGE) : null}
-        moreHref={!hasMore ? null : at ? atHref(limit + PAGE, after) : `/?${new URLSearchParams({ ...(q && { q }), ...(kind && { kind }), n: String(limit + PAGE) })}`}
+        olderAt={hasMore && limit >= most && !q && !kind ? rows[limit - 1].id : null}
+        moreHref={!hasMore || limit >= most ? null : at ? atHref(limit + PAGE, after) : `/?${new URLSearchParams({ ...(q && { q }), ...(kind && { kind }), n: String(limit + PAGE) })}`}
       />
       {/* 화면 코드(JS)가 준비되기 전에도 맨 아래(최신)부터 보이게 — 없으면 옛 항목이 잠깐 보였다가 튄다 */}
       {firstLoad && (

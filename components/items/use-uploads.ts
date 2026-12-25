@@ -49,13 +49,21 @@ type Job = {
   uploadId?: string;
   chunkSize?: number;
   attempts: number;
-  /** 지금 내보내는 중이면 아직 못 보낸 바이트 */
+  /** 지금 올리는 중이면 아직 못 보낸 바이트 (0: 다 보내고 답을 기다린다) */
   left?: number;
+  /** 끊겨서 다시 시도하기를 기다리는 중 */
+  asleep?: boolean;
 };
 
 // 금방 끝나는 건 기기에 맡기지 않는다
 const KEEP_AFTER_MS = 1500;
 const KEEP_TRIES = 5;
+
+// 작은 사진은 보내자마자 끝나서, 겹쳐 보내면 서버에 도착하는 순서를 믿을 수 없다 — 앞 것의 답을 기다린다
+const TINY = 256 * 1024;
+const isTinyPhoto = (job: Job) => job.file.size < TINY && job.file.type.startsWith("image/");
+// 앞 파일이 끊겨 기다리는 동안은 뒤 파일도 기다린다 (순서). 이만큼 해도 안 되면 그 파일만의 문제로 보고 앞질러 간다
+const HOLD_TRIES = 4;
 
 class Fatal extends Error {}
 
@@ -205,7 +213,7 @@ class UploadQueue {
     const job = this.jobs.get(key);
     if (!job) return;
     job.attempts = 0;
-    this.waiting.push(key);
+    this.queue(key);
     this.patch(key, { status: "queued", error: undefined });
     this.pump();
   };
@@ -213,21 +221,26 @@ class UploadQueue {
   private pump() {
     while (this.active.size < CONCURRENCY) {
       // 큰 파일은 오래 걸리니 작은 것들이 그 뒤에 줄 서지 않게 따로 센다
-      const busy = [...this.active.keys()].map((key) => this.jobs.get(key)).filter((job) => job?.left !== undefined);
-      const blocked = (job: Job) =>
-        busy.some((b) => isLarge(b!) === isLarge(job) && (isLarge(job) || job.file.size < b!.left! * 1.5));
+      const active = [...this.active.keys()].map((key) => ({ key, job: this.jobs.get(key)! })).filter(({ job }) => job);
+      const blocked = (key: number, job: Job) =>
+        active.some(({ key: other, job: b }) => {
+          if (isLarge(b) !== isLarge(job)) return false;
+          if (b.asleep) return other < key && b.attempts <= HOLD_TRIES;
+          return isLarge(job) || isTinyPhoto(job) || job.file.size < (b.left ?? 0) * 1.5;
+        });
       // 새치기는 없다 — 큰 것·작은 것 저마다 맨 앞 하나만 본다
       const first = (large: boolean) => this.waiting.findIndex((key) => isLarge(this.jobs.get(key)!) === large);
-      const next = [first(false), first(true)].filter((i) => i >= 0 && !blocked(this.jobs.get(this.waiting[i])!)).sort((x, y) => x - y)[0] ?? -1;
+      const next = [first(false), first(true)].filter((i) => i >= 0 && !blocked(this.waiting[i], this.jobs.get(this.waiting[i])!)).sort((x, y) => x - y)[0] ?? -1;
       if (next < 0) return;
       const [key] = this.waiting.splice(next, 1);
       void this.run(key, this.jobs.get(key)!);
     }
   }
 
-  private sent(job: Job) {
-    job.left = undefined;
-    this.pump();
+  /** 기다리던 자리로 되돌린다 — 먼저 고른 것이 앞에 */
+  private queue(key: number) {
+    this.waiting.push(key);
+    this.waiting.sort((a, b) => a - b);
   }
 
   private async run(key: number, job: Job) {
@@ -236,34 +249,37 @@ class UploadQueue {
     job.left = job.file.size;
     this.patch(key, { status: "uploading" });
     try {
-      for (;;) {
-        try {
-          const done = isLarge(job) ? await this.sendChunked(key, job, abort.signal) : await this.sendWhole(key, job, abort.signal);
-          this.active.delete(key);
-          // 미리보기를 먼저 넘긴다 — 말풍선이 그려질 때 이미 있어야 깜빡이지 않는다
-          releaseUploadPreview(job.file, done.duplicate ? undefined : done.item.id);
-          await Promise.resolve();
-          this.onDone(done);
-          this.drop(key);
-          break;
-        } catch (e) {
-          if (abort.signal.aborted) return; // 취소됨 — cancel() 이 정리했다
-          if (e instanceof Fatal || job.attempts >= RETRY_DELAYS.length) throw e;
-          // 연결 문제 — 잠깐 기다렸다가 받은 데서 이어 올린다 (연결이 돌아오면 바로)
-          this.rates.delete(key); // 끊긴 동안은 속도에 넣지 않는다
-          this.patch(key, { status: "waiting", eta: undefined });
-          this.sent(job); // 기다리는 동안 다른 것을 보낸다
-          await waitForRetry(RETRY_DELAYS[job.attempts++], abort.signal);
-          if (abort.signal.aborted) return;
-          job.left = job.file.size;
-          this.patch(key, { status: "uploading" });
-        }
-      }
+      const done = isLarge(job) ? await this.sendChunked(key, job, abort.signal) : await this.sendWhole(key, job, abort.signal);
+      this.active.delete(key);
+      // 미리보기를 먼저 넘긴다 — 말풍선이 그려질 때 이미 있어야 깜빡이지 않는다
+      releaseUploadPreview(job.file, done.duplicate ? undefined : done.item.id);
+      await Promise.resolve();
+      this.onDone(done);
+      this.drop(key);
     } catch (e) {
+      if (abort.signal.aborted) return; // 취소됨 — cancel() 이 정리했다
+      if (!(e instanceof Fatal) && job.attempts < RETRY_DELAYS.length) return this.retryLater(key, job, abort.signal);
       this.active.delete(key);
       this.patch(key, { status: "error", eta: undefined, error: e instanceof Fatal ? e.message : "연결이 끊겼어" });
     }
     this.pump();
+  }
+
+  /** 연결 문제 — 잠깐 기다렸다가 받은 데서 이어 올린다 (연결이 돌아오면 바로) */
+  private async retryLater(key: number, job: Job, signal: AbortSignal) {
+    this.rates.delete(key); // 끊긴 동안은 속도에 넣지 않는다
+    this.patch(key, { status: "waiting", eta: undefined });
+    const seconds = RETRY_DELAYS[job.attempts++];
+    job.asleep = true;
+    this.pump();
+    await waitForRetry(seconds, signal);
+    job.asleep = false;
+    if (signal.aborted) return;
+    // 곧바로 보내지 않고 줄에 다시 선다. 연결이 돌아오면 여럿이 한꺼번에 깨니, 다 깬 다음에 앞 것부터
+    this.active.delete(key);
+    this.queue(key);
+    this.patch(key, { status: "queued" });
+    setTimeout(() => this.pump());
   }
 
   // 본문을 그대로 보낸다 (multipart 아님) — 서버가 메모리에 올리지 않고 디스크로 흘려보낸다
@@ -301,7 +317,10 @@ class UploadQueue {
       this.progress(key, job.file.size ? loaded / job.file.size : 1);
       if (this.waiting.length) this.pump();
     };
-    const res = await this.send("POST", `/api/files/upload?${params}`, job.file, signal, onProgress, () => this.sent(job));
+    const res = await this.send("POST", `/api/files/upload?${params}`, job.file, signal, onProgress, () => {
+      job.left = 0;
+      this.pump();
+    });
     if (res.status !== 201 || !res.body?.item) this.fail(res.status, res.body);
     return res.body as unknown as UploadDone;
   }
@@ -331,6 +350,7 @@ class UploadQueue {
       }
       const body = await res.json().catch(() => null);
       if (!res.ok) this.fail(res.status, body);
+      if (body.item) return body; // 다 받았는데 그 답을 못 들었던 것
       offset = body.offset;
     }
 

@@ -228,19 +228,14 @@ export function Browser({
     });
   const [loadingMore, startMore] = useTransition();
   const viewKey = [folderId, query, starred, shared, sort].join("|");
-  useLeaving(viewKey);
-  const { count, sentinel } = useGrow(
-    list.length,
-    viewKey,
-    hasMore && !loadingMore && !switching
-      ? () =>
-          !isLeaving() &&
-          startMore(() => {
-            const href = hrefFor({});
-            router.replace(`${href}${href.includes("?") ? "&" : "?"}n=${files.length + 1000}`, { scroll: false });
-          })
-      : null,
+  const gaveUp = useLeaving(files);
+  const moreHref = hasMore ? `${hrefFor({})}${hrefFor({}).includes("?") ? "&" : "?"}n=${files.length + 1000}` : null;
+  const loadMore = useMemo(
+    () => (moreHref && !loadingMore && !switching ? () => !isLeaving() && startMore(() => router.replace(moreHref, { scroll: false })) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- gaveUp: 건너뛴 이어 받기를 다시 하게
+    [moreHref, loadingMore, switching, router, gaveUp],
   );
+  const { count, sentinel } = useGrow(list.length, viewKey, loadMore);
   const folderHref = (id: number | null) => hrefFor({ folder: id, q: "", starred: false, shared: false });
 
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
