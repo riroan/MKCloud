@@ -211,6 +211,8 @@ export function Chat({
     // 글자 크기는 알려주는 이벤트가 없어서 1rem 짜리 요소의 크기로 안다
     const observer = new ResizeObserver(keep);
     if (probe.current) observer.observe(probe.current);
+    // 여러 줄을 써서 작성 칸이 커지면 그만큼 마지막 말풍선을 가린다
+    if (inputRef.current) observer.observe(inputRef.current);
     window.addEventListener("resize", keep);
     return () => {
       observer.disconnect();
