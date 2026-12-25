@@ -93,11 +93,11 @@ export const GET = withUser<IdCtx>(async (_req, userId, ctx) => {
   return NextResponse.json({ item: toFileItem(row) });
 });
 
-// DELETE /api/files/:id — 완전 삭제 (디스크에서도 지움)
+// DELETE /api/files/:id — 완전 삭제 (디스크에서도 지움). 휴지통에 있는 것만
 export const DELETE = withUser<IdCtx>(async (_req, userId, ctx) => {
   const id = await idParam(ctx);
   const file = await prisma.file.findFirst({ where: { id, userId } });
   if (!file) throw notFound();
-  await purgeFiles(userId, [file]);
+  if ((await purgeFiles(userId, [file])) === 0) throw new ApiError(409, "not_in_trash");
   return NextResponse.json({ ok: true });
 });

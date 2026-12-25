@@ -88,9 +88,9 @@ SDK 는 없다 — 그냥 HTTP + JSON 이라 `curl`·`fetch`·`requests` 등 아
 | `POST /api/notes` | full | 메모 `{"text": "…"}` |
 | `POST /api/files/upload?name=&type=&folderId=` | full | 파일 올리기 (본문 = 파일 그대로) |
 | `POST /api/uploads` → `PATCH /api/uploads/:id?offset=` | full | 큰 파일 조각 업로드 (끊기면 `GET /api/uploads/:id` 로 위치 확인 후 이어서) |
-| `PATCH /api/files/:id` | full | `{name, starred, folderId, deleted, shared, shareExpiresHours, sharePassword, text}` 중 필요한 것 |
+| `PATCH /api/files/:id` | full | `{name, starred, folderId, deleted, shared, shareExpiresHours, sharePassword, text, baseText}` 중 필요한 것 (`baseText`: 고치기 전 본문 — 그사이 바뀌었으면 덮지 않는다) |
 | `POST /api/files/bulk` | full | `{"action": "trash", "ids": […]}` — action 은 `trash`·`restore`·`purge`·`move`(+`folderId`) |
-| `DELETE /api/files/:id` | full | 완전 삭제 (되돌릴 수 없음) |
+| `DELETE /api/files/:id` | full | 완전 삭제 (되돌릴 수 없음). 휴지통에 있는 것만 — 아니면 `409 not_in_trash` |
 | `POST /api/folders` · `PATCH`/`DELETE /api/folders/:id` | full | 폴더 만들기 `{name, parentId}` · 이름 바꾸기·옮기기 · 지우기 |
 | `DELETE /api/trash` | full | 휴지통 비우기 |
 
