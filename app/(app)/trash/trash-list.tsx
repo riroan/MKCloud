@@ -4,6 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw, Trash2, X } from "lucide-react";
 import { api, bulk } from "@/components/items/api";
+import { NoteText } from "@/components/items/note-text";
+import { PreviewDialog } from "@/components/items/preview";
+import { useLiveRefresh } from "@/components/items/live";
 import { useGrow } from "@/components/items/use-grow";
 import { Thumb } from "@/components/items/thumb";
 import { Button, IconButton } from "@/components/ui/button";
@@ -11,14 +14,20 @@ import { Dialog } from "@/components/ui/dialog";
 import { Empty } from "@/components/ui/empty";
 import { useKeep } from "@/components/ui/use-keep";
 import { useToast } from "@/components/ui/toast";
+import { opensInApp } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { formatBytes, itemTitle } from "@/lib/format";
 
 type Confirm = { kind: "one"; item: FileItem } | { kind: "picked" } | { kind: "all" } | null;
 
-export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 id → 완전히 지워지기까지 남은 날 */ daysLeft: Record<number, number> }) {
+export function TrashList({ items, daysLeft, stamp }: { items: FileItem[]; stamp: string; /** 항목 id → 완전히 지워지기까지 남은 날 */ daysLeft: Record<number, number> }) {
   const { count, sentinel } = useGrow(items.length, "trash", null);
   const router = useRouter();
+  useLiveRefresh(stamp); // 다른 기기에서 지우거나 복원한 것도 바로
+  // 지우기 전에 무엇인지 볼 수 있게
+  const [viewing, setViewing] = useState<FileItem | null>(null);
+  const [reading, setReading] = useState<FileItem | null>(null);
+  const read = useKeep(reading);
   const toast = useToast();
   const [confirm, setConfirm] = useState<Confirm>(null);
   const asked = useKeep(confirm); // 닫히는 동안 문구가 바뀌지 않게
@@ -118,17 +127,22 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
               aria-label={`${item.name} 선택`}
               className="check"
             />
-            <Thumb item={item} className="h-10 w-10" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-body-s font-medium">{itemTitle(item)}</p>
-              <p className="text-micro tabular-nums text-text-3" suppressHydrationWarning>
-                {formatBytes(item.size)} ·{" "}
-                {/* 며칠 안 남은 건 눈에 띄게 */}
-                <span className={daysLeft[item.id] <= 3 ? "font-semibold text-danger" : undefined}>
-                  {daysLeft[item.id] === 0 ? "곧 지워짐" : `${daysLeft[item.id]}일 남음`}
-                </span>
-              </p>
-            </div>
+            <ViewButton
+              // 볼 수 없는 형식은 누를 것이 없다
+              onView={item.text !== null ? () => setReading(item) : opensInApp(item.name) ? () => setViewing(item) : null}
+            >
+              <Thumb item={item} className="h-10 w-10" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-body-s font-medium">{itemTitle(item)}</p>
+                <p className="text-micro tabular-nums text-text-3" suppressHydrationWarning>
+                  {formatBytes(item.size)} ·{" "}
+                  {/* 며칠 안 남은 건 눈에 띄게 */}
+                  <span className={daysLeft[item.id] <= 3 ? "font-semibold text-danger" : undefined}>
+                    {daysLeft[item.id] === 0 ? "곧 지워짐" : `${daysLeft[item.id]}일 남음`}
+                  </span>
+                </p>
+              </div>
+            </ViewButton>
             <IconButton label="복원" disabled={busy} onClick={() => restore(item)}>
               <RotateCcw className="w-4 h-4" aria-hidden />
             </IconButton>
@@ -140,6 +154,26 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
       </ul>
       <div ref={sentinel} aria-hidden className="h-px" />
       <p className="mt-3 text-center text-caption text-text-4">지운 지 30일이 지나면 자동으로 완전히 지워져.</p>
+
+      <PreviewDialog item={viewing} items={items} onNavigate={setViewing} onClose={() => setViewing(null)} />
+      <Dialog open={!!reading} onOpenChange={(open) => !open && setReading(null)} title="메모">
+        <NoteText text={read?.text ?? ""} className="max-h-[min(24rem,50dvh)]" />
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => setReading(null)}>
+            닫기
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              if (!reading) return;
+              void restore(reading);
+              setReading(null);
+            }}
+          >
+            복원
+          </Button>
+        </div>
+      </Dialog>
 
       <Dialog
         open={!!confirm}
@@ -178,5 +212,15 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
         </div>
       </Dialog>
     </main>
+  );
+}
+
+function ViewButton({ onView, children }: { onView: (() => void) | null; children: React.ReactNode }) {
+  const className = "flex min-w-0 flex-1 items-center gap-3 text-left";
+  if (!onView) return <div className={className}>{children}</div>;
+  return (
+    <button type="button" title="보기" className={className} onClick={onView}>
+      {children}
+    </button>
   );
 }

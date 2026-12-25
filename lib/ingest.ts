@@ -12,7 +12,7 @@ import { removePartial } from "@/lib/partial";
 import { purgeExpiredTrash } from "@/lib/purge";
 import { isDiskFull, partialPath, placeStored, saveStream, storedSize, TooLargeError, unplaceStored } from "@/lib/storage";
 
-export type Ingested = { item: FileItem; duplicate: boolean };
+export type Ingested = { item: FileItem; duplicate: boolean; /** 휴지통에 있던 같은 것을 되살렸다 */ restored?: boolean };
 
 // 휴지통을 열지 않아도 기간이 지난 것이 자리를 차지하고 있지 않게, 자리를 따질 때 가끔 치운다
 const tidied = new Map<number, number>();
@@ -100,7 +100,7 @@ export async function registerStored(input: {
       : await prisma.file.findUniqueOrThrow({ where: { id: same.id }, select: FILE_SELECT });
     // 목록에는 있는데 디스크에서 본문이 사라졌던 것이면 (백업에서 되살린 뒤 등) 새로 받은 것으로 채운다
     if ((await storedSize(userId, same.storeName)) === null) await placeStored(userId, bodyId, same.storeName);
-    return { item: toFileItem(item), duplicate: true };
+    return { item: toFileItem(item), duplicate: true, ...(same.deletedAt && { restored: true }) };
   }
   const name = await freeName(userId, folderId, input.name);
   const kind = fileKind(name);

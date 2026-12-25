@@ -22,7 +22,13 @@ export type Upload = {
   photo?: File;
 };
 
-export type UploadDone = { item: FileItem; duplicate: boolean };
+export type UploadDone = { item: FileItem; duplicate: boolean; /** 휴지통에 있던 것을 되살렸다 */ restored?: boolean };
+
+export const duplicateMessage = (item: FileItem, restored?: boolean) =>
+  restored ? `"${item.name}" 은 휴지통에 있던 파일이라 되살렸어` : `"${item.name}" 은 이미 있는 파일이야 — 새로 올리지 않았어`;
+
+// 저장은 됐는데 답을 못 들어 다시 보내면 "이미 있다" 고 온다 — 방금 만들어진 것이면 내가 올린 그것이다
+const JUST_NOW_MS = 10 * 60_000;
 
 // 한 번에 이만큼. 무턱대고 나란히 보내면 작은 쪽이 먼저 끝나 사진 순서가 뒤바뀐다 — 앞 파일보다 먼저 끝날 수
 // 없을 때만 다음 것을 겹쳐 시작한다 (pump). 회선은 쉬지 않고 순서도 지켜진다
@@ -49,6 +55,8 @@ type Job = {
   uploadId?: string;
   chunkSize?: number;
   attempts: number;
+  /** 한 번이라도 끊겨 다시 보냈거나, 앱이 꺼졌다 이어 올리는 것 */
+  resent?: boolean;
   /** 지금 올리는 중이면 아직 못 보낸 바이트 (0: 다 보내고 답을 기다린다) */
   left?: number;
   /** 끊겨서 다시 시도하기를 기다리는 중 */
@@ -194,7 +202,7 @@ class UploadQueue {
     if (this.restored) return 0;
     this.restored = true;
     const kept = await takeOver();
-    if (kept.length) this.enqueue(kept.map((k) => ({ ...k, kept: "saved", attempts: 0 })));
+    if (kept.length) this.enqueue(kept.map((k) => ({ ...k, kept: "saved", attempts: 0, resent: true })));
     return kept.length;
   };
 
@@ -250,6 +258,7 @@ class UploadQueue {
     this.patch(key, { status: "uploading" });
     try {
       const done = isLarge(job) ? await this.sendChunked(key, job, abort.signal) : await this.sendWhole(key, job, abort.signal);
+      if (done.duplicate && !done.restored && job.resent && Date.now() - +new Date(done.item.createdAt) < JUST_NOW_MS) done.duplicate = false;
       this.active.delete(key);
       // 미리보기를 먼저 넘긴다 — 말풍선이 그려질 때 이미 있어야 깜빡이지 않는다
       releaseUploadPreview(job.file, done.duplicate ? undefined : done.item.id);
@@ -269,6 +278,7 @@ class UploadQueue {
   private async retryLater(key: number, job: Job, signal: AbortSignal) {
     this.rates.delete(key); // 끊긴 동안은 속도에 넣지 않는다
     this.patch(key, { status: "waiting", eta: undefined });
+    job.resent = true;
     const seconds = RETRY_DELAYS[job.attempts++];
     job.asleep = true;
     this.pump();

@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { api, downloadUrl, setDownloadDrag } from "@/components/items/api";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
+import { useSearchBox } from "@/components/items/use-search-box";
 import { useLaunchFiles } from "@/components/items/use-launch";
 import { UploadPanel } from "./upload-panel";
 import { SelectionBar } from "@/components/items/selection-bar";
@@ -40,7 +41,7 @@ import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type Drop
 import { FolderMoveDialog } from "@/components/items/move-dialog";
 import { useItemActions, type ItemActions } from "@/components/items/use-item-actions";
 import { sweepFrom, useSweep } from "@/components/items/use-sweep";
-import { useUploads } from "@/components/items/use-uploads";
+import { duplicateMessage, useUploads } from "@/components/items/use-uploads";
 import { Highlight } from "@/components/highlight";
 import { Thumb } from "@/components/items/thumb";
 import { VideoFrame } from "@/components/items/video-frame";
@@ -92,6 +93,7 @@ const SHORTCUTS: [string[], string][] = [
   [["Space"], "고른 항목 훑어보기"],
   [["F2"], "이름 바꾸기"],
   [["Delete"], "휴지통으로"],
+  [["⌘", "Z"], "휴지통·옮기기 되돌리기"],
   [["Esc"], "선택 해제"],
   [["?"], "이 목록"],
 ];
@@ -131,19 +133,18 @@ export function Browser({
   const router = useRouter();
   const toast = useToast();
   const refresh = useLiveRefresh(stamp);
-  const itemState = useItemActions(refresh);
+  const itemState = useItemActions(refresh, files);
   const { actions, applyLocal, moveTo } = itemState;
   const { uploads, add, addTo, cancel, retry } = useUploads(
     device,
-    ({ item, duplicate }) => {
-      if (duplicate) toast(`"${item.name}" 은 이미 있는 파일이야 — 새로 올리지 않았어`);
-      else refresh();
+    ({ item, duplicate, restored }) => {
+      if (duplicate) toast(duplicateMessage(item, restored));
+      if (!duplicate || restored) refresh();
     },
     folderId,
   );
 
   const [view, setView] = useState<View>(initialView);
-  const [search, setSearch] = useState(query);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   // 다른 폴더·검색으로 옮기면 처음부터 — 돌아왔을 때 잊고 있던 선택이 되살아나지 않게
   const place = [folderId, query, starred, shared].join("|");
@@ -251,12 +252,7 @@ export function Browser({
   const { count, sentinel } = useGrow(list.length, viewKey, loadMore);
   const folderHref = (id: number | null) => hrefFor({ folder: id, q: "", starred: false, shared: false });
 
-  const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const onSearch = (value: string) => {
-    setSearch(value);
-    clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(() => go({ q: value.trim() }), 250);
-  };
+  const [search, onSearch] = useSearchBox(query, String(folderId), (q) => go({ q }));
 
   const changeView = (next: View) => {
     setView(next);

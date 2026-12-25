@@ -57,8 +57,14 @@ export function PreviewDialog({
   const kind = item ? previewKind(item.name) : null;
   const gallery = item ? items.filter(viewable) : [];
   const index = item ? gallery.findIndex((i) => i.id === item.id) : -1;
-  const prev = index > 0 ? gallery[index - 1] : null;
-  const next = index >= 0 && index < gallery.length - 1 ? gallery[index + 1] : null;
+  // 보는 사이 목록에서 빠질 수 있다 (즐겨찾기 필터에서 별을 끄거나, 다른 기기에서 지우거나) — 있던 자리의 앞뒤로 계속 넘긴다
+  const [spot, setSpot] = useState<{ item: FileItem; prev?: number; next?: number } | null>(null);
+  if (index >= 0 && (spot?.item !== gallery[index] || spot.prev !== gallery[index - 1]?.id || spot.next !== gallery[index + 1]?.id))
+    setSpot({ item: gallery[index], prev: gallery[index - 1]?.id, next: gallery[index + 1]?.id });
+  const left = index < 0 && spot?.item.id === item?.id ? spot : null;
+  const beside = (id?: number) => gallery.find((i) => i.id === id) ?? null;
+  const prev = left ? beside(left.prev) : (gallery[index - 1] ?? null);
+  const next = left ? beside(left.next) : index >= 0 ? (gallery[index + 1] ?? null) : null;
   const nearStart = !!opened && index >= 0 && index < 5;
   useEffect(() => {
     if (nearStart) onNeedMore?.();
@@ -83,7 +89,10 @@ export function PreviewDialog({
   // 옆 사진을 미리 받아 둬서 넘길 때 바로 뜨게
   if (opened) for (const near of [prev, next]) if (near && previewKind(near.name) === "image") preload(viewSrc(near), { as: "image" });
   // 미리보기를 연 뒤 즐겨찾기 등이 바뀌었으면 목록의 새 값으로
-  const current = item ? (items.find((i) => i.id === item.id) ?? item) : null;
+  const [star, setStar] = useState<{ id: number; on: boolean } | null>(null);
+  const known = item ? (items.find((i) => i.id === item.id) ?? left?.item ?? item) : null;
+  // 목록에서 빠진 뒤에는 새 값이 오지 않는다 — 여기서 누른 별을 기억한다
+  const current = known && left && star?.id === known.id ? { ...known, starred: star.on } : known;
   const toast = useToast();
   const trash = () => {
     if (!current || !actions) return;
@@ -123,6 +132,7 @@ export function PreviewDialog({
             if (e.key === "ArrowLeft") go(prev);
             else if (e.key === "ArrowRight") go(next);
             // Delete · ⌘⌫ — 휴지통으로 (되돌리기 알림이 뜬다)
+            else if (e.repeat) return; // 누르고 있다고 줄줄이 지우지 않게
             else if (e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) trash();
           }}
         >
@@ -150,7 +160,7 @@ export function PreviewDialog({
                   !bars && "is-hidden",
                 )}
               >
-                {(kind === "image" || kind === "video") && <SaveToPhone items={[item]} className={toolClass} />}
+                {(kind === "image" || kind === "video") && <SaveToPhone key={item.id} items={[item]} className={toolClass} />}
                 <a
                   href={downloadUrl(item.id)}
                   download={item.name}
@@ -202,7 +212,10 @@ export function PreviewDialog({
                       aria-pressed={current.starred}
                       title={current.starred ? "즐겨찾기 해제" : "즐겨찾기"}
                       className={cn(toolClass, current.starred && "text-[#f3b755] hover:text-[#f3b755]")}
-                      onClick={() => actions.star(current)}
+                      onClick={() => {
+                        setStar({ id: current.id, on: !current.starred });
+                        actions.star(current);
+                      }}
                     >
                       <Star className={cn("h-5 w-5 sm:h-4.5 sm:w-4.5", current.starred && "fill-current")} aria-hidden />
                     </button>

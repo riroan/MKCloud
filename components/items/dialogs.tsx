@@ -4,6 +4,7 @@ import { Fragment, useState } from "react";
 import { Copy, Share } from "lucide-react";
 import { currentBase, draftSaved, dropEditDraft, readEditDraft, writeEditDraft } from "./edit-draft";
 import { MoveDialog } from "./move-dialog";
+import { NoteText } from "./note-text";
 import { PreviewDialog } from "./preview";
 import type { SaveTextResult, useItemActions } from "./use-item-actions";
 import { folderPathLabel, type FolderItem } from "@/lib/folders";
@@ -50,10 +51,14 @@ export function InfoDialog({ item, folders, onClose }: { item: FileItem | null; 
       ]
     : [];
   return (
-    <Dialog open={!!item} onOpenChange={(open) => !open && onClose()} title="정보">
+    <Dialog open={!!item} onOpenChange={(open) => !open && onClose()} title={shown?.text != null ? "메모" : "정보"}>
       {shown && (
         <>
-          <p className="mt-1 break-all text-body-s font-medium text-text-2">{shown.name}</p>
+          {shown.text !== null ? (
+            <NoteText text={shown.text} className="max-h-[min(16rem,35dvh)]" />
+          ) : (
+            <p className="mt-1 break-all text-body-s font-medium text-text-2">{shown.name}</p>
+          )}
           <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-body-s">
             {rows.map(([label, value]) => (
               <Fragment key={label}>
@@ -151,7 +156,7 @@ export function ShareDialog({
 }: {
   item: FileItem | null;
   onClose: () => void;
-  onSave: (item: FileItem, body: ShareBody, done: string) => Promise<boolean>;
+  onSave: (item: FileItem, body: ShareBody) => Promise<boolean>;
 }) {
   const shown = useKeep(item);
   return (
@@ -161,7 +166,7 @@ export function ShareDialog({
   );
 }
 
-function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => void; onSave: (item: FileItem, body: ShareBody, done: string) => Promise<boolean> }) {
+function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => void; onSave: (item: FileItem, body: ShareBody) => Promise<boolean> }) {
   // undefined = 기한을 건드리지 않음 (이미 걸린 만료 시각 유지)
   const [hours, setHours] = useState<number | null | undefined>(item.shareExpiresAt ? undefined : null);
   const [password, setPassword] = useState("");
@@ -182,7 +187,7 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
         if (hours !== undefined) body.shareExpiresHours = hours;
         if (password) body.sharePassword = password;
         else if (removePassword) body.sharePassword = null;
-        void run(() => onSave(item, body, shared ? "공유 설정을 바꿨어" : "공유를 켰어 — ⋯ 메뉴에서 링크를 복사해"));
+        void run(() => onSave(item, body));
       }}
     >
       <p className="text-body-s text-text-2">
@@ -259,13 +264,13 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
           </label>
         )}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {shared && (
           <Button
             type="button"
             variant="danger"
             disabled={busy}
-            onClick={() => void run(() => onSave(item, { shared: false }, "공유를 껐어 — 이전 링크는 더 이상 열리지 않아"))}
+            onClick={() => void run(() => onSave(item, { shared: false }))}
           >
             공유 끄기
           </Button>
@@ -275,7 +280,7 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
           취소
         </Button>
         <Button type="submit" disabled={busy}>
-          저장
+          저장하고 링크 복사
         </Button>
       </div>
     </form>

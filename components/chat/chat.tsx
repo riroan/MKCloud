@@ -10,6 +10,7 @@ import { Empty } from "@/components/ui/empty";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem, Usage } from "@/lib/files";
 import { dayKey, dayLabel, formatBytes, groupByDay } from "@/lib/format";
+import { fileKind } from "@/lib/file-kind";
 import { cn } from "@/lib/utils";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
 import { placeDropped } from "@/components/items/drop-upload";
@@ -17,12 +18,13 @@ import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type Drop
 import { isLeaving, useLeaving } from "@/components/items/leaving";
 import { notifyEnabled } from "@/components/items/notify";
 import { SelectionBar } from "@/components/items/selection-bar";
+import { useSearchBox } from "@/components/items/use-search-box";
 import { useLaunchFiles } from "@/components/items/use-launch";
 import { imageSrc } from "@/components/items/api";
 import { copyImage, copyText, isBareCopy } from "@/components/items/clipboard";
 import { useItemActions } from "@/components/items/use-item-actions";
 import { useToday } from "@/components/items/use-today";
-import { useUploads } from "@/components/items/use-uploads";
+import { duplicateMessage, useUploads } from "@/components/items/use-uploads";
 import type { FolderItem } from "@/lib/folders";
 import { Bubble } from "./bubble";
 import { groupRuns } from "@/lib/chat-runs";
@@ -111,23 +113,20 @@ export function Chat({
   const router = useRouter();
   const toast = useToast();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
 
   const filtered = !!query || !!kind;
 
   // 방금 이 기기에서 보낸 항목 — 서버 목록에 들어올 때까지 바로 보여준다
   const [sent, setSent] = useState<FileItem[]>([]);
-  const [search, setSearch] = useState(query);
   const [searchOpen, setSearchOpen] = useState(!!query);
   const { focus, viewKey } = useJump(`${kind}|${query}`, at);
   useToday(); // 날짜 구분선의 "오늘"·"어제"
   // 옛 대화를 보다가 무언가 보내 최신 대화로 옮겨 가는 중 — 끊겨 있으면 오래 걸릴 수 있으니 보낸 것은 바로 보여준다
   const [leaving, setLeaving] = useState(false);
-  // 검색 결과 ↔ 앞뒤 대화를 오가면 검색 칸도 주소를 따라간다
-  const [searchAt, setSearchAt] = useState(at);
-  if (searchAt !== at) {
-    setSearchAt(at);
-    setSearch(query);
-    setSearchOpen(!!query);
+  const [leftAt, setLeftAt] = useState(at);
+  if (leftAt !== at) {
+    setLeftAt(at);
     setLeaving(false);
   }
   // 끝까지 내려와 최신에 닿았으면 그 뒤로 새 글이 쌓여도 계속 최신을 보는 것이다 (받는 개수를 넘으면 이어 받을 뿐)
@@ -141,14 +140,16 @@ export function Chat({
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       if ((e.target as Element).closest?.("input, textarea, [contenteditable], [role=dialog]")) return;
       e.preventDefault();
-      setSearchOpen(true);
+      // 벌써 열려 있으면 autoFocus 가 듣지 않는다. 열린 것을 또 열면 그 갱신이 뒤에 오는 닫기(useSearchBox)를 덮기도 한다
+      if (searchInput.current) searchInput.current.focus();
+      else setSearchOpen(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   const refresh = useLiveRefresh(stamp);
-  const itemState = useItemActions(refresh);
+  const itemState = useItemActions(refresh, items);
   const { actions, applyLocal } = itemState;
 
   const list = useMemo(() => {
@@ -176,8 +177,15 @@ export function Chat({
     requestAnimationFrame(() => scrollToBottom(true));
   }, []);
 
-  const { uploads, add, addTo, cancel, retry } = useUploads(device, ({ item, duplicate }) => {
-    if (duplicate) return toast(`"${item.name}" 은 이미 있는 파일이야 — 새로 올리지 않았어`);
+  const [switching, startSwitch] = useTransition();
+  // "채팅에서 보기" 도 같은 이동으로 다룬다
+  const showInChat = useCallback((id: number) => startSwitch(() => router.push(`/?at=${id}`)), [router, startSwitch]);
+
+  const { uploads, add, addTo, cancel, retry } = useUploads(device, ({ item, duplicate, restored }) => {
+    if (duplicate) {
+      if (restored) refresh();
+      return toast(duplicateMessage(item, restored), "ok", { label: "보기", onClick: () => showInChat(item.id) });
+    }
     stickRef.current = isAtBottom() || stickRef.current;
     setSent((s) => [...s, item]);
     refresh();
@@ -296,23 +304,23 @@ export function Chat({
     if (grew && stickRef.current) follow();
   }, [lastId, detached, follow]);
 
-  const [switching, startSwitch] = useTransition();
-
   // ─── 보내기 ───
   // 보낸 것이 보이게 맨 아래로. 옛 대화를 보던 중이면 최신 대화로 돌아가서
-  const toLatest = useCallback(() => {
+  // 필터·검색에 걸리지 않는 것을 보냈으면 필터를 풀고 — 보냈는데 안 보이면 사라진 것 같다
+  const toLatest = useCallback((sending: string[]) => {
     stickRef.current = true;
-    if (detached) {
-      setLeaving(true);
+    const visible = !query && (!kind || sending.every((k) => k === kind));
+    if (detached) setLeaving(true);
+    if (detached || !visible) {
       startSwitch(() => router.replace("/", { scroll: false }));
     }
     follow();
-  }, [detached, router, follow, startSwitch]);
+  }, [detached, query, kind, router, follow, startSwitch]);
   const addFiles = useCallback(
     (files: File[]) => {
       if (files.length === 0) return;
       add(nameClipboardFiles(files));
-      toLatest();
+      toLatest(files.map((f) => fileKind(f.name)));
     },
     [add, toLatest],
   );
@@ -364,14 +372,16 @@ export function Chat({
   });
   const sendText = (text: string) => {
     enqueue(text, device);
-    toLatest();
+    toLatest(["note"]);
   };
 
   // 화면 어디에든 붙여넣기: 파일·스크린샷은 바로 보내고, 글은 작성 칸에 넣는다
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const files = Array.from(e.clipboardData?.files ?? []);
-      if (files.length > 0) {
+      // 엑셀·넘버스의 칸을 복사하면 글과 함께 그 모양의 그림도 온다 — 보내려는 것은 글이다
+      const cells = !!e.clipboardData?.getData("text/html") && !!e.clipboardData.getData("text/plain").trim();
+      if (files.length > 0 && !cells) {
         e.preventDefault();
         addFiles(files);
         return;
@@ -394,7 +404,7 @@ export function Chat({
       if (dropped.length === 0) return;
       try {
         addTo(await placeDropped(dropped, null, folders));
-        toLatest();
+        toLatest(dropped.map((d) => fileKind(d.file.name)));
       } catch {
         toast("폴더를 만들지 못했어 — 연결을 확인해줘", "error");
       }
@@ -415,8 +425,6 @@ export function Chat({
   };
   // 필터를 누르면 결과를 기다리지 않고 누른 칩이 바로 켜지고, 목록은 새 결과가 올 때까지 흐려진다
   const [activeKind, setActiveKind] = useOptimistic(kind);
-  // "채팅에서 보기" 도 같은 이동으로 다룬다
-  const showInChat = useCallback((id: number) => startSwitch(() => router.push(`/?at=${id}`)), [router, startSwitch]);
   // 달력에서 고른 날로
   const toDay = async (day: string) => {
     const item = await fetch(`/api/items/day?d=${day}`)
@@ -468,12 +476,7 @@ export function Chat({
     return () => observer.disconnect();
   }, [loadNewer, detached]);
   const days = useMemo(() => groupByDay(shown).map((day) => ({ ...day, runs: groupRuns(day.items) })), [shown]);
-  const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const onSearch = (value: string) => {
-    setSearch(value);
-    clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(() => go(hrefFor({ q: value.trim() })), 250);
-  };
+  const [search, onSearch] = useSearchBox(query, String(at), (q) => go(hrefFor({ q })), (q) => setSearchOpen(!!q));
 
   const folderNames = new Map(folders.map((f) => [f.id, f.name]));
   const full = (usage.used + usage.trash) / usage.capacity;
@@ -494,6 +497,7 @@ export function Chat({
             <div className="flex flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5 focus-within:border-accent">
               <Search className="w-4 h-4 shrink-0 text-text-3" aria-hidden />
               <input
+                ref={searchInput}
                 autoFocus
                 value={search}
                 onChange={(e) => onSearch(e.target.value)}

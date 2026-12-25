@@ -57,12 +57,8 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
   };
 
   const remove = async (id: number) => {
-    try {
-      await api(`/api/tokens/${id}`, "DELETE");
-      router.refresh();
-    } catch {
-      toast("지우지 못했어", "error");
-    }
+    await api(`/api/tokens/${id}`, "DELETE");
+    router.refresh();
   };
 
   const copy = async (text: string) => toast((await copyText(text)) ? "복사했어" : "복사하지 못했어");

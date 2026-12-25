@@ -62,10 +62,26 @@ export function useLiveRefresh(stamp: string) {
       }
     };
 
-    const events = new EventSource("/api/events");
-    events.addEventListener("change", refresh);
-    // (다시) 연결됐을 때: 끊겨 있던 동안의 변경을 놓쳤을 수 있다
-    events.addEventListener("open", check);
+    let events: EventSource;
+    let again: ReturnType<typeof setTimeout>;
+    let wait = 2000;
+    const connect = () => {
+      events = new EventSource("/api/events");
+      events.addEventListener("change", refresh);
+      // (다시) 연결됐을 때: 끊겨 있던 동안의 변경을 놓쳤을 수 있다
+      events.addEventListener("open", () => {
+        wait = 2000;
+        void check();
+      });
+      // 끊긴 것은 브라우저가 다시 잇지만, 배포 중의 502 같은 답을 받으면 영영 그만둔다 — 그때는 직접
+      events.addEventListener("error", () => {
+        if (stopped || events.readyState !== EventSource.CLOSED) return;
+        clearTimeout(again);
+        again = setTimeout(connect, wait);
+        wait = Math.min(wait * 2, 30_000);
+      });
+    };
+    connect();
 
     const timer = setInterval(check, FALLBACK_POLL_MS);
     document.addEventListener("visibilitychange", check);
@@ -73,6 +89,7 @@ export function useLiveRefresh(stamp: string) {
     window.addEventListener("online", check);
     return () => {
       stopped = true;
+      clearTimeout(again);
       events.close();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
@@ -114,7 +131,6 @@ async function readDropped(data: DataTransfer): Promise<DroppedFile[]> {
   return out;
 }
 
-/** 화면 어디에든 파일·폴더를 끌어다 놓으면 onFiles 로. 끄는 중인지(dragging)를 돌려준다. */
 /** 컴퓨터의 파일을 창에 끌어 넣기. onFiles 의 target 은 놓은 자리의 요소 (폴더 위에 놓았는지 알 수 있게) */
 export function useFileDrop(onFiles: (files: DroppedFile[], target: EventTarget | null) => void): boolean {
   const [dragging, setDragging] = useState(false);

@@ -55,16 +55,28 @@ function MoveForm({
   const [selected, setSelected] = useState<number | null>(current);
   const [newName, setNewName] = useState<string | null>(null);
 
-  const createFolder = async () => {
-    const name = newName?.trim();
-    if (!name) return setNewName(null);
+  const [busy, setBusy] = useState(false);
+
+  /** 적어 둔 이름의 폴더. 고른 폴더 안에 같은 이름이 있으면 그것을, 없으면 만든다 */
+  const createFolder = async (): Promise<FolderItem | null> => {
+    const name = newName?.trim().normalize("NFC");
+    if (!name) {
+      setNewName(null);
+      return null;
+    }
+    const same = all.find((f) => f.parentId === selected && f.name.normalize("NFC") === name);
+    setBusy(true);
     try {
-      const { folder } = await api<{ folder: FolderItem }>("/api/folders", "POST", { name, parentId: selected });
-      setCreated((c) => [...c, folder]);
+      const folder = same ?? (await api<{ folder: FolderItem }>("/api/folders", "POST", { name, parentId: selected })).folder;
+      if (!same) setCreated((c) => [...c, folder]);
       setSelected(folder.id);
       setNewName(null);
+      return folder;
     } catch {
       toast("폴더를 만들지 못했어", "error");
+      return null;
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -119,11 +131,11 @@ function MoveForm({
           className="mt-2 flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            void createFolder();
+            if (!busy) void createFolder();
           }}
         >
           <Input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="폴더 이름" aria-label="새 폴더 이름" maxLength={255} />
-          <Button type="submit" variant="tonal" className="min-h-11 shrink-0">
+          <Button type="submit" variant="tonal" disabled={busy} className="min-h-11 shrink-0">
             만들기
           </Button>
         </form>
@@ -135,9 +147,14 @@ function MoveForm({
         </Button>
         <Button
           type="button"
-          disabled={items.length === 1 && selected === current}
-          onClick={() => {
-            onMove(items, selected, selectedName);
+          disabled={busy || (items.length === 1 && selected === current && !newName?.trim())}
+          onClick={async () => {
+            // 새 폴더 이름을 적어 놓고 바로 눌렀으면 만들어서 거기로
+            if (newName?.trim()) {
+              const folder = await createFolder();
+              if (!folder) return;
+              onMove(items, folder.id, folder.name);
+            } else onMove(items, selected, selectedName);
             onClose();
           }}
         >
