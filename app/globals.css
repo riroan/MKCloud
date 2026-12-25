@@ -386,8 +386,8 @@ button:not(:disabled),
 .file-grid {
   --cols: 2;
   /* 카드마다 셈하면 메뉴를 열 때마다 천 번씩 다시 한다 — 여기서 한 번만 길이로 셈해 물려준다.
-     글 두 줄의 높이는 떨어지는 값으로 정해 둔다: 사파리는 줄 높이를 내림해서 크롬과 다르다 */
-  --card-h: calc((100cqw - (var(--cols) - 1) * 0.625rem) / var(--cols) - 2px + 1rem + 1.25rem + 1rem);
+     3.375rem: 글 두 줄 칸의 높이. 사파리는 줄 높이를 내림해서 크롬과 다르니 칸의 높이를 정해 둔다 */
+  --card-h: calc((100cqw - (var(--cols) - 1) * 0.625rem) / var(--cols) - 2px + 3.375rem);
 }
 @media (min-width: 640px) {
   .file-grid {

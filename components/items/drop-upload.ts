@@ -11,12 +11,20 @@ const MANY = 20;
  * 끌어 넣은 파일들이 담길 폴더를 정한다. 폴더째 끌어 넣었으면 같은 구조의 폴더를
  * base 아래에 만들고 (이미 같은 이름의 폴더가 있으면 그걸 쓴다) 파일마다 폴더 id 를 붙여 돌려준다.
  */
-export async function placeDropped(
-  dropped: DroppedFile[],
-  base: number | null,
-  existing: FolderItem[],
-  onMany: (count: number) => void,
-): Promise<{ file: File; folderId: number | null }[]> {
+export async function placeDropped(dropped: DroppedFile[], base: number | null, onMany: (count: number) => void): Promise<Placed[]> {
+  if (dropped.every(({ dir }) => dir.length === 0)) return dropped.map(({ file }) => ({ file, folderId: base }));
+  const mine = turn.then(() => place(dropped, base, onMany));
+  turn = mine.catch(() => {});
+  return mine;
+}
+
+type Placed = { file: File; folderId: number | null };
+// 차례로 — 같은 폴더를 잇달아 두 번 끌어 넣으면 (안 된 줄 알고) 폴더가 두 벌 생긴다
+let turn: Promise<unknown> = Promise.resolve();
+
+async function place(dropped: DroppedFile[], base: number | null, onMany: (count: number) => void): Promise<Placed[]> {
+  // 화면의 목록은 한발 늦다 (방금 만든 것, 만들다 끊긴 것) — 지금 있는 폴더를 물어본다
+  const { folders: existing } = await api<{ folders: FolderItem[] }>("/api/folders", "GET");
   const known = new Map<string, number>();
   const key = (parentId: number | null, name: string) => `${parentId ?? "root"}/${name}`;
   for (const f of existing) known.set(key(f.parentId, f.name), f.id);

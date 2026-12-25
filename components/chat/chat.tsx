@@ -442,13 +442,13 @@ export function Chat({
     async (dropped: DroppedFile[]) => {
       if (dropped.length === 0) return;
       try {
-        addTo(await placeDropped(dropped, null, folders, (n) => toast(`폴더 ${n}개를 만드는 중…`)));
+        addTo(await placeDropped(dropped, null, (n) => toast(`폴더 ${n}개를 만드는 중…`)));
         toLatest(dropped.map((d) => fileKind(d.file.name)));
       } catch {
         toast("폴더를 만들지 못했어 — 연결을 확인해줘", "error");
       }
     },
-    [addTo, folders, toast, toLatest],
+    [addTo, toast, toLatest],
   );
   const dragging = useFileDrop(onDropped);
 
