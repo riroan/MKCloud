@@ -2,7 +2,7 @@ import { test } from "node:test";
 import { expect } from "./expect";
 import { fileKind, inlineType, previewKind } from "../lib/file-kind";
 import { clock, dayKey, dayLabel, formatBytes, formatEta, groupByDay, splitLinks, timeLabel } from "../lib/format";
-import { cleanName, contentDisposition } from "../lib/names";
+import { missingExtension, cleanName, contentDisposition } from "../lib/names";
 import { parseRange } from "../lib/range";
 
 test("formatBytes: 단위와 자릿수", () => {
@@ -166,4 +166,15 @@ test("sameItem: 내용이 같으면 같은 항목", async () => {
 
 test("clock: 분:초, 한 시간이 넘으면 시:분:초", () => {
   expect([clock(8), clock(75), clock(600), clock(3675)]).toEqual(["0:08", "1:15", "10:00", "1:01:15"]);
+});
+
+test("새 이름에 확장자를 빠뜨리면 원래 것을 알려준다", () => {
+  expect(missingExtension("사진.jpg", "여행")).toBe(".jpg");
+  expect(missingExtension("보고서.pdf", "보고서 v1.2")).toBe(".pdf");
+  expect(missingExtension("보고서.pdf", "보고서 v1.2 최종")).toBe(".pdf");
+  expect(missingExtension("영상.MP4", "a.b")).toBe("");
+  expect(missingExtension("사진.jpg", "사진.png")).toBe("");
+  expect(missingExtension("회의 2026.12", "회의")).toBe("");
+  expect(missingExtension("README", "읽어줘")).toBe("");
+  expect(missingExtension("사진.jpg", "")).toBe("");
 });

@@ -13,6 +13,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { useKeep } from "@/components/ui/use-keep";
 import { Input } from "@/components/ui/input";
 import { KIND_LABELS } from "@/lib/file-kind";
+import { missingExtension } from "@/lib/names";
 import type { FileItem } from "@/lib/files";
 import { clock, formatBytes } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
@@ -72,6 +73,25 @@ export function InfoDialog({ item, folders, onClose }: { item: FileItem | null; 
   );
 }
 
+/** 저장이 된 것을 보고 창을 닫는다 — 연결이 끊겨 못 했을 때 입력한 것이 사라지지 않게 */
+function useSaving(onClose: () => void) {
+  const [busy, setBusy] = useState(false);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => void (open.current = false);
+  }, []);
+  const run = async (save: () => Promise<boolean>) => {
+    if (busy) return;
+    setBusy(true);
+    const ok = await save();
+    setBusy(false);
+    // 기다리는 사이 직접 닫고 다른 창을 열었으면 그 창은 건드리지 않는다
+    if (ok && open.current) onClose();
+  };
+  return { busy, run };
+}
+
 export function RenameDialog({
   item,
   onClose,
@@ -79,7 +99,7 @@ export function RenameDialog({
 }: {
   item: FileItem | null;
   onClose: () => void;
-  onRename: (item: FileItem, name: string) => void;
+  onRename: (item: FileItem, name: string) => Promise<boolean>;
 }) {
   const shown = useKeep(item);
   return (
@@ -89,16 +109,19 @@ export function RenameDialog({
   );
 }
 
-function RenameForm({ item, onClose, onRename }: { item: FileItem; onClose: () => void; onRename: (item: FileItem, name: string) => void }) {
+function RenameForm({ item, onClose, onRename }: { item: FileItem; onClose: () => void; onRename: (item: FileItem, name: string) => Promise<boolean> }) {
   const [name, setName] = useState(item.name);
+  const { busy, run } = useSaving(onClose);
+  // 이름을 통째로 새로 쓰면 확장자가 빠져 사진이 사진으로 안 열린다 — 확장자를 안 썼으면 원래 것을 붙인다
   const trimmed = name.trim();
+  const added = item.text === null ? missingExtension(item.name, trimmed) : "";
   return (
     <form
       className="mt-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (trimmed && trimmed !== item.name) onRename(item, trimmed);
-        onClose();
+        const next = (added ? trimmed.replace(/\.+$/, "") : trimmed) + added;
+        void run(async () => !trimmed || next === item.name || onRename(item, next));
       }}
     >
       <Input
@@ -114,11 +137,12 @@ function RenameForm({ item, onClose, onRename }: { item: FileItem; onClose: () =
           e.target.setSelectionRange(0, dot > 0 ? dot : item.name.length);
         }}
       />
+      {added && <p className="mt-2 text-caption text-text-3">확장자 {added} 는 그대로 붙여 둘게</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onClose}>
           취소
         </Button>
-        <Button type="submit" disabled={!trimmed}>
+        <Button type="submit" disabled={!trimmed || busy}>
           바꾸기
         </Button>
       </div>
@@ -144,7 +168,7 @@ export function ShareDialog({
 }: {
   item: FileItem | null;
   onClose: () => void;
-  onSave: (item: FileItem, body: ShareBody, done: string) => void;
+  onSave: (item: FileItem, body: ShareBody, done: string) => Promise<boolean>;
 }) {
   const shown = useKeep(item);
   return (
@@ -154,11 +178,12 @@ export function ShareDialog({
   );
 }
 
-function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => void; onSave: (item: FileItem, body: ShareBody, done: string) => void }) {
+function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => void; onSave: (item: FileItem, body: ShareBody, done: string) => Promise<boolean> }) {
   // undefined = 기한을 건드리지 않음 (이미 걸린 만료 시각 유지)
   const [hours, setHours] = useState<number | null | undefined>(item.shareExpiresAt ? undefined : null);
   const [password, setPassword] = useState("");
   const [removePassword, setRemovePassword] = useState(false);
+  const { busy, run } = useSaving(onClose);
   const shared = item.shareToken !== null;
   const link = shared ? `${window.location.origin}/s/${item.shareToken}` : null;
   // 폰에서는 시스템 공유 시트(카톡·메시지 등)로 바로 보낼 수 있다
@@ -174,8 +199,7 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
         if (hours !== undefined) body.shareExpiresHours = hours;
         if (password) body.sharePassword = password;
         else if (removePassword) body.sharePassword = null;
-        onSave(item, body, shared ? "공유 설정을 바꿨어" : "공유를 켰어 — ⋯ 메뉴에서 링크를 복사해");
-        onClose();
+        void run(() => onSave(item, body, shared ? "공유 설정을 바꿨어" : "공유를 켰어 — ⋯ 메뉴에서 링크를 복사해"));
       }}
     >
       <p className="text-body-s text-text-2">
@@ -257,10 +281,8 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
           <Button
             type="button"
             variant="danger"
-            onClick={() => {
-              onSave(item, { shared: false }, "공유를 껐어 — 이전 링크는 더 이상 열리지 않아");
-              onClose();
-            }}
+            disabled={busy}
+            onClick={() => void run(() => onSave(item, { shared: false }, "공유를 껐어 — 이전 링크는 더 이상 열리지 않아"))}
           >
             공유 끄기
           </Button>
@@ -269,7 +291,9 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
         <Button type="button" variant="ghost" onClick={onClose}>
           취소
         </Button>
-        <Button type="submit">저장</Button>
+        <Button type="submit" disabled={busy}>
+          저장
+        </Button>
       </div>
     </form>
   );
@@ -299,12 +323,7 @@ function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () =
   const [draft, setDraft] = useState(() => readEditDraft(item.id) ?? { id: item.id, base: item.text ?? "", text: item.text ?? "" });
   // 다른 기기가 먼저 고친 본문 — 보여 주고, 덮을지는 사람이 정한다
   const [theirs, setTheirs] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const open = useRef(true);
-  useEffect(() => {
-    open.current = true;
-    return () => void (open.current = false);
-  }, []);
+  const { busy, run } = useSaving(onClose);
 
   const change = (next: typeof draft) => {
     setDraft(next);
@@ -315,24 +334,23 @@ function EditNoteForm({ item, onClose, onSave }: { item: FileItem; onClose: () =
   return (
     <form
       className="mt-4"
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault();
-        if (!trimmed || busy) return;
-        if (trimmed !== draft.base || theirs !== null) {
-          setBusy(true);
-          const result = await onSave(item, trimmed, draft.base);
-          setBusy(false);
-          // 못 했으면 창을 닫지 않는다 — 쓰던 글이 사라지지 않게
-          if (!result.ok) {
-            if (result.theirs !== undefined) {
-              setTheirs(result.theirs);
-              change({ ...draft, base: result.theirs });
+        if (!trimmed) return;
+        void run(async () => {
+          if (trimmed !== draft.base || theirs !== null) {
+            const result = await onSave(item, trimmed, draft.base);
+            if (!result.ok) {
+              if (result.theirs !== undefined) {
+                setTheirs(result.theirs);
+                change({ ...draft, base: result.theirs });
+              }
+              return false;
             }
-            return;
           }
-        }
-        dropEditDraft(item.id);
-        if (open.current) onClose();
+          dropEditDraft(item.id);
+          return true;
+        });
       }}
     >
       <textarea

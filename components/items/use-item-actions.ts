@@ -146,8 +146,10 @@ export function useItemActions(refresh: () => void) {
     try {
       await patch(item.id, { name });
       refresh();
+      return true;
     } catch {
       failed();
+      return false;
     }
   };
 
@@ -156,8 +158,10 @@ export function useItemActions(refresh: () => void) {
       await patch(item.id, body);
       toast(done);
       refresh();
+      return true;
     } catch {
       failed();
+      return false;
     }
   };
 
