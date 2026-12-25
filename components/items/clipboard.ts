@@ -63,6 +63,7 @@ export async function copyText(text: string | Promise<string>): Promise<boolean>
     }
     if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
       const blob = text.then((t) => new Blob([t], { type: "text/plain" }));
+      blob.catch(() => {}); // 복사가 먼저 거절되면 아무도 이 실패를 받지 않는다 — 아래에서 text 로 다시 안다
       await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
       return true;
     }

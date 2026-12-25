@@ -61,7 +61,7 @@ export function useItemActions(refresh: () => void, items: FileItem[]) {
   // 목록의 줄들이 이 값을 그대로 받는다 — 매번 새로 만들면 무엇 하나 바뀔 때마다 모든 줄이 다시 그려진다
   const { actions, patch, failed } = useMemo(() => {
     const failed = (e?: unknown) => {
-      const gone = e instanceof Error && (e.message === "not_found" ? "항목" : e.message === "folder_not_found" ? "폴더" : null);
+      const gone = e instanceof Error && ((e.message === "not_found" || e.message === "in_trash") ? "항목" : e.message === "folder_not_found" ? "폴더" : null);
       if (gone) refresh();
       toast(gone ? `다른 기기에서 지운 ${gone}이야` : "하지 못했어 — 연결을 확인해줘", "error");
     };
@@ -95,7 +95,8 @@ export function useItemActions(refresh: () => void, items: FileItem[]) {
           const locked = (await now).shareHasPassword;
           toast(`공유 링크를 복사했어 — ${locked ? "비밀번호를 알아야 받을 수 있어" : "링크를 아는 사람은 누구나 받을 수 있어"}`);
         }
-        else toast("링크를 복사하지 못했어", "error");
+        // 링크를 못 만든 것인지(지운 항목·끊긴 연결) 만들고 복사만 못 한 것인지
+        else now.then(() => toast("링크를 복사하지 못했어 — 공유 설정에서 복사해줘", "error"), failed);
         refresh();
       },
       shareSettings: (item) => setSharing(isExpired(item) ? { ...item, shareToken: null, shareExpiresAt: null, shareHasPassword: false } : item),
