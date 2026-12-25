@@ -47,6 +47,8 @@ import { Button, iconButtonClass } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { useKeep } from "@/components/ui/use-keep";
+import { useSaving } from "@/components/ui/use-saving";
 import { useToast } from "@/components/ui/toast";
 import { opensInApp } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
@@ -142,6 +144,7 @@ export function Browser({
   const [search, setSearch] = useState(query);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [folderDialog, setFolderDialog] = useState<FolderDialog>(null);
+  const shownDialog = useKeep(folderDialog); // 닫히는 동안 제목과 내용이 바뀌지 않게
   const [helpOpen, setHelpOpen] = useState(false);
   const [dropTarget, setDropTarget] = useState<number | "root" | null>(null);
   // 깊은 폴더에서는 지금 폴더(맨 끝)가 보이게
@@ -358,13 +361,14 @@ export function Browser({
   // ─── 폴더 만들기·이름 바꾸기·지우기 ───
   const submitFolder = async (name: string) => {
     const dialog = folderDialog;
-    setFolderDialog(null);
     try {
       if (dialog?.mode === "create") await api("/api/folders", "POST", { name, parentId: folderId });
       else if (dialog?.mode === "rename") await api(`/api/folders/${dialog.folder.id}`, "PATCH", { name });
       refresh();
+      return true;
     } catch {
       toast("하지 못했어 — 연결을 확인해줘", "error");
+      return false;
     }
   };
   const moveFolder = async (folder: FolderItem, parentId: number | null) => {
@@ -903,14 +907,15 @@ export function Browser({
       <Dialog
         open={folderDialog?.mode === "create" || folderDialog?.mode === "rename"}
         onOpenChange={(open) => !open && setFolderDialog(null)}
-        title={folderDialog?.mode === "rename" ? "폴더 이름 바꾸기" : "새 폴더"}
+        title={shownDialog?.mode === "rename" ? "폴더 이름 바꾸기" : "새 폴더"}
       >
-        {folderDialog && (folderDialog.mode === "create" || folderDialog.mode === "rename") && (
+        {shownDialog && (shownDialog.mode === "create" || shownDialog.mode === "rename") && (
           <FolderNameForm
-            key={folderDialog.mode === "rename" ? folderDialog.folder.id : "new"}
-            initial={folderDialog.mode === "rename" ? folderDialog.folder.name : ""}
-            submitLabel={folderDialog.mode === "rename" ? "바꾸기" : "만들기"}
-            onCancel={() => setFolderDialog(null)}
+            key={shownDialog.mode === "rename" ? shownDialog.folder.id : "new"}
+            initial={shownDialog.mode === "rename" ? shownDialog.folder.name : ""}
+            submitLabel={shownDialog.mode === "rename" ? "바꾸기" : "만들기"}
+            taken={siblingNames(folders, shownDialog.mode === "rename" ? shownDialog.folder : { id: null, parentId: folderId })}
+            onClose={() => setFolderDialog(null)}
             onSubmit={submitFolder}
           />
         )}
@@ -920,8 +925,8 @@ export function Browser({
         onOpenChange={(open) => !open && setFolderDialog(null)}
         title="폴더를 지울까?"
         description={
-          folderDialog?.mode === "delete"
-            ? `"${folderDialog.folder.name}" 과 그 안의 폴더가 지워지고, 담겨 있던 항목은 휴지통으로 가.`
+          shownDialog?.mode === "delete"
+            ? `"${shownDialog.folder.name}" 과 그 안의 폴더가 지워지고, 담겨 있던 항목은 휴지통으로 가.`
             : undefined
         }
       >
@@ -1016,25 +1021,35 @@ function FolderMenu({ folder, onAction }: { folder: FolderItem; onAction: (dialo
   );
 }
 
+/** 같은 자리의 다른 폴더 이름 */
+const siblingNames = (folders: FolderItem[], self: { id: number | null; parentId: number | null }) =>
+  new Set(folders.filter((f) => f.parentId === self.parentId && f.id !== self.id).map((f) => f.name));
+
 function FolderNameForm({
   initial,
   submitLabel,
-  onCancel,
+  taken,
+  onClose,
   onSubmit,
 }: {
   initial: string;
   submitLabel: string;
-  onCancel: () => void;
-  onSubmit: (name: string) => void;
+  /** 같은 자리에 이미 있는 폴더 이름 */
+  taken: Set<string>;
+  onClose: () => void;
+  onSubmit: (name: string) => Promise<boolean>;
 }) {
   const [name, setName] = useState(initial);
+  const { busy, run } = useSaving(onClose);
   const trimmed = name.trim();
+  // 맥에서 붙여 넣은 이름은 자모가 나뉘어 있을 수 있다
+  const duplicate = taken.has(trimmed.normalize("NFC"));
   return (
     <form
       className="mt-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (trimmed) onSubmit(trimmed);
+        if (trimmed && !duplicate) void run(() => onSubmit(trimmed));
       }}
     >
       <Input
@@ -1046,12 +1061,18 @@ function FolderNameForm({
         placeholder="폴더 이름"
         aria-label="폴더 이름"
         maxLength={255}
+        aria-describedby={duplicate ? "folder-taken" : undefined}
       />
+      {duplicate && (
+        <p id="folder-taken" role="status" className="mt-2 text-caption text-text-3">
+          여기에 같은 이름의 폴더가 이미 있어
+        </p>
+      )}
       <div className="mt-4 flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onCancel}>
+        <Button type="button" variant="ghost" onClick={onClose}>
           취소
         </Button>
-        <Button type="submit" disabled={!trimmed || trimmed === initial}>
+        <Button type="submit" disabled={!trimmed || trimmed === initial || duplicate || busy}>
           {submitLabel}
         </Button>
       </div>

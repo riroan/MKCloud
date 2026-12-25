@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useState } from "react";
 import { Copy, Share } from "lucide-react";
 import { dropEditDraft, readEditDraft, writeEditDraft } from "./edit-draft";
 import { MoveDialog } from "./move-dialog";
@@ -11,6 +11,7 @@ import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useKeep } from "@/components/ui/use-keep";
+import { useSaving } from "@/components/ui/use-saving";
 import { Input } from "@/components/ui/input";
 import { KIND_LABELS } from "@/lib/file-kind";
 import { missingExtension } from "@/lib/names";
@@ -71,25 +72,6 @@ export function InfoDialog({ item, folders, onClose }: { item: FileItem | null; 
       )}
     </Dialog>
   );
-}
-
-/** 저장이 된 것을 보고 창을 닫는다 — 연결이 끊겨 못 했을 때 입력한 것이 사라지지 않게 */
-function useSaving(onClose: () => void) {
-  const [busy, setBusy] = useState(false);
-  const open = useRef(true);
-  useEffect(() => {
-    open.current = true;
-    return () => void (open.current = false);
-  }, []);
-  const run = async (save: () => Promise<boolean>) => {
-    if (busy) return;
-    setBusy(true);
-    const ok = await save();
-    setBusy(false);
-    // 기다리는 사이 직접 닫고 다른 창을 열었으면 그 창은 건드리지 않는다
-    if (ok && open.current) onClose();
-  };
-  return { busy, run };
 }
 
 export function RenameDialog({
