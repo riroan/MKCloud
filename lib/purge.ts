@@ -6,15 +6,21 @@ import { removeThumbnail } from "@/lib/thumb";
 
 type Target = { id: number; storeName: string; text: string | null };
 
+/**
+ * 휴지통에 있는 것만 지운다. 고르고 나서 지우기까지 사이에 다른 기기에서 복원한 것은 남긴다 — 되돌릴 수 없으니까.
+ * 지운 개수를 돌려준다.
+ */
 export async function purgeFiles(userId: number, files: Target[]): Promise<number> {
   if (files.length === 0) return 0;
-  await prisma.file.deleteMany({ where: { userId, id: { in: files.map((f) => f.id) } } });
+  const ids = files.map((f) => f.id);
+  await prisma.file.deleteMany({ where: { userId, id: { in: ids }, deletedAt: { not: null } } });
+  const kept = new Set((await prisma.file.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((f) => f.id));
   for (const f of files) {
-    if (f.text !== null) continue; // 메모는 디스크 파일이 없다
+    if (f.text !== null || kept.has(f.id)) continue; // 메모는 디스크 파일이 없다
     await removeStored(userId, f.storeName);
     await removeThumbnail(userId, f.storeName);
   }
-  return files.length;
+  return files.length - kept.size;
 }
 
 const select = { id: true, storeName: true, text: true } as const;

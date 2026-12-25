@@ -1,10 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import { KindIcon } from "@/components/kind-icon";
 import type { FileItem } from "@/lib/files";
 import { cn } from "@/lib/utils";
-import { brokenImageRef } from "./api";
+import { useBroken } from "./use-broken";
 
 // 사진과 첫 장면을 저장해 둔 영상은 썸네일, 그 외(또는 썸네일을 못 만든 사진)는 종류 아이콘
 export function Thumb({
@@ -17,17 +16,18 @@ export function Thumb({
   /** xs: 목록 줄의 작은 칸 · md: 그리드 카드 */
   size?: "xs" | "md";
 }) {
-  const [failed, setFailed] = useState(false);
+  const url = `/api/files/${item.id}/thumb?size=${size}`;
+  const { failed, onError, ref } = useBroken(item, url);
   if ((item.kind === "image" || (item.kind === "video" && item.width !== null)) && !failed) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={`/api/files/${item.id}/thumb?size=${size}`}
+        src={url}
         alt=""
         loading="lazy"
         draggable={false}
-        ref={brokenImageRef(() => setFailed(true))}
-        onError={() => setFailed(true)}
+        ref={ref}
+        onError={onError}
         className={cn("shrink-0 rounded-md object-cover", className)}
       />
     );

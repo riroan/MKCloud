@@ -4,8 +4,9 @@ import { memo, useState } from "react";
 import { ArrowUpRight, Copy, Download, Folder, Globe, Laptop, Link2, Play, Smartphone, Star } from "lucide-react";
 import { Highlight } from "@/components/highlight";
 import { KindIcon } from "@/components/kind-icon";
-import { brokenImageRef, downloadUrl, setDownloadDrag } from "@/components/items/api";
-import { SaveToPhone } from "@/components/items/save-to-phone";
+import { useBroken } from "@/components/items/use-broken";
+import { downloadUrl, pdfLinkProps, setDownloadDrag } from "@/components/items/api";
+import { SaveToPhone, SHARE_LIMIT } from "@/components/items/save-to-phone";
 import { ItemMenu, useContextMenu } from "@/components/items/item-menu";
 import { VideoFrame } from "@/components/items/video-frame";
 import { dropLocalPreview, localPreview } from "@/components/items/local-previews";
@@ -37,6 +38,7 @@ export const Bubble = memo(function Bubble({
   query,
   head,
   tail,
+  onShowInChat,
 }: {
   item: FileItem;
   mine: boolean;
@@ -49,16 +51,19 @@ export const Bubble = memo(function Bubble({
   /** 이어 보낸 묶음의 처음·끝 — 처음 앞에만 간격을 두고, 시각은 끝에만 */
   head: boolean;
   tail: boolean;
+  /** 메뉴에 "채팅에서 보기" — 걸러 보는 중일 때 */
+  onShowInChat?: (id: number) => void;
 }) {
   const isNote = item.text !== null;
   const preview = isNote ? null : previewKind(item.name);
-  const [thumbFailed, setThumbFailed] = useState(false);
+  const { failed: thumbFailed, onError: onThumbError, ref: thumbRef } = useBroken(item);
   // 긴 메모는 접어 두고 "더 보기" 로 펼친다 — 타임라인이 한 메모로 길게 늘어지지 않게
   const long = isNote && (item.text!.length > 600 || item.text!.split("\n").length > 12);
   const [expanded, setExpanded] = useState(false);
   // 방금 이 기기에서 올린 사진이면 서버 썸네일이 뜰 때까지 원본을 깔아 둔다
   const [local] = useState(() => localPreview(item.id));
-  const showThumb = item.kind === "image" && !thumbFailed;
+  // 크기를 아는 사진이면 그림이 있는 것이다 — 못 받은 건 연결 탓이니 자리를 비워 두고 기다린다 (돌아왔을 때 밀리지 않게)
+  const showThumb = item.kind === "image" && (!thumbFailed || item.width !== null);
   // 재생할 수 있는 영상은 앞부분 장면을 사진처럼 보여준다
   const showFrame = preview === "video" && !thumbFailed;
   // 영상 크기는 첫 장면을 저장해야 안다. 보는 도중에 알게 되면 그대로 두고(자리가 밀린다) 다음에 열 때부터 제 비율로
@@ -116,34 +121,39 @@ export const Bubble = memo(function Bubble({
     </div>
   ) : showThumb ? (
     <button type="button" onClick={() => actions.preview(item)} aria-label={`${item.name} 크게 보기`} className="block">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={`/api/files/${item.id}/thumb`}
-        alt={item.name}
-        loading="lazy"
-        ref={brokenImageRef(() => setThumbFailed(true))}
-        onError={() => setThumbFailed(true)}
-        style={{ ...photoBox(item), ...(local && { backgroundImage: `url(${local})` }) }}
-        onLoad={() => local && dropLocalPreview(item.id)}
-        className="max-w-full rounded-[inherit] bg-elevated bg-cover bg-center object-cover"
-      />
+      {thumbFailed ? (
+        <span style={photoBox(item)} className="flex max-w-full items-center justify-center rounded-[inherit] bg-elevated">
+          <KindIcon kind={item.kind} className="h-12 w-12" />
+        </span>
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={`/api/files/${item.id}/thumb`}
+          alt={item.name}
+          loading="lazy"
+          ref={thumbRef}
+          onError={onThumbError}
+          style={{ ...photoBox(item), ...(local && { backgroundImage: `url(${local})` }) }}
+          onLoad={() => local && dropLocalPreview(item.id)}
+          className="max-w-full rounded-[inherit] bg-elevated bg-cover bg-center object-cover"
+        />
+      )}
     </button>
   ) : showFrame ? (
     <button type="button" onClick={() => actions.preview(item)} aria-label={`${item.name} 재생`} className="relative block">
-      <VideoFrame item={item} size="sm" style={frameSized ? photoBox(item) : undefined} className={cn("max-w-full rounded-[inherit]", !frameSized && "h-56 w-56 sm:h-64 sm:w-64")} onError={() => setThumbFailed(true)} />
+      <VideoFrame item={item} size="sm" style={frameSized ? photoBox(item) : undefined} className={cn("max-w-full rounded-[inherit]", !frameSized && "h-56 w-56 sm:h-64 sm:w-64")} onError={onThumbError} />
       <span className="absolute inset-0 m-auto flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white">
         <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden />
       </span>
     </button>
-  ) : preview && preview !== "tab" ? (
+  ) : preview && preview !== "pdf" ? (
     <button type="button" onClick={() => actions.preview(item)} className="block w-full text-left">
       <FileRow item={item} playable={preview === "video" || preview === "audio"} query={query} />
     </button>
   ) : (
-    // 그 외 파일은 누르면 바로 내려받기 (PDF 는 새 탭에서 열림)
+    // 그 외 파일은 누르면 바로 내려받기 (PDF 는 새 탭, 폰에서는 크게 보기)
     <a
-      href={downloadUrl(item.id, preview === "tab")}
-      {...(preview === "tab" ? { target: "_blank", rel: "noopener" } : { download: item.name })}
+      {...(preview === "pdf" ? pdfLinkProps(item, actions.preview) : { href: downloadUrl(item.id), download: item.name })}
       className="block"
     >
       <FileRow item={item} query={query} />
@@ -152,6 +162,7 @@ export const Bubble = memo(function Bubble({
 
   return (
     <div
+      data-keep={item.id}
       onContextMenu={onContextMenu}
       className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}
     >
@@ -194,8 +205,8 @@ export const Bubble = memo(function Bubble({
         )}
       </div>
 
-      {/* 빠른 동작: 글은 복사, 파일은 내려받기. 한 번만 누르면 되게 항상 보인다. */}
-      <div className={cn("bubble-tools flex shrink-0 items-center", hasMeta ? "mb-6" : "mb-1")}>
+      {/* 빠른 동작: 글은 복사, 파일은 내려받기. 한 번만 누르면 되게 항상 보인다. 좌우 어느 쪽이든 말풍선 바로 옆에. */}
+      <div className={cn("bubble-tools flex shrink-0 items-center", mine && "flex-row-reverse", hasMeta ? "mb-6" : "mb-1")}>
         {isNote ? (
           <button type="button" aria-label="복사" title="복사" className={iconButtonClass} onClick={() => actions.copy(item)}>
             <Copy className="w-4 h-4" aria-hidden />
@@ -204,12 +215,19 @@ export const Bubble = memo(function Bubble({
           <>
             {/* 폰에서는 사진 앱에 바로 저장 (내려받기는 '파일' 앱으로 간다) */}
             {(item.kind === "image" || item.kind === "video") && <SaveToPhone items={[item]} />}
-            <a href={downloadUrl(item.id)} download={item.name} aria-label="내려받기" title="내려받기" className={iconButtonClass}>
+            <a
+              href={downloadUrl(item.id)}
+              download={item.name}
+              aria-label="내려받기"
+              title="내려받기"
+              // 폰에서 사진·영상은 위의 저장 버튼이면 된다 (아주 큰 건 그 버튼이 없다) — 내려받기는 ⋯ 안에 있다
+              className={cn(iconButtonClass, (item.kind === "image" || item.kind === "video") && item.size <= SHARE_LIMIT && "pointer-coarse:hidden")}
+            >
               <Download className="w-4 h-4" aria-hidden />
             </a>
           </>
         )}
-        <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} showLocation {...menu} />
+        <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} showLocation showInChat={!!onShowInChat} onShowInChat={onShowInChat} {...menu} />
       </div>
     </div>
   );
@@ -227,7 +245,7 @@ function FileRow({ item, playable, query }: { item: FileItem; playable?: boolean
         )}
       </span>
       <span className="min-w-0">
-        <span className="line-clamp-2 break-all text-body-s font-medium leading-snug text-text">
+        <span className="line-clamp-2 wrap-anywhere text-body-s font-medium leading-snug text-text">
           <Highlight text={item.name} query={query} />
         </span>
         <span className="mt-0.5 block text-micro tabular-nums text-text-3">{formatBytes(item.size)}</span>

@@ -1,12 +1,13 @@
 // 파일·폴더 조회와 직렬화 (서버 전용). BigInt·Date 를 클라이언트로 넘길 수 있는 값으로 바꾼다.
 import { createHash } from "node:crypto";
 import { ApiError } from "@/lib/api";
+import { BODY_LENGTH } from "@/lib/body-length";
 import { prisma } from "@/lib/db";
 import type { FolderItem } from "@/lib/folders";
 import { contentDisposition } from "@/lib/names";
 import { inlineType } from "@/lib/file-kind";
 import { parseRange } from "@/lib/range";
-import { readStored, storedSize } from "@/lib/storage";
+import { freeBytes, readStored, storedSize } from "@/lib/storage";
 
 export type FileItem = {
   id: number;
@@ -31,7 +32,8 @@ export type FileItem = {
   deletedAt: string | null;
 };
 
-export type Usage = { capacity: number; used: number; trash: number };
+/** capacity: 정해 둔 한도(quota)와 디스크에 실제로 남은 자리 중 먼저 차는 쪽 */
+export type Usage = { capacity: number; quota: number; used: number; trash: number };
 
 export const FILE_SELECT = {
   id: true,
@@ -84,22 +86,22 @@ export function toFileItem(f: FileRow): FileItem {
 
 /** 저장 한도와 사용량 (보관함 + 휴지통). 휴지통도 디스크를 차지하므로 한도에 포함한다. */
 export async function getUsage(userId: number): Promise<Usage> {
-  const [user, active, trashed] = await Promise.all([
+  const [user, active, trashed, free] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { capacity: true } }),
     prisma.file.aggregate({ where: { userId, deletedAt: null }, _sum: { size: true } }),
     prisma.file.aggregate({ where: { userId, deletedAt: { not: null } }, _sum: { size: true } }),
+    freeBytes(),
   ]);
-  return {
-    capacity: Number(user.capacity),
-    used: Number(active._sum.size ?? 0),
-    trash: Number(trashed._sum.size ?? 0),
-  };
+  const quota = Number(user.capacity);
+  const used = Number(active._sum.size ?? 0);
+  const trash = Number(trashed._sum.size ?? 0);
+  return { capacity: Math.min(quota, used + trash + free), quota, used, trash };
 }
 
-/** 목록이 바뀌었는지 알아보는 값 — 다른 기기에서 보낸 게 바로 뜨도록 클라이언트가 주기적으로 비교한다. */
 /** 목록을 읽기 시작한 시각 — 이보다 먼저 저장된 것은 그 목록에 이미 반영돼 있다 */
 export const readStart = () => Date.now();
 
+/** 목록이 바뀌었는지 알아보는 값 — 다른 기기에서 보낸 게 바로 뜨도록 클라이언트가 주기적으로 비교한다. */
 export async function listStamp(userId: number): Promise<string> {
   const [files, folders] = await Promise.all([
     prisma.file.aggregate({ where: { userId }, _count: true, _max: { updatedAt: true } }),
@@ -189,10 +191,10 @@ export async function fileResponse(
   }
   if (range) {
     headers.set("Content-Range", `bytes ${range.start}-${range.end}/${size}`);
-    headers.set("Content-Length", String(range.end - range.start + 1));
+    headers.set(BODY_LENGTH, String(range.end - range.start + 1));
     return new Response(readStored(file.userId, file.storeName, range), { status: 206, headers });
   }
-  headers.set("Content-Length", String(size));
+  headers.set(BODY_LENGTH, String(size));
   if (size === 0) return new Response(null, { status: 200, headers });
   return new Response(readStored(file.userId, file.storeName), { status: 200, headers });
 }

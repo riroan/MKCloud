@@ -39,3 +39,18 @@ export function numberedName(name: string, taken: Set<string>): string {
   }
   return name;
 }
+
+// 글자가 하나는 있어야 확장자로 본다 — "보고서 v1.2" 의 .2 나 "회의 2026.12" 의 .12 는 아니다
+const EXTENSION = /[^.]((?:\.tar)?\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,8})$/i;
+
+/** 이름을 새로 쓰면서 빠뜨린 확장자. 스스로 확장자를 썼거나 원래 없었으면 "" */
+export function missingExtension(oldName: string, newName: string): string {
+  const old = EXTENSION.exec(oldName)?.[1];
+  return old && newName && !EXTENSION.test(newName) ? old : "";
+}
+
+/** 이름에 확장자를 붙인다. 점만 쓴 것처럼 이름이 비면 "". 길면 앞부분을 자른다 */
+export function withExtension(name: string, extension: string): string {
+  const base = extension ? name.replace(/\.+$/, "") : name;
+  return /^\.*$/.test(base) ? "" : base.slice(0, MAX - extension.length) + extension;
+}

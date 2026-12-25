@@ -68,9 +68,9 @@ export function isHeic(name: string): boolean {
 /** 움직이는 그림일 수 있어 줄인 이미지로 바꾸면 안 되는 형식 */
 export const isGif = (name: string) => extOf(name) === "gif";
 
-export type PreviewKind = "image" | "video" | "audio" | "text" | "tab";
+export type PreviewKind = "image" | "video" | "audio" | "text" | "pdf";
 
-/** 미리보기 방식: 이미지·영상·음악·글·코드는 앱 안에서, PDF 는 새 탭, 나머지는 null(다운로드만).
+/** 미리보기 방식. 나머지는 null(다운로드만).
  *  글·코드는 앱이 내용을 받아 글자로만 그리므로 HTML·SVG 도 실행되지 않는다. */
 export function previewKind(name: string): PreviewKind | null {
   // 아이폰 원본 사진 — 서버가 풀어준 이미지(/thumb?size=lg)로 본다
@@ -80,11 +80,10 @@ export function previewKind(name: string): PreviewKind | null {
   if (type?.startsWith("video/")) return "video";
   if (type?.startsWith("audio/")) return "audio";
   if (type?.startsWith("text/") || fileKind(name) === "code") return "text";
-  return type ? "tab" : null;
+  return type ? "pdf" : null;
 }
 
-/** 눌렀을 때 앱 안의 미리보기 창으로 여는지 (PDF 는 새 탭, 그 외는 내려받기) */
+/** 앱 안의 미리보기 창에서 볼 수 있는지 */
 export function opensInApp(name: string): boolean {
-  const kind = previewKind(name);
-  return kind !== null && kind !== "tab";
+  return previewKind(name) !== null;
 }

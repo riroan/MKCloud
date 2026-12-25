@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ApiError, errorResponse } from "@/lib/api";
 import { publish } from "@/lib/bus";
-import { createNote, ingestStream } from "@/lib/ingest";
+import { saveText, ingestStream } from "@/lib/ingest";
 import { cleanName } from "@/lib/names";
 import { userIdFromBearer } from "@/lib/token-auth";
 
@@ -30,7 +30,7 @@ function fallbackName(mime: string): string {
 // POST /api/inbox — 로그인 쿠키 없이 업로드 토큰으로 보내기 (아이폰 단축어의 "URL 콘텐츠 가져오기").
 //   Authorization: Bearer mkc_…
 //   · 본문이 파일 그대로      → 파일   (?name=파일명 또는 X-Filename 헤더, 없으면 날짜로 이름)
-//   · Content-Type: text/plain → 메모
+//   · Content-Type: text/plain → 메모 (2만 자가 넘으면 .txt 파일)
 //   · application/json {"text": "…"} → 메모
 //   · multipart/form-data      → 파일 필드는 파일로, text 필드는 메모로 (메모리에 올리므로 큰 파일엔 부적합)
 // 올리기만 된다 — 이 토큰으로 목록을 읽거나 지울 수는 없다. proxy.ts matcher 에서 제외 (쿠키 없음).
@@ -48,7 +48,7 @@ export async function POST(req: Request) {
       for (const [key, value] of form.entries()) {
         if (typeof value === "string") {
           if (key === "text" && value.trim()) {
-            await createNote(userId, value.trim().slice(0, 20_000), device);
+            await saveText(userId, value.trim(), device);
             count++;
           }
           continue;
@@ -62,12 +62,12 @@ export async function POST(req: Request) {
       const body = (await req.json().catch(() => null)) as { text?: unknown } | null;
       const text = typeof body?.text === "string" ? body.text.trim() : "";
       if (!text) throw new ApiError(400, "empty_text");
-      await createNote(userId, text.slice(0, 20_000), device);
+      await saveText(userId, text, device);
       count++;
     } else if (type.startsWith("text/plain") && !url.searchParams.get("name")) {
       const text = (await req.text()).trim();
       if (!text) throw new ApiError(400, "empty_text");
-      await createNote(userId, text.slice(0, 20_000), device);
+      await saveText(userId, text, device);
       count++;
     } else {
       if (!req.body) throw new ApiError(400, "empty_body");

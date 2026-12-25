@@ -69,10 +69,10 @@ export function AppHeader({ title, view, narrow }: { title?: string; view?: "cha
           {!title && (
             <>
               <Link href="/trash" aria-label="휴지통" title="휴지통" className={iconButtonClass}>
-                <Trash2 className="w-[18px] h-[18px]" aria-hidden />
+                <Trash2 className="w-4.5 h-4.5" aria-hidden />
               </Link>
               <Link href="/settings" aria-label="설정" title="설정" className={iconButtonClass}>
-                <Settings className="w-[18px] h-[18px]" aria-hidden />
+                <Settings className="w-4.5 h-4.5" aria-hidden />
               </Link>
             </>
           )}

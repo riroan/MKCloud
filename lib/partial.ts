@@ -65,20 +65,27 @@ export async function appendChunk(userId: number, id: string, body: ReadableStre
   });
   try {
     await pipeline(Readable.fromWeb(body as unknown as NodeWebStream), limit, createWriteStream(/*turbopackIgnore: true*/ p.data, { flags: "a" }));
-  } catch {
-    // 도중에 끊기면 받은 데까지만 남는다 — 클라이언트가 offset 을 다시 물어 거기서 이어 보낸다
+  } catch (e) {
+    // 도중에 끊기면 받은 데까지만 남는다 — 클라이언트가 offset 을 다시 물어 거기서 이어 보낸다.
+    // 디스크에 쓰지 못한 것은 다르다. 조용히 넘기면 받는 쪽은 "0바이트 받았다" 고만 답하고, 보내는 쪽은 같은 조각을 끝없이 다시 보낸다
+    if (["open", "write"].includes((e as NodeJS.ErrnoException).syscall ?? "")) throw e;
   }
   return (await stat(/*turbopackIgnore: true*/ p.data)).size;
 }
 
-/** 다 받은 조각 파일을 본 저장 위치(storeName = id)로 옮기고 내용의 SHA-256 을 돌려준다. */
-export async function finishPartial(userId: number, id: string): Promise<string> {
+/** 다 받은 조각 파일의 SHA-256. 몇 GB 면 수십 초 걸린다 */
+export async function hashPartial(userId: number, id: string): Promise<string> {
   const p = paths(userId, id);
   const digest = createHash("sha256");
   for await (const chunk of createReadStream(/*turbopackIgnore: true*/ p.data)) digest.update(chunk as Buffer);
+  return digest.digest("hex");
+}
+
+/** 다 받은 조각 파일을 본 저장 위치(storeName = id)로 옮긴다. */
+export async function finishPartial(userId: number, id: string): Promise<void> {
+  const p = paths(userId, id);
   await rename(/*turbopackIgnore: true*/ p.data, /*turbopackIgnore: true*/ storagePath(userId, id));
   await rm(/*turbopackIgnore: true*/ p.meta, { force: true });
-  return digest.digest("hex");
 }
 
 export async function removePartial(userId: number, id: string): Promise<void> {

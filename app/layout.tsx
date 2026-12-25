@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { BootDone } from "@/components/boot-done";
+import { BOOT_SCRIPT } from "@/lib/boot-script";
 import { SPLASH_SIZES } from "@/lib/splash";
 
 const geistSans = Geist({ subsets: ["latin"], variable: "--font-geist-sans", display: "swap" });
@@ -40,7 +42,13 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ko" className={`${geistSans.variable} ${geistMono.variable}`}>
-      <body className="min-h-dvh flex flex-col">{children}</body>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
+      </head>
+      <body className="min-h-dvh flex flex-col">
+        {children}
+        <BootDone />
+      </body>
     </html>
   );
 }

@@ -41,8 +41,9 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
       await job();
       toast(done);
       setSelected(new Set());
-    } catch {
-      toast("하지 못했어 — 연결을 확인해줘", "error");
+    } catch (e) {
+      if (e instanceof Error && e.message === "not_in_trash") toast("다른 기기에서 복원한 항목이라 지우지 않았어");
+      else toast("하지 못했어 — 연결을 확인해줘", "error");
     } finally {
       // 실패해도 새로 받는다 — 여럿 중 일부는 이미 처리됐을 수 있다
       router.refresh();
@@ -51,10 +52,13 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
     }
   };
   const restore = (item: FileItem) => run(() => api(`/api/files/${item.id}`, "PATCH", { deleted: false }), "복원했어");
-  const bulkPicked = (action: "restore" | "purge", done: string) => run(async () => {
-      const ids = picked.map((i) => i.id);
+  const all = (action: "restore" | "purge", list: FileItem[], done: string) =>
+    run(async () => {
+      const ids = list.map((i) => i.id);
       if ((await bulk(action, ids)).length < ids.length) throw new Error("partial");
     }, done);
+  // 비우기도 화면에 보인 것만 지운다 — 그사이 다른 기기에서 휴지통에 넣은 것까지 말없이 지우지 않게
+  const purge = (list: FileItem[], done: string) => all("purge", list, done);
 
   if (items.length === 0) {
     return (
@@ -82,7 +86,7 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
         {picked.length > 0 ? (
           <>
             <p className="flex-1 text-body-s font-semibold">{picked.length}개 선택</p>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => bulkPicked("restore", `${picked.length}개를 복원했어`)}>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => all("restore", picked, `${picked.length}개를 복원했어`)}>
               <RotateCcw className="w-4 h-4" aria-hidden />
               복원
             </Button>
@@ -165,8 +169,8 @@ export function TrashList({ items, daysLeft }: { items: FileItem[]; /** 항목 i
             onClick={() => {
               // 무엇을 지울지 분명할 때만 — 닫히는 중(confirm 이 비었을 때)에 눌려도 아무것도 하지 않는다
               if (confirm?.kind === "one") void run(() => api(`/api/files/${confirm.item.id}`, "DELETE"), "삭제했어");
-              else if (confirm?.kind === "picked") void bulkPicked("purge", `${picked.length}개를 삭제했어`);
-              else if (confirm?.kind === "all") void run(() => api("/api/trash", "DELETE"), "휴지통을 비웠어");
+              else if (confirm?.kind === "picked") void purge(picked, `${picked.length}개를 삭제했어`);
+              else if (confirm?.kind === "all") void purge(items, "휴지통을 비웠어");
             }}
           >
             삭제

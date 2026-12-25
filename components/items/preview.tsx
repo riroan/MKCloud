@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
+import Link from "next/link";
 import * as RD from "@radix-ui/react-dialog";
-import { ChevronLeft, ChevronRight, Copy, Download, Link2, Music, Star, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Link2, MessageCircle, Music, Star, Trash2, X } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useKeep } from "@/components/ui/use-keep";
@@ -13,15 +14,17 @@ import { formatBytes, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { downloadUrl, viewSrc } from "./api";
 import { copyText } from "./clipboard";
+import { handOver } from "./item-menu";
 import { ImageStage } from "./image-stage";
+import { PdfPreview } from "./pdf-preview";
+import { Player } from "./player";
 import { SaveToPhone } from "./save-to-phone";
-import { savePoster } from "./video-frame";
 import type { ItemActions } from "./use-item-actions";
 
 const viewable = (i: FileItem) => i.text === null && opensInApp(i.name);
 const toolClass = cn(iconButtonClass, "h-11 w-11 text-white/85 hover:bg-white/10 hover:text-white sm:h-9 sm:w-9");
 
-// 사진·영상·음악·글·코드를 화면 가득 보기. 지금 화면의 볼 수 있는 항목끼리 ← → 키, 양옆 버튼, 좌우로 밀기로 넘겨 본다.
+// 사진·영상·음악·글·코드·PDF 를 화면 가득 보기. 지금 화면의 볼 수 있는 항목끼리 ← → 키, 양옆 버튼, 좌우로 밀기로 넘겨 본다.
 // 버튼은 폰에서는 엄지가 닿는 아래에, 맥에서는 위 오른쪽에.
 export function PreviewDialog({
   item: opened,
@@ -30,6 +33,9 @@ export function PreviewDialog({
   actions,
   onClose,
   onNeedMore,
+  onNeedNewer,
+  showInChat,
+  onShowInChat,
 }: {
   item: FileItem | null;
   /** 지금 화면에 보이는 항목 (보이는 순서대로) — 이 중 미리 볼 수 있는 것끼리 넘긴다 */
@@ -40,6 +46,11 @@ export function PreviewDialog({
   onClose: () => void;
   /** 서버에 더 오래된 항목이 남아 있으면 — 앞쪽 끝이 가까워질 때 불러 이어서 넘기게 */
   onNeedMore?: (() => void) | null;
+  /** "채팅에서 보기" 버튼 */
+  showInChat?: boolean;
+  onShowInChat?: (id: number) => void;
+  /** 더 새로운 항목이 남아 있으면 — 뒤쪽 끝이 가까워질 때 */
+  onNeedNewer?: (() => void) | null;
 }) {
   const item = useKeep(opened);
   const kind = item ? previewKind(item.name) : null;
@@ -51,6 +62,10 @@ export function PreviewDialog({
   useEffect(() => {
     if (nearStart) onNeedMore?.();
   }, [nearStart, onNeedMore]);
+  const nearEnd = !!opened && index >= 0 && index >= gallery.length - 5;
+  useEffect(() => {
+    if (nearEnd) onNeedNewer?.();
+  }, [nearEnd, onNeedNewer]);
   // 넘긴 방향 — 새 사진이 그쪽에서 들어온다
   const [enter, setEnter] = useState<"left" | "right" | null>(null);
   const [bars, setBars] = useState(true);
@@ -115,7 +130,7 @@ export function PreviewDialog({
                 <RD.Title className="truncate text-body-s font-medium">{item.name}</RD.Title>
                 <p className="truncate text-micro tabular-nums text-white/60" suppressHydrationWarning>
                   {/* 아직 다 불러오지 않았으면 몇 번째인지 말할 수 없다 */}
-                  {gallery.length > 1 && index >= 0 && !onNeedMore && `${index + 1}/${gallery.length} · `}
+                  {gallery.length > 1 && index >= 0 && !onNeedMore && !onNeedNewer && `${index + 1}/${gallery.length} · `}
                   {formatBytes(item.size)} · {formatDate(item.createdAt)}
                 </p>
               </div>
@@ -134,14 +149,31 @@ export function PreviewDialog({
                 )}
               >
                 {(kind === "image" || kind === "video") && <SaveToPhone items={[item]} className={toolClass} />}
-                <a href={downloadUrl(item.id)} download={item.name} aria-label="내려받기" title="내려받기" className={cn(toolClass, "sm:order-last")}>
-                  <Download className="h-5 w-5 sm:h-[18px] sm:w-[18px]" aria-hidden />
+                <a
+                  href={downloadUrl(item.id)}
+                  download={item.name}
+                  aria-label="내려받기"
+                  title="내려받기"
+                  // 폰에서는 앞에 사진 앱 저장 버튼이 있으면 그걸로 된다
+                  className={cn(toolClass, "sm:order-last pointer-coarse:[[data-save]+&]:hidden")}
+                >
+                  <Download className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                 </a>
+                {kind === "pdf" && (
+                  <a href={downloadUrl(item.id, true)} target="_blank" rel="noopener" aria-label="새 탭에서 열기" title="새 탭에서 열기" className={toolClass}>
+                    <ExternalLink className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
+                  </a>
+                )}
+                {showInChat && (
+                  <Link href={`/?at=${item.id}`} prefetch={false} aria-label="채팅에서 보기" title="채팅에서 보기" className={toolClass} onClick={close} onNavigate={handOver(item.id, onShowInChat)}>
+                    <MessageCircle className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
+                  </Link>
+                )}
                 {actions && (
                   <>
                     {kind === "image" && (
                       <button type="button" aria-label="이미지 복사" title="이미지 복사" className={toolClass} onClick={() => actions.copyImage(current)}>
-                        <Copy className="h-5 w-5 sm:h-[18px] sm:w-[18px]" aria-hidden />
+                        <Copy className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                       </button>
                     )}
                     {/* 다 보여주는 크기까지만 — 아주 큰 글을 통째로 클립보드에 넣지 않게 */}
@@ -156,11 +188,11 @@ export function PreviewDialog({
                           toast(ok ? "내용을 복사했어" : "복사하지 못했어", ok ? "ok" : "error");
                         }}
                       >
-                        <Copy className="h-5 w-5 sm:h-[18px] sm:w-[18px]" aria-hidden />
+                        <Copy className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                       </button>
                     )}
                     <button type="button" aria-label="공유 링크 복사" title="공유 링크 복사" className={toolClass} onClick={() => actions.share(current)}>
-                      <Link2 className="h-5 w-5 sm:h-[18px] sm:w-[18px]" aria-hidden />
+                      <Link2 className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                     </button>
                     <button
                       type="button"
@@ -170,10 +202,10 @@ export function PreviewDialog({
                       className={cn(toolClass, current.starred && "text-[#f3b755] hover:text-[#f3b755]")}
                       onClick={() => actions.star(current)}
                     >
-                      <Star className={cn("h-5 w-5 sm:h-[18px] sm:w-[18px]", current.starred && "fill-current")} aria-hidden />
+                      <Star className={cn("h-5 w-5 sm:h-4.5 sm:w-4.5", current.starred && "fill-current")} aria-hidden />
                     </button>
                     <button type="button" aria-label="휴지통으로" title="휴지통으로 (Delete)" className={toolClass} onClick={trash}>
-                      <Trash2 className="h-5 w-5 sm:h-[18px] sm:w-[18px]" aria-hidden />
+                      <Trash2 className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                     </button>
                   </>
                 )}
@@ -184,7 +216,8 @@ export function PreviewDialog({
                 key={item.id}
                 className={cn(
                   "flex min-h-0 items-center justify-center",
-                  kind === "image" ? "absolute inset-0 sm:top-14" : "relative col-span-full row-start-2 p-4",
+                  kind === "image" ? "absolute inset-0 sm:top-14" : "relative col-span-full row-start-2",
+                  kind !== "image" && (kind === "pdf" ? "px-2 pb-2 sm:px-4" : "p-4"),
                   enter === "left" && "slide-from-left",
                   enter === "right" && "slide-from-right",
                 )}
@@ -199,26 +232,17 @@ export function PreviewDialog({
                   const dx = e.changedTouches[0].clientX - start.x;
                   const dy = e.changedTouches[0].clientY - start.y;
                   // 아래로 쓸어내리면 닫기, 좌우로 밀면 앞뒤로 (사진은 ImageStage 가 직접 다룬다)
-                  if (dy > 80 && dy > Math.abs(dx) * 1.5 && kind !== "text") return close();
+                  if (dy > 80 && dy > Math.abs(dx) * 1.5 && kind !== "text" && kind !== "pdf") return close();
                   if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
                   go(dx > 0 ? prev : next);
                 }}
               >
                 {kind === "video" ? (
-                  <video
-                    src={downloadUrl(item.id, true)}
-                    // 영상이 오기 전에도 첫 장면이 보이게
-                    poster={current.width !== null ? `/api/files/${item.id}/thumb?size=sm` : undefined}
-                    controls
-                    autoPlay
-                    playsInline
-                    // 목록에서 첫 장면을 못 그린 브라우저라도 재생하면 남길 수 있다
-                    onTimeUpdate={(e) => e.currentTarget.currentTime >= 0.5 && void savePoster(current, e.currentTarget)}
-                    className="max-h-full max-w-full rounded-md"
-                    onClick={(e) => e.stopPropagation()}
-                  />
+                  <Player key={item.id} item={current} />
                 ) : kind === "text" ? (
                   <TextPreview item={item} />
+                ) : kind === "pdf" ? (
+                  <PdfPreview key={item.id} item={item} />
                 ) : kind === "audio" ? (
                   <div
                     className="flex w-full max-w-md flex-col items-center gap-5 rounded-xl border border-white/10 bg-white/5 px-5 pb-5 pt-10"
@@ -228,7 +252,7 @@ export function PreviewDialog({
                       <Music className="h-10 w-10" />
                     </span>
                     <p className="line-clamp-2 text-center text-body font-medium [overflow-wrap:anywhere]">{item.name.replace(/\.[^.]+$/, "")}</p>
-                    <audio src={downloadUrl(item.id, true)} controls autoPlay className="w-full" />
+                    <Player key={item.id} item={item} />
                   </div>
                 ) : (
                   <ImageStage

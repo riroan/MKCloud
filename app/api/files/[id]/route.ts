@@ -8,6 +8,7 @@ import { hashPassword } from "@/lib/auth";
 import { FILE_SELECT, ownedFolderId, toFileItem } from "@/lib/files";
 import { noteName } from "@/lib/ingest";
 import { cleanName } from "@/lib/names";
+import { NOTE_MAX } from "@/lib/note";
 import { purgeFiles } from "@/lib/purge";
 
 const patchSchema = z.object({
@@ -24,7 +25,9 @@ const patchSchema = z.object({
   // 공유 비밀번호 (null = 없앰)
   sharePassword: z.string().min(1).max(100).nullable().optional(),
   // 메모 본문 고치기 (메모에만)
-  text: z.string().trim().min(1).max(20_000).optional(),
+  text: z.string().trim().min(1).max(NOTE_MAX).optional(),
+  // 고치기 시작할 때의 본문. 그사이 다른 기기에서 바뀌었으면 덮지 않고 409 changed
+  baseText: z.string().max(NOTE_MAX).optional(),
 });
 
 // PATCH /api/files/:id — 이름 변경 · 휴지통/복원 · 공유(켜기/끄기·만료·비밀번호) · 폴더 이동 · 즐겨찾기 · 메모 수정
@@ -59,6 +62,7 @@ export const PATCH = withUser<IdCtx>(async (req, userId, ctx) => {
   }
   if (input.text !== undefined) {
     if (file.text === null) throw new ApiError(400, "not_a_note");
+    if (input.baseText !== undefined && file.text !== input.baseText && file.text !== input.text) throw new ApiError(409, "changed");
     data.text = input.text;
     data.size = BigInt(Buffer.byteLength(input.text, "utf8"));
     data.name = noteName(input.text);
@@ -90,11 +94,11 @@ export const GET = withUser<IdCtx>(async (_req, userId, ctx) => {
   return NextResponse.json({ item: toFileItem(row) });
 });
 
-// DELETE /api/files/:id — 완전 삭제 (디스크에서도 지움)
+// DELETE /api/files/:id — 완전 삭제 (디스크에서도 지움). 휴지통에 있는 것만
 export const DELETE = withUser<IdCtx>(async (_req, userId, ctx) => {
   const id = await idParam(ctx);
   const file = await prisma.file.findFirst({ where: { id, userId } });
   if (!file) throw notFound();
-  await purgeFiles(userId, [file]);
+  if ((await purgeFiles(userId, [file])) === 0) throw new ApiError(409, "not_in_trash");
   return NextResponse.json({ ok: true });
 });

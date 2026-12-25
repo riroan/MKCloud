@@ -1,20 +1,28 @@
 // 새 항목 받기 (서버 전용) — 화면에서 올리기, 조각 업로드, 단축어(/api/inbox)가 같이 쓴다.
 // 저장 한도 확인 · 같은 내용 중복 방지 · 같은 이름 피하기를 한곳에서.
 import { createHash, randomUUID } from "node:crypto";
+import { rename } from "node:fs/promises";
 import { ApiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { fileKind, isHeic } from "@/lib/file-kind";
 import { imageSize, thumbnail } from "@/lib/thumb";
 import { FILE_SELECT, getUsage, toFileItem, type FileItem } from "@/lib/files";
 import { numberedName } from "@/lib/names";
-import { removeStored, saveStream, storagePath, TooLargeError } from "@/lib/storage";
+import { NOTE_MAX } from "@/lib/note";
+import { isDiskFull, removeStored, saveStream, storagePath, TooLargeError } from "@/lib/storage";
 
 export type Ingested = { item: FileItem; duplicate: boolean };
 
-export async function remainingBytes(userId: number): Promise<number> {
+/** 새 파일이 들어갈 자리가 있는지. 없으면 왜 없는지 알린다. pending: 올리는 중인 것이 앞으로 차지할 한도 */
+export async function checkRoom(userId: number, size: number, pending = 0): Promise<number> {
   const usage = await getUsage(userId);
-  return usage.capacity - usage.used - usage.trash;
+  const quota = usage.quota - usage.used - usage.trash;
+  if (size > quota - pending) throw new ApiError(413, "quota_exceeded");
+  if (size > usage.capacity - usage.used - usage.trash) throw diskFull();
+  return quota;
 }
+
+export const diskFull = () => new ApiError(507, "disk_full");
 
 /** 같은 폴더에 같은 이름이 있으면 "이름 (1).ext" 처럼 번호를 붙인 이름 */
 async function freeName(userId: number, folderId: number | null, name: string): Promise<string> {
@@ -31,6 +39,14 @@ async function freeName(userId: number, folderId: number | null, name: string): 
   return numberedName(name, taken);
 }
 
+// 받은 순서대로 하나씩 등록한다 — 여러 장을 이어 보낼 때 순서가 뒤바뀌거나, 동시에 온 같은 이름·같은 내용이 서로를 못 보는 일이 없게
+const turns = new Map<number, Promise<unknown>>();
+export function inTurn<T>(userId: number, work: () => Promise<T>): Promise<T> {
+  const mine = (turns.get(userId) ?? Promise.resolve()).then(work, work);
+  turns.set(userId, mine);
+  return mine;
+}
+
 /**
  * 디스크에 이미 저장된 본문(storeName)을 항목으로 등록한다.
  * 같은 폴더에 같은 내용(SHA-256 + 크기)이 이미 있으면 새 본문은 지우고 기존 항목을 돌려준다
@@ -45,10 +61,12 @@ export async function registerStored(input: {
   mime: string;
   device: string;
   folderId: number | null;
+  /** 같은 내용이 있어도 새로 저장한다 */
+  always?: boolean;
 }): Promise<Ingested> {
   const { userId, storeName, size, hash } = input;
   try {
-    const same = await prisma.file.findFirst({
+    const same = input.always ? null : await prisma.file.findFirst({
       // 같은 폴더 안에서만 중복으로 본다 — 다른 폴더에도 같은 파일을 두고 싶을 수 있다
       where: { userId, hash, size: BigInt(size), text: null, folderId: input.folderId },
       orderBy: [{ deletedAt: "asc" }, { id: "desc" }], // 휴지통 아닌 것 우선
@@ -91,10 +109,9 @@ export async function registerStored(input: {
 export async function ingestStream(
   userId: number,
   body: ReadableStream<Uint8Array>,
-  meta: { name: string; mime: string; device: string; folderId: number | null; declaredSize?: number },
+  meta: { name: string; mime: string; device: string; folderId: number | null; declaredSize?: number; always?: boolean; /** 이 storeName 으로 이미 등록돼 있으면 그것을 돌려준다 */ once?: string },
 ): Promise<Ingested> {
-  const remaining = await remainingBytes(userId);
-  if ((meta.declaredSize ?? 0) > remaining) throw new ApiError(413, "quota_exceeded");
+  const remaining = await checkRoom(userId, meta.declaredSize ?? 0);
 
   const storeName = randomUUID();
   let saved: { size: number; hash: string };
@@ -102,15 +119,46 @@ export async function ingestStream(
     saved = await saveStream(body, userId, storeName, remaining);
   } catch (e) {
     if (e instanceof TooLargeError) throw new ApiError(413, "quota_exceeded");
+    if (isDiskFull(e)) throw diskFull();
     // 업로드 도중 연결이 끊긴 경우 등 — 반쯤 쓴 파일은 saveStream 이 지웠다
     throw new ApiError(400, "upload_failed");
   }
-  return registerStored({ userId, storeName, ...saved, name: meta.name, mime: meta.mime, device: meta.device, folderId: meta.folderId });
+  return inTurn(userId, async () => {
+    const { once, name, mime, device, folderId, always } = meta;
+    if (once) {
+      const known = await prisma.file.findUnique({ where: { storeName: once }, select: FILE_SELECT });
+      if (known) {
+        await removeStored(userId, storeName);
+        return { item: toFileItem(known), duplicate: true };
+      }
+      await rename(/*turbopackIgnore: true*/ storagePath(userId, storeName), storagePath(userId, once));
+    }
+    return registerStored({ userId, storeName: once ?? storeName, ...saved, name, mime, device, folderId, always });
+  });
 }
 
 /** 메모의 이름 = 첫 줄 (다운로드·공유 때 파일명으로 쓰임) */
 export function noteName(text: string): string {
   return text.split("\n")[0].replace(/[\\/\u0000-\u001f]/g, " ").trim().slice(0, 60) || "메모";
+}
+
+/**
+ * 보낸 글 저장. 메모로는 긴 글(로그·문서를 붙여 넣은 것)은 .txt 파일로 — 말없이 잘리지 않게.
+ * 메모와 똑같이 다룬다: 같은 key 로 다시 오면 (그사이 옮기거나 지웠어도) 처음 것을, 같은 글을 새로 보내면 새 항목을.
+ */
+export async function saveText(userId: number, text: string, device: string, key?: string): Promise<FileItem> {
+  if (text.length <= NOTE_MAX) return createNote(userId, text, device, key);
+  const bytes = new TextEncoder().encode(text);
+  const { item } = await ingestStream(userId, new Blob([bytes]).stream(), {
+    name: `${noteName(text)}.txt`,
+    mime: "text/plain",
+    device,
+    folderId: null,
+    declaredSize: bytes.length,
+    always: true,
+    once: key ? keyedUUID(`${userId}:${key}`) : undefined,
+  });
+  return item;
 }
 
 /** 같은 값이면 늘 같은 UUID (storeName 은 UUID 모양만 받는다 — lib/storage.ts) */
@@ -132,7 +180,9 @@ export async function createNote(userId: number, text: string, device: string, k
     if (known) return toFileItem(known);
   }
   const size = Buffer.byteLength(text, "utf8");
-  if (size > (await remainingBytes(userId))) throw new ApiError(413, "quota_exceeded");
+  // 글은 DB 에 들어가니 파일 디스크가 꽉 차도 받는다
+  const usage = await getUsage(userId);
+  if (size > usage.quota - usage.used - usage.trash) throw new ApiError(413, "quota_exceeded");
   const create = prisma.file.create({
     data: {
       userId,

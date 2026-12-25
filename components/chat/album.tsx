@@ -1,9 +1,13 @@
 "use client";
 
 import { memo, useState } from "react";
-import { Download, Laptop, Smartphone } from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { Download, FolderInput, Laptop, MoreHorizontal, Smartphone, Trash2 } from "lucide-react";
 import { setDownloadDrag } from "@/components/items/api";
+import { keepDialogFocus, menuContentClass, menuItemClass } from "@/components/items/item-menu";
 import { dropLocalPreview, localPreview } from "@/components/items/local-previews";
+import { useBroken } from "@/components/items/use-broken";
+import { KindIcon } from "@/components/kind-icon";
 import { SaveToPhone } from "@/components/items/save-to-phone";
 import type { ItemActions } from "@/components/items/use-item-actions";
 import { iconButtonClass } from "@/components/ui/button";
@@ -24,9 +28,10 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions }: 
   const more = items.length - tiles.length;
   const wide = wideTiles(tiles.length);
   const last = items[items.length - 1];
+  const zip = `/api/zip?ids=${items.map((i) => i.id).join(",")}`;
   const DeviceIcon = last.device === "mobile" ? Smartphone : Laptop;
   return (
-    <div className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}>
+    <div data-keep={items[0].id} className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}>
       <div className={cn("flex min-w-0 flex-col", mine ? "items-end" : "items-start")}>
         <ul
           className={cn(
@@ -40,23 +45,48 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions }: 
             </li>
           ))}
         </ul>
-        <p className="mt-1 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 text-micro tabular-nums text-text-4" suppressHydrationWarning>
-          <DeviceIcon className="w-3 h-3" aria-label={last.device === "mobile" ? "폰에서" : "컴퓨터에서"} />
+        <p className={cn("mt-1 max-w-full px-1 text-micro tabular-nums text-text-4", mine && "text-right")} suppressHydrationWarning>
+          <DeviceIcon className="mr-1.5 inline h-3 w-3 align-[-0.125em]" aria-label={last.device === "mobile" ? "폰에서" : "컴퓨터에서"} />
           {timeLabel(last.createdAt)} · 사진 {items.length}장 · {formatBytes(items.reduce((n, i) => n + i.size, 0))}
         </p>
       </div>
-      <div className="mb-6 flex shrink-0 items-center">
+      <div className={cn("bubble-tools mb-6 flex shrink-0 items-center", mine && "flex-row-reverse")}>
         {/* 폰에서는 사진 앱에 한꺼번에 저장 (zip 은 폰에서 쓸모가 없어서) */}
         <SaveToPhone items={items} />
         <a
-          href={`/api/zip?ids=${items.map((i) => i.id).join(",")}`}
+          href={zip}
           download
           aria-label={`사진 ${items.length}장 zip 으로 받기`}
           title="모두 받기 (zip)"
-          className={iconButtonClass}
+          className={cn(iconButtonClass, "pointer-coarse:hidden")}
         >
           <Download className="w-4 h-4" aria-hidden />
         </a>
+        <Menu.Root>
+          <Menu.Trigger aria-label={`사진 ${items.length}장 더 보기`} title="더 보기" className={iconButtonClass}>
+            <MoreHorizontal className="h-4 w-4" aria-hidden />
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Content align={mine ? "end" : "start"} sideOffset={4} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={keepDialogFocus}>
+              <Menu.Label className="px-2.5 pb-1 pt-1.5 text-micro text-text-4">사진 {items.length}장 모두</Menu.Label>
+              <Menu.Item className={menuItemClass} onSelect={() => actions.move(items)}>
+                <FolderInput className="h-4 w-4" aria-hidden />
+                폴더로 옮기기
+              </Menu.Item>
+              <Menu.Item asChild className={menuItemClass}>
+                <a href={zip} download>
+                  <Download className="h-4 w-4" aria-hidden />
+                  zip 으로 받기
+                </a>
+              </Menu.Item>
+              <Menu.Separator className="mx-1 my-1 h-px bg-line" />
+              <Menu.Item className={cn(menuItemClass, "text-danger data-[highlighted]:text-danger")} onSelect={() => actions.trash(items)}>
+                <Trash2 className="h-4 w-4" aria-hidden />
+                휴지통으로
+              </Menu.Item>
+            </Menu.Content>
+          </Menu.Portal>
+        </Menu.Root>
       </div>
     </div>
   );
@@ -72,6 +102,8 @@ export const Album = memo(function Album({ items, mine, fresh, head, actions }: 
 function Tile({ item, wide, more, actions }: { item: FileItem; wide: boolean; more: number; actions: ItemActions }) {
   // 방금 이 기기에서 올린 사진이면 서버 썸네일이 뜰 때까지 원본을 깔아 둔다
   const [local] = useState(() => localPreview(item.id));
+  const { failed, onError, ref } = useBroken(item);
+  const shape = wide ? "aspect-[4/3]" : "aspect-square";
   return (
     <button
       type="button"
@@ -81,15 +113,23 @@ function Tile({ item, wide, more, actions }: { item: FileItem; wide: boolean; mo
       aria-label={more > 0 ? `${item.name} 크게 보기, 그 뒤로 ${more}장 더` : `${item.name} 크게 보기`}
       className="relative block w-full"
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={`/api/files/${item.id}/thumb?size=md`}
-        alt={item.name}
-        loading="lazy"
-        style={local ? { backgroundImage: `url(${local})` } : undefined}
-        onLoad={() => local && dropLocalPreview(item.id)}
-        className={cn("w-full bg-elevated bg-cover bg-center object-cover", wide ? "aspect-[4/3]" : "aspect-square")}
-      />
+      {failed ? (
+        <span className={cn("flex w-full items-center justify-center bg-elevated", shape)}>
+          <KindIcon kind={item.kind} className="h-10 w-10" />
+        </span>
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={`/api/files/${item.id}/thumb?size=md`}
+          alt=""
+          loading="lazy"
+          ref={ref}
+          onError={onError}
+          style={local ? { backgroundImage: `url(${local})` } : undefined}
+          onLoad={() => local && dropLocalPreview(item.id)}
+          className={cn("w-full bg-elevated bg-cover bg-center object-cover", shape)}
+        />
+      )}
       {more > 0 && <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-heading font-semibold text-white">+{more}</span>}
     </button>
   );

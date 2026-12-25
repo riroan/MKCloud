@@ -1,4 +1,5 @@
 import { isHeic } from "@/lib/file-kind";
+import type { FileItem } from "@/lib/files";
 import { goLogin } from "@/lib/go-login";
 
 // JSON API 호출. 세션이 끊겼으면(401) 로그인 화면으로 보낸다.
@@ -39,6 +40,23 @@ export async function bulk(action: "trash" | "restore" | "purge" | "move", ids: 
 
 export const downloadUrl = (id: number, inline = false) => `/api/files/${id}/download${inline ? "?inline=1" : ""}`;
 
+/**
+ * PDF 링크: 맥에서는 새 탭(브라우저의 PDF 화면이 찾기·인쇄까지 된다), 폰에서는 앱 안에서 — 홈 화면 앱에서 새 탭은
+ * 앱 밖으로 나가 버린다.
+ */
+export function pdfLinkProps(item: FileItem, preview: (item: FileItem) => void) {
+  return {
+    href: downloadUrl(item.id, true),
+    target: "_blank",
+    rel: "noopener",
+    onClick: (e: React.MouseEvent) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || !matchMedia("(pointer: coarse)").matches) return;
+      e.preventDefault();
+      preview(item);
+    },
+  };
+}
+
 /** 사진 원본 주소. HEIC 는 브라우저가 못 그리므로 서버가 푼 큰 썸네일로 */
 export const imageSrc = (item: { id: number; name: string }) =>
   isHeic(item.name) ? `/api/files/${item.id}/thumb?size=lg` : downloadUrl(item.id, true);
@@ -54,12 +72,4 @@ export const viewSrc = (item: { id: number; name: string; size: number }) =>
 /** 끌어서 바탕화면·파인더에 놓으면 원본이 내려받아지게 (크롬) */
 export function setDownloadDrag(e: React.DragEvent, item: { id: number; name: string }) {
   e.dataTransfer.setData("DownloadURL", `application/octet-stream:${item.name}:${window.location.origin}${downloadUrl(item.id)}`);
-}
-
-// 서버가 그린 <img> 는 React 가 붙기 전에 이미 로딩에 실패했을 수 있다 (그러면 onError 가 안 온다).
-// 붙는 순간 실패한 상태인지 한 번 확인한다.
-export function brokenImageRef(onBroken: () => void) {
-  return (el: HTMLImageElement | null) => {
-    if (el && el.complete && el.naturalWidth === 0) onBroken();
-  };
 }

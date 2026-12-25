@@ -3,7 +3,7 @@
 import { useState } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import Link from "next/link";
-import { CircleCheck, Copy, ExternalLink, FolderInput, FolderOpen, Info, Link2, MoreHorizontal, Pencil, Settings2, Star, StarOff, Trash2 } from "lucide-react";
+import { CircleCheck, Copy, Download, ExternalLink, FolderInput, FolderOpen, Info, Link2, MessageCircle, MoreHorizontal, Pencil, Settings2, Star, StarOff, Trash2 } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { inlineType, previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
@@ -25,6 +25,10 @@ type ItemMenuProps = {
   onOpenChange: (open: boolean) => void;
   /** "폴더에서 보기" — 채팅·검색 결과처럼 담긴 폴더 밖에서 볼 때 */
   showLocation?: boolean;
+  /** "채팅에서 보기" — 앞뒤로 무엇을 주고받았는지. 채팅을 거르지 않고 보는 중에는 필요 없다 */
+  showInChat?: boolean;
+  /** 이미 채팅 화면이면 그쪽에서 옮겨 간다 */
+  onShowInChat?: (id: number) => void;
   /** "선택" — 여러 개 고르기 시작 (폰에서는 길게 누르기와 같다) */
   onPick?: () => void;
 };
@@ -60,6 +64,8 @@ function FullMenu({
   open,
   onOpenChange,
   showLocation,
+  showInChat,
+  onShowInChat,
   onPick,
 }: ItemMenuProps) {
   const isNote = item.text !== null;
@@ -69,15 +75,23 @@ function FullMenu({
         <MoreHorizontal className="w-4 h-4" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Content align={align} sideOffset={4} collisionPadding={8} className={menuContentClass}>
+        <Menu.Content align={align} sideOffset={4} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={keepDialogFocus}>
           {onPick && (
             <Menu.Item className={menuItemClass} onSelect={onPick}>
               <CircleCheck className="w-4 h-4" aria-hidden />
               선택
             </Menu.Item>
           )}
+          {!isNote && (
+            <Menu.Item asChild className={menuItemClass}>
+              <a href={downloadUrl(item.id)} download={item.name}>
+                <Download className="w-4 h-4" aria-hidden />
+                내려받기
+              </a>
+            </Menu.Item>
+          )}
           {/* PDF, 그리고 브라우저가 바로 보여주는 글(txt·md·csv·json) */}
-          {!isNote && (previewKind(item.name) === "tab" || (previewKind(item.name) === "text" && inlineType(item.name))) && (
+          {!isNote && (previewKind(item.name) === "pdf" || (previewKind(item.name) === "text" && inlineType(item.name))) && (
             <Menu.Item asChild className={menuItemClass}>
               <a href={downloadUrl(item.id, true)} target="_blank" rel="noopener">
                 <ExternalLink className="w-4 h-4" aria-hidden />새 탭에서 열기
@@ -94,6 +108,14 @@ function FullMenu({
             {item.starred ? <StarOff className="w-4 h-4" aria-hidden /> : <Star className="w-4 h-4" aria-hidden />}
             {item.starred ? "즐겨찾기 해제" : "즐겨찾기"}
           </Menu.Item>
+          {showInChat && (
+            <Menu.Item asChild className={menuItemClass}>
+              <Link href={`/?at=${item.id}`} prefetch={false} onNavigate={handOver(item.id, onShowInChat)}>
+                <MessageCircle className="w-4 h-4" aria-hidden />
+                채팅에서 보기
+              </Link>
+            </Menu.Item>
+          )}
           {showLocation && (
             <Menu.Item asChild className={menuItemClass}>
               <Link href={item.folderId === null ? "/files" : `/files?folder=${item.folderId}`}>
@@ -140,6 +162,14 @@ function FullMenu({
   );
 }
 
+/** 새 탭으로 열기 등이 아닌 보통 이동만 넘겨받는다 */
+export const handOver = (id: number, go?: (id: number) => void) =>
+  go &&
+  ((e: { preventDefault: () => void }) => {
+    e.preventDefault();
+    go(id);
+  });
+
 /** 항목을 오른쪽 클릭(길게 누르기 아님)하면 ⋯ 메뉴를 연다 — 파인더·드라이브처럼 */
 export function useContextMenu() {
   const [open, setOpen] = useState(false);
@@ -152,4 +182,12 @@ export function useContextMenu() {
       setOpen(true);
     },
   };
+}
+
+/**
+ * 메뉴에서 창(이름 바꾸기 등)을 열었으면, 닫히는 메뉴가 포커스를 자기 버튼으로 되돌리지 않게 한다.
+ * 창이 포커스를 도로 가져오면서 입력칸 글을 통째로 선택해, "확장자 앞까지만 선택" 이 풀린다.
+ */
+export function keepDialogFocus(e: Event) {
+  if (document.querySelector('[role="dialog"]')) e.preventDefault();
 }

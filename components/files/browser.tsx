@@ -33,7 +33,7 @@ import { api, downloadUrl, setDownloadDrag } from "@/components/items/api";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
 import { SaveToPhone } from "@/components/items/save-to-phone";
 import { placeDropped } from "@/components/items/drop-upload";
-import { ItemMenu, menuContentClass, menuItemClass, useContextMenu } from "@/components/items/item-menu";
+import { ItemMenu, keepDialogFocus, menuContentClass, menuItemClass, useContextMenu } from "@/components/items/item-menu";
 import { ItemOpen } from "@/components/items/item-open";
 import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
 import { FolderMoveDialog } from "@/components/items/move-dialog";
@@ -47,6 +47,8 @@ import { Button, iconButtonClass } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { useKeep } from "@/components/ui/use-keep";
+import { useSaving } from "@/components/ui/use-saving";
 import { useToast } from "@/components/ui/toast";
 import { opensInApp } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
@@ -54,6 +56,8 @@ import { folderPathLabel, folderTrail, type FolderItem } from "@/lib/folders";
 import { formatBytes, formatDate, formatEta, itemTitle } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { isLeaving, markLeaving, useLeaving } from "@/components/items/leaving";
+import { useToday } from "@/components/items/use-today";
 import { useGrow } from "@/components/items/use-grow";
 import { sameItemProps } from "@/lib/same-item";
 
@@ -140,6 +144,7 @@ export function Browser({
   const [search, setSearch] = useState(query);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [folderDialog, setFolderDialog] = useState<FolderDialog>(null);
+  const shownDialog = useKeep(folderDialog); // 닫히는 동안 제목과 내용이 바뀌지 않게
   const [helpOpen, setHelpOpen] = useState(false);
   const [dropTarget, setDropTarget] = useState<number | "root" | null>(null);
   // 깊은 폴더에서는 지금 폴더(맨 끝)가 보이게
@@ -226,17 +231,14 @@ export function Browser({
     });
   const [loadingMore, startMore] = useTransition();
   const viewKey = [folderId, query, starred, shared, sort].join("|");
-  const { count, sentinel } = useGrow(
-    list.length,
-    viewKey,
-    hasMore && !loadingMore
-      ? () =>
-          startMore(() => {
-            const href = hrefFor({});
-            router.replace(`${href}${href.includes("?") ? "&" : "?"}n=${files.length + 1000}`, { scroll: false });
-          })
-      : null,
+  const gaveUp = useLeaving(files);
+  const moreHref = hasMore ? `${hrefFor({})}${hrefFor({}).includes("?") ? "&" : "?"}n=${files.length + 1000}` : null;
+  const loadMore = useMemo(
+    () => (moreHref && !loadingMore && !switching ? () => !isLeaving() && startMore(() => router.replace(moreHref, { scroll: false })) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- gaveUp: 건너뛴 이어 받기를 다시 하게
+    [moreHref, loadingMore, switching, router, gaveUp],
   );
+  const { count, sentinel } = useGrow(list.length, viewKey, loadMore);
   const folderHref = (id: number | null) => hrefFor({ folder: id, q: "", starred: false, shared: false });
 
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -300,6 +302,7 @@ export function Browser({
       } else if (e.key === "ArrowUp" && (e.metaKey || e.altKey) && trail.length > 0 && !everywhere) {
         // ⌘↑ — 위 폴더로 (파인더처럼)
         e.preventDefault();
+        markLeaving();
         router.push(folderHref(trail.length > 1 ? trail[trail.length - 2].id : null));
       } else if (e.key.startsWith("Arrow") && !e.metaKey && !e.altKey) {
         // 화살표로 항목 사이를 옮겨 다니고 Enter 로 연다 (리스트·그리드 모두 화면 위치 기준)
@@ -358,13 +361,14 @@ export function Browser({
   // ─── 폴더 만들기·이름 바꾸기·지우기 ───
   const submitFolder = async (name: string) => {
     const dialog = folderDialog;
-    setFolderDialog(null);
     try {
       if (dialog?.mode === "create") await api("/api/folders", "POST", { name, parentId: folderId });
       else if (dialog?.mode === "rename") await api(`/api/folders/${dialog.folder.id}`, "PATCH", { name });
       refresh();
+      return true;
     } catch {
       toast("하지 못했어 — 연결을 확인해줘", "error");
+      return false;
     }
   };
   const moveFolder = async (folder: FolderItem, parentId: number | null) => {
@@ -387,7 +391,9 @@ export function Browser({
     }
   };
 
+  const today = useToday();
   const itemProps = (item: FileItem) => ({
+    today,
     item,
     actions,
     selected: selected.has(item.id),
@@ -406,6 +412,7 @@ export function Browser({
     <div className="flex min-w-0 flex-1 flex-col" data-selecting={picked.length > 0 ? "" : undefined}>
       {/* 도구 줄 */}
       <div
+        role="search"
         className="sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
         style={{ top: "var(--header-h)" }}
       >
@@ -489,7 +496,7 @@ export function Browser({
                 <Plus className="w-5 h-5" aria-hidden />
               </Menu.Trigger>
               <Menu.Portal>
-                <Menu.Content align="end" sideOffset={6} collisionPadding={8} className={menuContentClass}>
+                <Menu.Content align="end" sideOffset={6} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={keepDialogFocus}>
                   <Menu.Item className={menuItemClass} onSelect={() => fileInput.current?.click()}>
                     <Plus className="w-4 h-4" aria-hidden />
                     사진·파일 올리기
@@ -848,7 +855,7 @@ export function Browser({
             }}
           >
             <Trash2 className="w-4 h-4" aria-hidden />
-            <span className="hidden sm:inline">휴지통</span>
+            <span className="hidden sm:inline">휴지통으로</span>
           </Button>
           <button type="button" aria-label="선택 해제" className={iconButtonClass} onClick={clearSelection}>
             <X className="w-4 h-4" aria-hidden />
@@ -868,7 +875,7 @@ export function Browser({
         />
       )}
 
-      <ItemDialogs state={itemState} folders={folders} items={list} onMoved={clearSelection} />
+      <ItemDialogs state={itemState} folders={folders} items={list} onMoved={clearSelection} showInChat />
       <Dialog open={helpOpen} onOpenChange={setHelpOpen} title="단축키">
         <dl className="mt-4 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-body-s">
           {SHORTCUTS.map(([keys, label]) => (
@@ -900,14 +907,15 @@ export function Browser({
       <Dialog
         open={folderDialog?.mode === "create" || folderDialog?.mode === "rename"}
         onOpenChange={(open) => !open && setFolderDialog(null)}
-        title={folderDialog?.mode === "rename" ? "폴더 이름 바꾸기" : "새 폴더"}
+        title={shownDialog?.mode === "rename" ? "폴더 이름 바꾸기" : "새 폴더"}
       >
-        {folderDialog && (folderDialog.mode === "create" || folderDialog.mode === "rename") && (
+        {shownDialog && (shownDialog.mode === "create" || shownDialog.mode === "rename") && (
           <FolderNameForm
-            key={folderDialog.mode === "rename" ? folderDialog.folder.id : "new"}
-            initial={folderDialog.mode === "rename" ? folderDialog.folder.name : ""}
-            submitLabel={folderDialog.mode === "rename" ? "바꾸기" : "만들기"}
-            onCancel={() => setFolderDialog(null)}
+            key={shownDialog.mode === "rename" ? shownDialog.folder.id : "new"}
+            initial={shownDialog.mode === "rename" ? shownDialog.folder.name : ""}
+            submitLabel={shownDialog.mode === "rename" ? "바꾸기" : "만들기"}
+            taken={siblingNames(folders, shownDialog.mode === "rename" ? shownDialog.folder : { id: null, parentId: folderId })}
+            onClose={() => setFolderDialog(null)}
             onSubmit={submitFolder}
           />
         )}
@@ -917,8 +925,8 @@ export function Browser({
         onOpenChange={(open) => !open && setFolderDialog(null)}
         title="폴더를 지울까?"
         description={
-          folderDialog?.mode === "delete"
-            ? `"${folderDialog.folder.name}" 과 그 안의 폴더가 지워지고, 담겨 있던 항목은 휴지통으로 가.`
+          shownDialog?.mode === "delete"
+            ? `"${shownDialog.folder.name}" 과 그 안의 폴더가 지워지고, 담겨 있던 항목은 휴지통으로 가.`
             : undefined
         }
       >
@@ -984,7 +992,7 @@ function FolderMenu({ folder, onAction }: { folder: FolderItem; onAction: (dialo
         <MoreHorizontal className="w-4 h-4" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Content align="end" sideOffset={4} collisionPadding={8} className={menuContentClass}>
+        <Menu.Content align="end" sideOffset={4} collisionPadding={8} className={menuContentClass} onCloseAutoFocus={keepDialogFocus}>
           <Menu.Item className={menuItemClass} onSelect={() => onAction({ mode: "rename", folder })}>
             <Pencil className="w-4 h-4" aria-hidden />
             이름 바꾸기
@@ -1013,41 +1021,58 @@ function FolderMenu({ folder, onAction }: { folder: FolderItem; onAction: (dialo
   );
 }
 
+/** 같은 자리의 다른 폴더 이름 */
+const siblingNames = (folders: FolderItem[], self: { id: number | null; parentId: number | null }) =>
+  new Set(folders.filter((f) => f.parentId === self.parentId && f.id !== self.id).map((f) => f.name));
+
 function FolderNameForm({
   initial,
   submitLabel,
-  onCancel,
+  taken,
+  onClose,
   onSubmit,
 }: {
   initial: string;
   submitLabel: string;
-  onCancel: () => void;
-  onSubmit: (name: string) => void;
+  /** 같은 자리에 이미 있는 폴더 이름 */
+  taken: Set<string>;
+  onClose: () => void;
+  onSubmit: (name: string) => Promise<boolean>;
 }) {
   const [name, setName] = useState(initial);
+  const { busy, run } = useSaving(onClose);
   const trimmed = name.trim();
+  // 맥에서 붙여 넣은 이름은 자모가 나뉘어 있을 수 있다
+  const duplicate = taken.has(trimmed.normalize("NFC"));
   return (
     <form
       className="mt-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (trimmed) onSubmit(trimmed);
+        if (trimmed && !duplicate) void run(() => onSubmit(trimmed));
       }}
     >
       <Input
         autoFocus
+        data-autofocus
         value={name}
         onChange={(e) => setName(e.target.value)}
         onFocus={(e) => e.target.select()}
         placeholder="폴더 이름"
         aria-label="폴더 이름"
         maxLength={255}
+        aria-describedby={duplicate ? "folder-taken" : undefined}
       />
+      {duplicate && (
+        <p id="folder-taken" role="status" className="mt-2 text-caption text-text-3">
+          여기에 같은 이름의 폴더가 이미 있어
+        </p>
+      )}
       <div className="mt-4 flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onCancel}>
+        <Button type="button" variant="ghost" onClick={onClose}>
           취소
         </Button>
-        <Button type="submit" disabled={!trimmed || trimmed === initial}>
+        <Button type="submit" disabled={!trimmed || trimmed === initial || duplicate || busy}>
           {submitLabel}
         </Button>
       </div>
@@ -1067,6 +1092,8 @@ type ItemProps = {
   /** 하나라도 골라 둔 상태 — 이때는 항목을 누르면 열지 않고 고르기만 */
   isSelecting: () => boolean;
   onDragItem: (e: React.DragEvent, item: FileItem) => void;
+  /** 날짜가 바뀌면 다시 그리게 ("오늘 14:05" → "어제") */
+  today: string;
 };
 
 function Checkbox({ item, selected, onToggle, className }: Pick<ItemProps, "item" | "selected" | "onToggle"> & { className?: string }) {
@@ -1189,7 +1216,7 @@ const ListRow = memo(function ListRow({ item, actions, selected, onToggle, where
         </span>
       </ItemOpen>
       <QuickAction item={item} actions={actions} />
-      <ItemMenu item={item} actions={actions} showLocation={!!where} onPick={() => onToggle(item.id, false)} {...menu} />
+      <ItemMenu item={item} actions={actions} showLocation={!!where} showInChat onPick={() => onToggle(item.id, false)} {...menu} />
     </li>
   );
 }, sameItemProps);
@@ -1241,7 +1268,7 @@ const GridCard = memo(function GridCard({ item, actions, selected, onToggle, whe
         </span>
       </ItemOpen>
       <span className="absolute bottom-1.5 right-1">
-        <ItemMenu item={item} actions={actions} showLocation={!!where} onPick={() => onToggle(item.id, false)} {...menu} />
+        <ItemMenu item={item} actions={actions} showLocation={!!where} showInChat onPick={() => onToggle(item.id, false)} {...menu} />
       </span>
       <span className="card-tool absolute right-2 top-2">
         <QuickAction item={item} actions={actions} className="bg-overlay/90 text-text" />

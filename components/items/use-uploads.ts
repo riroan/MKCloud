@@ -3,7 +3,9 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { keepAwake } from "./keep-awake";
 import { releaseUploadPreview } from "./local-previews";
-import { goLogin } from "@/lib/go-login";
+import { forgetFile, keepFile, keepProgress, newUploadId, takeOver } from "./upload-store";
+import { useToast } from "@/components/ui/toast";
+import { beforeLogin, goingLogin, goLogin } from "@/lib/go-login";
 import type { FileItem } from "@/lib/files";
 
 export type Upload = {
@@ -22,7 +24,9 @@ export type Upload = {
 
 export type UploadDone = { item: FileItem; duplicate: boolean };
 
-const CONCURRENCY = 2;
+// 한 번에 이만큼. 무턱대고 나란히 보내면 작은 쪽이 먼저 끝나 사진 순서가 뒤바뀐다 — 앞 파일보다 먼저 끝날 수
+// 없을 때만 다음 것을 겹쳐 시작한다 (pump). 회선은 쉬지 않고 순서도 지켜진다
+const CONCURRENCY = 3;
 // 이보다 큰 파일은 조각으로 나눠 올린다 — 끊겨도 받은 데서 이어 올릴 수 있게
 const CHUNKED_FROM = 8 * 1024 * 1024;
 // 끊겼을 때 다시 시도하는 간격 (초). 다 쓰면 오류로 두고 사용자가 다시 누르게 한다
@@ -30,19 +34,40 @@ const RETRY_DELAYS = [1, 2, 4, 8, 15, 30, 30, 30];
 
 const ERRORS: Record<string, string> = {
   quota_exceeded: "저장 공간이 부족해",
+  disk_full: "서버 디스크가 꽉 찼어",
   invalid_name: "파일 이름을 읽을 수 없어",
 };
 
 type Job = {
+  /** 기기에 맡길 때 쓰는 이름 (upload-store.ts) */
+  id: string;
+  kept?: "saving" | "saved" | "no";
+  keepTries?: number;
   file: File;
   folderId: number | null;
   /** 조각 업로드의 서버 쪽 id — 있으면 이어 올릴 수 있다 */
   uploadId?: string;
   chunkSize?: number;
   attempts: number;
+  /** 지금 올리는 중이면 아직 못 보낸 바이트 (0: 다 보내고 답을 기다린다) */
+  left?: number;
+  /** 끊겨서 다시 시도하기를 기다리는 중 */
+  asleep?: boolean;
 };
 
+// 금방 끝나는 건 기기에 맡기지 않는다
+const KEEP_AFTER_MS = 1500;
+const KEEP_TRIES = 5;
+
+// 작은 사진은 보내자마자 끝나서, 겹쳐 보내면 서버에 도착하는 순서를 믿을 수 없다 — 앞 것의 답을 기다린다
+const TINY = 256 * 1024;
+const isTinyPhoto = (job: Job) => job.file.size < TINY && job.file.type.startsWith("image/");
+// 앞 파일이 끊겨 기다리는 동안은 뒤 파일도 기다린다 (순서). 이만큼 해도 안 되면 그 파일만의 문제로 보고 앞질러 간다
+const HOLD_TRIES = 4;
+
 class Fatal extends Error {}
+
+const isLarge = (job: Job) => job.file.size > CHUNKED_FROM;
 
 // 파일 업로드 대기열. 한 번에 2개씩, 파일마다 진행률을 알려준다.
 // 작은 파일은 한 번에, 큰 파일은 8MB 조각으로 — 연결이 끊기면 자동으로 다시 붙어 이어 올린다.
@@ -101,6 +126,7 @@ class UploadQueue {
   private drop(key: number, itemId?: number) {
     const job = this.jobs.get(key);
     if (job) releaseUploadPreview(job.file, itemId);
+    if (job?.kept === "saved") void forgetFile(job.id);
     this.jobs.delete(key);
     this.rates.delete(key);
     this.set(this.uploads.filter((u) => u.key !== key));
@@ -110,16 +136,66 @@ class UploadQueue {
   add = (files: File[]) => this.addTo(files.map((file) => ({ file, folderId: this.folderId })));
 
   /** 파일마다 담을 폴더를 정해서 올린다 (폴더째 올리기) */
-  addTo = (entries: { file: File; folderId: number | null }[]) => {
-    const added = entries.map(({ file, folderId }) => {
+  addTo = (entries: { file: File; folderId: number | null }[]) =>
+    this.enqueue(entries.map((entry) => ({ ...entry, id: newUploadId(), attempts: 0 })));
+
+  private enqueue(jobs: Job[]) {
+    const added = jobs.map((job) => {
+      const { file } = job;
       const key = this.nextKey++;
-      this.jobs.set(key, { file, folderId, attempts: 0 });
+      this.jobs.set(key, job);
       this.waiting.push(key);
       const photo = file.type.startsWith("image/") ? file : undefined;
       return { key, name: file.name, size: file.size, progress: 0, status: "queued" as const, photo };
     });
     this.set([...this.uploads, ...added]);
     this.pump();
+    setTimeout(this.keepAll, KEEP_AFTER_MS);
+  }
+
+  // ─── 앱이 꺼져도 다음에 이어 올리게 기기에 맡기기 (upload-store.ts) ───
+  private keeping = false;
+  /** 아직 남은 것들을 차례로 맡긴다 — 여러 개를 한꺼번에 쓰면 폰이 버벅인다 */
+  keepAll = async () => {
+    if (this.keeping) return;
+    this.keeping = true;
+    void forgetFile(); // 지난번에 못 지운 것
+    for (let job; (job = [...this.jobs.values()].find((j) => !j.kept)); ) {
+      job.kept = "saving";
+      const result = await keepFile(job);
+      if (result === "failed") {
+        job.keepTries = (job.keepTries ?? 0) + 1;
+        job.kept = job.keepTries < KEEP_TRIES ? undefined : "no";
+        // 지금은 계속 안 될 것이다 — 조금 뒤에, 또는 앱으로 돌아왔을 때 다시
+        setTimeout(this.keepAll, KEEP_AFTER_MS * 4);
+        break;
+      }
+      job.kept = result;
+      if (result === "no") continue;
+      // 맡기는 사이 끝났거나, 서버 쪽 번호를 받았을 수 있다
+      if (![...this.jobs.values()].includes(job)) void forgetFile(job.id);
+      else if (job.uploadId) void keepProgress(job.id, job.uploadId, job.chunkSize);
+    }
+    this.keeping = false;
+  };
+
+  /** 남은 것을 다 맡길 때까지 (못 맡기는 것은 빼고) */
+  keepNow = async () => {
+    const left = () => [...this.jobs.values()].some((j) => !j.kept || j.kept === "saving");
+    while (left()) {
+      void this.keepAll();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+
+  private restored = false;
+  /** 지난번에 올리다 만 것을 이어서 올린다. 몇 개인지 돌려준다 */
+  restore = async (): Promise<number> => {
+    if (this.restored) return 0;
+    this.restored = true;
+    const kept = await takeOver();
+    if (kept.length) this.enqueue(kept.map((k) => ({ ...k, kept: "saved", attempts: 0 })));
+    return kept.length;
   };
 
   cancel = (key: number) => {
@@ -137,59 +213,83 @@ class UploadQueue {
     const job = this.jobs.get(key);
     if (!job) return;
     job.attempts = 0;
-    this.waiting.push(key);
+    this.queue(key);
     this.patch(key, { status: "queued", error: undefined });
     this.pump();
   };
 
   private pump() {
-    while (this.active.size < CONCURRENCY && this.waiting.length > 0) {
-      const key = this.waiting.shift()!;
-      const job = this.jobs.get(key);
-      if (job) void this.run(key, job);
+    while (this.active.size < CONCURRENCY) {
+      // 큰 파일은 오래 걸리니 작은 것들이 그 뒤에 줄 서지 않게 따로 센다
+      const active = [...this.active.keys()].map((key) => ({ key, job: this.jobs.get(key)! })).filter(({ job }) => job);
+      const blocked = (key: number, job: Job) =>
+        active.some(({ key: other, job: b }) => {
+          if (isLarge(b) !== isLarge(job)) return false;
+          if (b.asleep) return other < key && b.attempts <= HOLD_TRIES;
+          return isLarge(job) || isTinyPhoto(job) || job.file.size < (b.left ?? 0) * 1.5;
+        });
+      // 새치기는 없다 — 큰 것·작은 것 저마다 맨 앞 하나만 본다
+      const first = (large: boolean) => this.waiting.findIndex((key) => isLarge(this.jobs.get(key)!) === large);
+      const next = [first(false), first(true)].filter((i) => i >= 0 && !blocked(this.waiting[i], this.jobs.get(this.waiting[i])!)).sort((x, y) => x - y)[0] ?? -1;
+      if (next < 0) return;
+      const [key] = this.waiting.splice(next, 1);
+      void this.run(key, this.jobs.get(key)!);
     }
+  }
+
+  /** 기다리던 자리로 되돌린다 — 먼저 고른 것이 앞에 */
+  private queue(key: number) {
+    this.waiting.push(key);
+    this.waiting.sort((a, b) => a - b);
   }
 
   private async run(key: number, job: Job) {
     const abort = new AbortController();
     this.active.set(key, abort);
+    job.left = job.file.size;
     this.patch(key, { status: "uploading" });
     try {
-      for (;;) {
-        try {
-          const done = job.file.size > CHUNKED_FROM ? await this.sendChunked(key, job, abort.signal) : await this.sendWhole(key, job, abort.signal);
-          this.active.delete(key);
-          // 미리보기를 먼저 넘긴다 — 말풍선이 그려질 때 이미 있어야 깜빡이지 않는다
-          releaseUploadPreview(job.file, done.duplicate ? undefined : done.item.id);
-          await Promise.resolve();
-          this.onDone(done);
-          this.drop(key);
-          break;
-        } catch (e) {
-          if (abort.signal.aborted) return; // 취소됨 — cancel() 이 정리했다
-          if (e instanceof Fatal || job.attempts >= RETRY_DELAYS.length) throw e;
-          // 연결 문제 — 잠깐 기다렸다가 받은 데서 이어 올린다 (연결이 돌아오면 바로)
-          this.rates.delete(key); // 끊긴 동안은 속도에 넣지 않는다
-          this.patch(key, { status: "waiting", eta: undefined });
-          await waitForRetry(RETRY_DELAYS[job.attempts++], abort.signal);
-          if (abort.signal.aborted) return;
-          this.patch(key, { status: "uploading" });
-        }
-      }
+      const done = isLarge(job) ? await this.sendChunked(key, job, abort.signal) : await this.sendWhole(key, job, abort.signal);
+      this.active.delete(key);
+      // 미리보기를 먼저 넘긴다 — 말풍선이 그려질 때 이미 있어야 깜빡이지 않는다
+      releaseUploadPreview(job.file, done.duplicate ? undefined : done.item.id);
+      await Promise.resolve();
+      this.onDone(done);
+      this.drop(key);
     } catch (e) {
+      if (abort.signal.aborted) return; // 취소됨 — cancel() 이 정리했다
+      if (!(e instanceof Fatal) && job.attempts < RETRY_DELAYS.length) return this.retryLater(key, job, abort.signal);
       this.active.delete(key);
       this.patch(key, { status: "error", eta: undefined, error: e instanceof Fatal ? e.message : "연결이 끊겼어" });
     }
     this.pump();
   }
 
+  /** 연결 문제 — 잠깐 기다렸다가 받은 데서 이어 올린다 (연결이 돌아오면 바로) */
+  private async retryLater(key: number, job: Job, signal: AbortSignal) {
+    this.rates.delete(key); // 끊긴 동안은 속도에 넣지 않는다
+    this.patch(key, { status: "waiting", eta: undefined });
+    const seconds = RETRY_DELAYS[job.attempts++];
+    job.asleep = true;
+    this.pump();
+    await waitForRetry(seconds, signal);
+    job.asleep = false;
+    if (signal.aborted) return;
+    // 곧바로 보내지 않고 줄에 다시 선다. 연결이 돌아오면 여럿이 한꺼번에 깨니, 다 깬 다음에 앞 것부터
+    this.active.delete(key);
+    this.queue(key);
+    this.patch(key, { status: "queued" });
+    setTimeout(() => this.pump());
+  }
+
   // 본문을 그대로 보낸다 (multipart 아님) — 서버가 메모리에 올리지 않고 디스크로 흘려보낸다
-  private send(method: string, url: string, body: Blob, signal: AbortSignal, onProgress: (loaded: number) => void) {
+  private send(method: string, url: string, body: Blob, signal: AbortSignal, onProgress: (loaded: number) => void, onSent?: () => void) {
     return new Promise<{ status: number; body: Record<string, unknown> | null }>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open(method, url);
       xhr.responseType = "json";
       xhr.upload.onprogress = (e) => onProgress(e.loaded);
+      xhr.upload.onload = () => onSent?.();
       xhr.onload = () => resolve({ status: xhr.status, body: xhr.response });
       xhr.onerror = () => reject(new Error("network"));
       xhr.ontimeout = () => reject(new Error("network"));
@@ -204,17 +304,23 @@ class UploadQueue {
       goLogin();
       throw new Fatal("로그인이 끝났어");
     }
-    // 5xx·응답 없음은 일시적일 수 있으니 다시 시도, 4xx 는 다시 해도 같다
-    if (status >= 500 || status === 0) throw new Error("server");
+    // 5xx·응답 없음은 일시적일 수 있으니 다시 시도, 4xx 와 507(디스크가 꽉 참)은 다시 해도 같다
+    if ((status >= 500 && status !== 507) || status === 0) throw new Error("server");
     throw new Fatal(ERRORS[String(body?.error)] ?? "보내지 못했어");
   }
 
   private async sendWhole(key: number, job: Job, signal: AbortSignal): Promise<UploadDone> {
     const params = new URLSearchParams({ name: job.file.name, type: job.file.type, device: this.device });
     if (job.folderId !== null) params.set("folderId", String(job.folderId));
-    const res = await this.send("POST", `/api/files/upload?${params}`, job.file, signal, (loaded) =>
-      this.progress(key, job.file.size ? loaded / job.file.size : 1),
-    );
+    const onProgress = (loaded: number) => {
+      job.left = Math.max(0, job.file.size - loaded);
+      this.progress(key, job.file.size ? loaded / job.file.size : 1);
+      if (this.waiting.length) this.pump();
+    };
+    const res = await this.send("POST", `/api/files/upload?${params}`, job.file, signal, onProgress, () => {
+      job.left = 0;
+      this.pump();
+    });
     if (res.status !== 201 || !res.body?.item) this.fail(res.status, res.body);
     return res.body as unknown as UploadDone;
   }
@@ -233,6 +339,7 @@ class UploadQueue {
       if (!res.ok) this.fail(res.status, body);
       job.uploadId = body.id;
       job.chunkSize = body.chunkSize;
+      if (job.kept === "saved") void keepProgress(job.id, job.uploadId, job.chunkSize);
     } else {
       // 이어 올리기: 서버가 어디까지 받았는지 묻는다
       const res = await fetch(`/api/uploads/${job.uploadId}`, { signal, cache: "no-store" });
@@ -243,6 +350,7 @@ class UploadQueue {
       }
       const body = await res.json().catch(() => null);
       if (!res.ok) this.fail(res.status, body);
+      if (body.item) return body; // 다 받았는데 그 답을 못 들었던 것
       offset = body.offset;
     }
 
@@ -259,8 +367,10 @@ class UploadQueue {
         continue;
       }
       if (res.status !== 200 || typeof res.body?.offset !== "number") this.fail(res.status, res.body);
+      // 하나도 안 늘었으면 쉬지 않고 같은 조각을 되풀이하지 않게 실패로 센다
+      if (res.body.offset <= base) throw new Error("stuck");
       job.attempts = 0; // 진행이 있었으니 재시도 횟수 초기화
-      offset = res.body.offset as number;
+      offset = res.body.offset;
       this.progress(key, offset / file.size);
     }
   }
@@ -286,6 +396,7 @@ function waitForRetry(seconds: number, signal: AbortSignal): Promise<void> {
 
 // 채팅과 파일 보기가 같이 쓴다 — 올리는 중에 다른 보기로 넘어가도 진행이 그대로 보이고 취소할 수 있다
 const queue = new UploadQueue();
+beforeLogin(queue.keepNow);
 
 const EMPTY: Upload[] = [];
 
@@ -296,11 +407,21 @@ export function useUploads(device: string, onDone: (done: UploadDone) => void, f
     queue.configure(device, onDone, folderId);
   });
 
+  const toast = useToast();
+  useEffect(() => {
+    void queue.restore().then((n) => n > 0 && toast(`올리다 만 파일 ${n}개를 이어서 올릴게`));
+    // 다른 앱으로 넘어가면 언제 꺼질지 모른다 — 기다리지 않고 바로 맡긴다. 돌아왔을 때는 쓰다 만 것을 다시
+    const onSwitch = () => void queue.keepAll();
+    document.addEventListener("visibilitychange", onSwitch);
+    return () => document.removeEventListener("visibilitychange", onSwitch);
+  }, [toast]);
+
   // 보내는 중에 탭을 닫으려 하면 확인
   const busy = uploads.some((u) => u.status !== "error");
   useEffect(() => {
     if (!busy) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    // 로그인 화면으로 가는 것은 막지 않는다 — 파일은 맡겨 뒀다
+    const warn = (e: BeforeUnloadEvent) => !goingLogin() && e.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [busy]);

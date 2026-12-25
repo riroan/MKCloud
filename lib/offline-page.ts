@@ -43,7 +43,7 @@ form button{min-height:2.75rem;padding:.5rem 1.1rem;border:0;border-radius:999px
 <p class="dim" id="wait" role="status"></p>
 </main>
 <form id="form">
-<textarea id="text" rows="1" maxlength="20000" placeholder="메시지" aria-label="메시지"></textarea>
+<textarea id="text" rows="1" placeholder="메시지" aria-label="메시지"></textarea>
 <button type="submit">담기</button>
 </form>
 <script>
