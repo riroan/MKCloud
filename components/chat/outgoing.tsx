@@ -17,33 +17,33 @@ import { cn } from "@/lib/utils";
 export function PendingBubble({ note, onRetry, onDiscard }: { note: PendingNote; onRetry: () => void; onDiscard: () => void }) {
   const failed = note.status === "failed";
   return (
-    <div className="bubble-in mt-1 flex flex-row-reverse items-end gap-1.5">
-      <div className="flex min-w-0 max-w-[82%] flex-col items-end sm:max-w-md">
-        <div className={cn("rounded-[1.125rem] rounded-br-md bg-bubble px-3.5 py-2.5 transition-opacity", !failed && "opacity-70")}>
+    <div className="bubble-in mt-1 flex flex-col items-end">
+      <div className="flex w-full flex-row-reverse items-end gap-1.5">
+        <div className={cn("min-w-0 max-w-[82%] rounded-[1.125rem] rounded-br-md bg-bubble px-3.5 py-2.5 transition-opacity sm:max-w-md", !failed && "opacity-70")}>
           <p className="line-clamp-[12] whitespace-pre-wrap break-words text-body-s leading-relaxed [overflow-wrap:anywhere]">{note.text}</p>
         </div>
-        <p role="status" className={cn("mt-1 px-1 text-micro", failed ? "text-danger" : "text-text-4")}>
-          {!failed
-            ? "보내는 중…"
-            : note.rejected === "quota_exceeded"
-              ? "저장 공간이 부족해서 못 보냈어"
-              : note.rejected
-                ? note.text.length > TEXT_MAX
-                  ? "글이 너무 길어 — 파일로 보내줘"
-                  : "보내지 못했어"
-                : "보내지 못했어 — 연결되면 다시 보낼게"}
-        </p>
+        {failed && (
+          <div className="mb-1.5 flex shrink-0 items-center">
+            <button type="button" aria-label="다시 보내기" title="다시 보내기" className={iconButtonClass} onClick={onRetry}>
+              <RotateCw className="h-4 w-4" aria-hidden />
+            </button>
+            <button type="button" aria-label="보내지 않고 지우기" title="보내지 않고 지우기" className={iconButtonClass} onClick={onDiscard}>
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          </div>
+        )}
       </div>
-      {failed && (
-        <div className="mb-6 flex items-center">
-          <button type="button" aria-label="다시 보내기" title="다시 보내기" className={iconButtonClass} onClick={onRetry}>
-            <RotateCw className="h-4 w-4" aria-hidden />
-          </button>
-          <button type="button" aria-label="보내지 않고 지우기" title="보내지 않고 지우기" className={iconButtonClass} onClick={onDiscard}>
-            <X className="h-4 w-4" aria-hidden />
-          </button>
-        </div>
-      )}
+      <p role="status" className={cn("mt-1 px-1 text-micro", failed ? "text-danger" : "text-text-4")}>
+        {!failed
+          ? "보내는 중…"
+          : note.rejected === "quota_exceeded"
+            ? "저장 공간이 부족해서 못 보냈어"
+            : note.rejected
+              ? note.text.length > TEXT_MAX
+                ? "글이 너무 길어 — 파일로 보내줘"
+                : "보내지 못했어"
+              : "보내지 못했어 — 연결되면 다시 보낼게"}
+      </p>
     </div>
   );
 }
