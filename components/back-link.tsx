@@ -36,8 +36,7 @@ export function BackLink() {
       aria-label="뒤로"
       className={iconButtonClass}
       onNavigate={(e) => {
-        // 뒤로 간 것도 옮긴 것으로 세니, 브라우저가 알려 주면 정말 앞 화면이 있는지도 본다 (없으면 앱 밖으로 나간다)
-        if (hops === 0 || (window as { navigation?: { canGoBack: boolean } }).navigation?.canGoBack === false) return;
+        if (hops === 0) return;
         e.preventDefault();
         const from = location.href;
         router.back();
