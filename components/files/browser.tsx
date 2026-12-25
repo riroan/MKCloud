@@ -22,7 +22,6 @@ import {
   Pencil,
   Play,
   Plus,
-  RotateCw,
   Search,
   SlidersHorizontal,
   Star,
@@ -31,6 +30,7 @@ import {
 } from "lucide-react";
 import { api, downloadUrl, setDownloadDrag } from "@/components/items/api";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
+import { UploadPanel } from "./upload-panel";
 import { SelectionBar } from "@/components/items/selection-bar";
 import { placeDropped } from "@/components/items/drop-upload";
 import { ItemMenu, keepDialogFocus, menuContentClass, menuItemClass, useContextMenu } from "@/components/items/item-menu";
@@ -54,7 +54,7 @@ import { useToast } from "@/components/ui/toast";
 import { opensInApp } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { folderPathLabel, folderTrail, type FolderItem } from "@/lib/folders";
-import { formatBytes, formatDate, formatEta, itemTitle } from "@/lib/format";
+import { formatBytes, formatDate, itemTitle } from "@/lib/format";
 import { excerpt, searchTerms } from "@/lib/search";
 import { cn } from "@/lib/utils";
 
@@ -812,51 +812,7 @@ export function Browser({
         )}
       </main>
 
-      {/* 올리는 중 */}
-      {uploads.length > 0 && (
-        <div className="fixed bottom-4 right-[max(1rem,env(safe-area-inset-right))] z-30 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-line-2 bg-overlay shadow-float pb-safe">
-          <p className="border-b border-line px-3 py-2 text-caption font-semibold">올리는 중 {uploads.length}개</p>
-          <ul className="max-h-48 overflow-y-auto">
-            {uploads.map((u) => (
-              <li key={u.key} className="relative flex items-center gap-2 px-3 py-2">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-caption">{u.name}</p>
-                  <p className={cn("text-micro tabular-nums", u.status === "error" ? "text-danger" : "text-text-3")}>
-                    {u.status === "error"
-                      ? u.error
-                      : u.status === "queued"
-                        ? "대기 중"
-                        : u.status === "waiting"
-                          ? `연결을 기다리는 중 ${Math.round(u.progress * 100)}%`
-                          : `${Math.round(u.progress * 100)}%`}{" "}
-                    ·{" "}
-                    {formatBytes(u.size)}
-                    {u.status === "uploading" && u.eta && u.eta >= 5 ? ` · ${formatEta(u.eta)} 남음` : ""}
-                  </p>
-                </div>
-                {u.status === "error" && (
-                  <button type="button" aria-label="다시 올리기" className={iconButtonClass} onClick={() => retry(u.key)}>
-                    <RotateCw className="w-4 h-4" aria-hidden />
-                  </button>
-                )}
-                <button type="button" aria-label="취소" className={iconButtonClass} onClick={() => cancel(u.key)}>
-                  <X className="w-4 h-4" aria-hidden />
-                </button>
-                <div
-                  role="progressbar"
-                  aria-label={`${u.name} 올리는 중`}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={Math.round(u.progress * 100)}
-                  className="absolute inset-x-0 bottom-0 h-0.5 bg-black/20"
-                >
-                  <div className={cn("h-full", u.status === "error" ? "bg-danger" : "bg-accent")} style={{ width: `${u.progress * 100}%` }} />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {uploads.length > 0 && <UploadPanel uploads={uploads} raised={picked.length > 0} onRetry={retry} onCancel={cancel} />}
 
       {/* 선택한 항목에 한 번에 */}
       {picked.length > 0 && <SelectionBar picked={picked} actions={actions} onAll={picked.length < list.length ? selectAll : undefined} onClear={clearSelection} />}
