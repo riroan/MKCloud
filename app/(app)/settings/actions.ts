@@ -1,11 +1,10 @@
 "use server";
 
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { hashPassword, signSession, verifyPassword } from "@/lib/auth";
 import { requireUserIdOrLogin } from "@/lib/auth-server";
 import { prisma } from "@/lib/db";
-import { clearSessionCookie, setSessionCookie } from "@/lib/session-cookie";
+import { setSessionCookie } from "@/lib/session-cookie";
 
 export type PasswordState = { error: string | null; done?: boolean };
 
@@ -30,12 +29,4 @@ export async function changePasswordAction(_prev: PasswordState, formData: FormD
   });
   await setSessionCookie(await signSession({ sub: String(updated.id), email: updated.email, ver: updated.sessionVersion }));
   return { error: null, done: true };
-}
-
-// 모든 기기에서 로그아웃 (폰을 잃어버렸을 때) — 이 기기 포함
-export async function logoutEverywhereAction() {
-  const userId = await requireUserIdOrLogin();
-  await prisma.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 } } });
-  await clearSessionCookie();
-  redirect("/login");
 }

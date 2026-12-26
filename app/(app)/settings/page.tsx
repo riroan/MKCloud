@@ -2,7 +2,6 @@ import { Trash2 } from "lucide-react";
 import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
-import { logoutAction } from "../actions";
 import { LogoutEverywhere } from "./logout-everywhere";
 import { NotifyToggle } from "./notify-toggle";
 import { PasswordForm } from "./password-form";
@@ -135,7 +134,7 @@ export default async function SettingsPage() {
         <Section title="계정">
           <p className="mb-3 text-body-s text-text-2">{email}</p>
           <div className="flex flex-wrap gap-2">
-            <form action={logoutAction}>
+            <form action="/logout" method="post">
               <Button type="submit" variant="tonal">
                 로그아웃
               </Button>
