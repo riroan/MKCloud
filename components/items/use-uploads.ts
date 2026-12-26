@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { keepAwake } from "./keep-awake";
 import { releaseUploadPreview } from "./local-previews";
 import { forgetFile, keepFile, keepProgress, newUploadId, takeOver } from "./upload-store";
 import { useToast } from "@/components/ui/toast";
 import { beforeLogin, goingLogin, goLogin } from "@/lib/go-login";
 import type { FileItem } from "@/lib/files";
+import { quoted } from "@/lib/format";
 
 export type Upload = {
   key: number;
@@ -22,13 +23,39 @@ export type Upload = {
   photo?: File;
 };
 
-export type UploadDone = { item: FileItem; duplicate: boolean };
+export type UploadDone = { item: FileItem; duplicate: boolean; /** 휴지통에 있던 것을 되살렸다 */ restored?: boolean };
+
+const GATHER_MS = 8000;
+
+/** 이미 있는 파일을 올렸다고 알린다. 여러 개를 다시 보내면 하나로 모아서 — 하나씩 뜨면 폰 화면을 다 덮는다 */
+export function useDuplicateToast(onShow?: (item: FileItem) => void) {
+  const toast = useToast();
+  const gathered = useRef({ at: 0, same: 0, restored: 0 });
+  return (item: FileItem, restored?: boolean) => {
+    const g = Date.now() - gathered.current.at < GATHER_MS ? gathered.current : { at: 0, same: 0, restored: 0 };
+    gathered.current = { at: Date.now(), same: g.same + (restored ? 0 : 1), restored: g.restored + (restored ? 1 : 0) };
+    const { same, restored: back } = gathered.current;
+    const text =
+      same + back === 1
+        ? restored
+          ? `${quoted(item.name, "은", "는")} 휴지통에 있던 파일이라 되살렸어`
+          : `${quoted(item.name, "은", "는")} 이미 있는 파일이야 — 새로 올리지 않았어`
+        : [same && `${same}개는 이미 있는 파일이라 새로 올리지 않았어`, back && `${back}개는 휴지통에 있던 거라 되살렸어`].filter(Boolean).join(" · ");
+    toast(text, "ok", onShow && { label: "보기", onClick: () => onShow(item) }, "duplicate");
+  };
+}
+
+// 저장은 됐는데 답을 못 들어 다시 보내면 "이미 있다" 고 온다 — 방금 만들어진 것이면 내가 올린 그것이다
+const JUST_NOW_MS = 10 * 60_000;
 
 // 한 번에 이만큼. 무턱대고 나란히 보내면 작은 쪽이 먼저 끝나 사진 순서가 뒤바뀐다 — 앞 파일보다 먼저 끝날 수
 // 없을 때만 다음 것을 겹쳐 시작한다 (pump). 회선은 쉬지 않고 순서도 지켜진다
 const CONCURRENCY = 3;
 // 이보다 큰 파일은 조각으로 나눠 올린다 — 끊겨도 받은 데서 이어 올릴 수 있게
 const CHUNKED_FROM = 8 * 1024 * 1024;
+// 조각마다 답을 기다리는 동안 회선이 논다 — 금방 끝나면 다음 조각을 두 배로 키운다. 끊겨도 받은 데까지는 서버에 남아 잃는 것은 없다
+const CHUNK_MAX = 64 * 1024 * 1024;
+const GROW_UNDER_MS = 2000;
 // 끊겼을 때 다시 시도하는 간격 (초). 다 쓰면 오류로 두고 사용자가 다시 누르게 한다
 const RETRY_DELAYS = [1, 2, 4, 8, 15, 30, 30, 30];
 
@@ -48,7 +75,11 @@ type Job = {
   /** 조각 업로드의 서버 쪽 id — 있으면 이어 올릴 수 있다 */
   uploadId?: string;
   chunkSize?: number;
+  /** 조각을 키웠다가 끊겼다 — 앞단이 큰 요청을 끊는 곳일 수 있으니 이 파일은 더 키우지 않는다 */
+  steady?: boolean;
   attempts: number;
+  /** 한 번이라도 끊겨 다시 보냈거나, 앱이 꺼졌다 이어 올리는 것 */
+  resent?: boolean;
   /** 지금 올리는 중이면 아직 못 보낸 바이트 (0: 다 보내고 답을 기다린다) */
   left?: number;
   /** 끊겨서 다시 시도하기를 기다리는 중 */
@@ -194,7 +225,7 @@ class UploadQueue {
     if (this.restored) return 0;
     this.restored = true;
     const kept = await takeOver();
-    if (kept.length) this.enqueue(kept.map((k) => ({ ...k, kept: "saved", attempts: 0 })));
+    if (kept.length) this.enqueue(kept.map((k) => ({ ...k, kept: "saved", attempts: 0, resent: true })));
     return kept.length;
   };
 
@@ -250,6 +281,7 @@ class UploadQueue {
     this.patch(key, { status: "uploading" });
     try {
       const done = isLarge(job) ? await this.sendChunked(key, job, abort.signal) : await this.sendWhole(key, job, abort.signal);
+      if (done.duplicate && !done.restored && job.resent && Date.now() - +new Date(done.item.createdAt) < JUST_NOW_MS) done.duplicate = false;
       this.active.delete(key);
       // 미리보기를 먼저 넘긴다 — 말풍선이 그려질 때 이미 있어야 깜빡이지 않는다
       releaseUploadPreview(job.file, done.duplicate ? undefined : done.item.id);
@@ -269,6 +301,7 @@ class UploadQueue {
   private async retryLater(key: number, job: Job, signal: AbortSignal) {
     this.rates.delete(key); // 끊긴 동안은 속도에 넣지 않는다
     this.patch(key, { status: "waiting", eta: undefined });
+    job.resent = true;
     const seconds = RETRY_DELAYS[job.attempts++];
     job.asleep = true;
     this.pump();
@@ -309,6 +342,13 @@ class UploadQueue {
     throw new Fatal(ERRORS[String(body?.error)] ?? "보내지 못했어");
   }
 
+  /** 줄 서 있는 사이 다른 기기에서 그 폴더를 지웠다 — 버리지 않고 폴더 밖에 담는다 */
+  private folderGone(job: Job, body: Record<string, unknown> | null) {
+    if (body?.error !== "folder_not_found" || job.folderId === null) return false;
+    job.folderId = null;
+    return true;
+  }
+
   private async sendWhole(key: number, job: Job, signal: AbortSignal): Promise<UploadDone> {
     const params = new URLSearchParams({ name: job.file.name, type: job.file.type, device: this.device });
     if (job.folderId !== null) params.set("folderId", String(job.folderId));
@@ -321,6 +361,7 @@ class UploadQueue {
       job.left = 0;
       this.pump();
     });
+    if (this.folderGone(job, res.body)) return this.sendWhole(key, job, signal);
     if (res.status !== 201 || !res.body?.item) this.fail(res.status, res.body);
     return res.body as unknown as UploadDone;
   }
@@ -336,6 +377,7 @@ class UploadQueue {
         signal,
       });
       const body = await res.json().catch(() => null);
+      if (this.folderGone(job, body)) return this.sendChunked(key, job, signal);
       if (!res.ok) this.fail(res.status, body);
       job.uploadId = body.id;
       job.chunkSize = body.chunkSize;
@@ -344,7 +386,7 @@ class UploadQueue {
       // 이어 올리기: 서버가 어디까지 받았는지 묻는다
       const res = await fetch(`/api/uploads/${job.uploadId}`, { signal, cache: "no-store" });
       if (res.status === 404) {
-        // 서버에 남은 게 없다 (하루 넘게 방치됐거나 서버가 바뀜) → 처음부터
+        // 서버에 남은 게 없다 (며칠 방치됐거나 서버가 바뀜) → 처음부터
         job.uploadId = undefined;
         return this.sendChunked(key, job, signal);
       }
@@ -354,16 +396,27 @@ class UploadQueue {
       offset = body.offset;
     }
 
-    const chunkSize = job.chunkSize ?? CHUNKED_FROM;
+    const small = job.chunkSize ?? CHUNKED_FROM;
+    let chunkSize = small;
+    let max = job.steady ? small : CHUNK_MAX;
     for (;;) {
       const chunk = file.slice(offset, offset + chunkSize);
       const base = offset;
+      const began = performance.now();
       const res = await this.send("PATCH", `/api/uploads/${job.uploadId}?offset=${offset}`, chunk, signal, (loaded) =>
         this.progress(key, (base + loaded) / file.size),
-      );
+      ).catch((e) => {
+        if (chunkSize > small) job.steady = true;
+        throw e;
+      });
       if (res.status === 201 && res.body?.item) return res.body as unknown as UploadDone;
       if (res.status === 409 && typeof res.body?.offset === "number") {
         offset = res.body.offset; // 서버가 가진 위치로 맞춘다
+        continue;
+      }
+      if (res.status === 413 && !res.body?.error && chunkSize > small) {
+        // 앞단 프록시가 요청 크기를 막아 둔 곳 — 키우지 않고 간다
+        chunkSize = max = small;
         continue;
       }
       if (res.status !== 200 || typeof res.body?.offset !== "number") this.fail(res.status, res.body);
@@ -371,6 +424,7 @@ class UploadQueue {
       if (res.body.offset <= base) throw new Error("stuck");
       job.attempts = 0; // 진행이 있었으니 재시도 횟수 초기화
       offset = res.body.offset;
+      if (performance.now() - began < GROW_UNDER_MS) chunkSize = Math.min(chunkSize * 2, max);
       this.progress(key, offset / file.size);
     }
   }

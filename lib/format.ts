@@ -26,6 +26,10 @@ export function formatEta(seconds: number): string {
 }
 
 const SEOUL = "Asia/Seoul";
+const SEOUL_OFFSET_MIN = 540;
+
+/** 서버의 시간대로 읽었을 때 한국 시각이 나오는 값 — 시간대 없이 시각만 적는 곳(zip)에 */
+export const asSeoulClock = (d: Date) => new Date(+d + (SEOUL_OFFSET_MIN + d.getTimezoneOffset()) * 60_000);
 // toLocaleString 은 부를 때마다 포맷터를 새로 만들어 수십 배 느리다 — 목록에서 수백 번 부르므로 하나씩만 만들어 쓴다
 const lazy = (locale: string, options: Intl.DateTimeFormatOptions) => {
   let f: Intl.DateTimeFormat | undefined;
@@ -36,6 +40,7 @@ const hm = lazy("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
 const monthDay = lazy("ko-KR", { month: "long", day: "numeric" });
 const shortYmd = lazy("ko-KR", { year: "numeric", month: "numeric", day: "numeric" });
 const monthDayWeekday = lazy("ko-KR", { month: "long", day: "numeric", weekday: "long" });
+const full = lazy("ko-KR", { dateStyle: "long", timeStyle: "short" });
 const longYmd = lazy("ko-KR", { year: "numeric", month: "long", day: "numeric" });
 
 /** "오늘 14:05" · "어제" · "3월 2일" · "2023. 3. 2." (Asia/Seoul 기준) */
@@ -47,6 +52,19 @@ export function formatDate(iso: string, now = new Date()): string {
   if (key === ymd(new Date(now.getTime() - 86_400_000))) return "어제";
   return key.slice(0, 4) === today.slice(0, 4) ? monthDay(d) : shortYmd(d);
 }
+
+/** "2026년 12월 27일 오전 6:43" — 언제까지인지처럼 시각까지 알아야 할 때 */
+export const fullDate = (iso: string) => full(new Date(iso));
+
+// 받침으로 끝나는지. 한글이 아니면 읽는 소리로 — 숫자(영일삼육칠팔)와 L·M·N·R
+const closed = (word: string) => {
+  const last = word.normalize("NFC").at(-1) ?? "";
+  const code = last.charCodeAt(0) - 0xac00;
+  return code >= 0 && code < 11172 ? code % 28 !== 0 : /[013678lmnr]/i.test(last);
+};
+
+/** 따옴표로 묶은 이름에 맞는 조사를 붙인다: quoted("사진", "을", "를") → "사진"을 */
+export const quoted = (word: string, withFinal: string, without: string) => `"${word}"${closed(word) ? withFinal : without}`;
 
 /** 날짜 구분선용 키 ("2026-12-10", Asia/Seoul 기준) */
 export function dayKey(iso: string): string {

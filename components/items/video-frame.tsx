@@ -69,7 +69,7 @@ export function VideoFrame({ item, size = "md", className, style, onError }: { i
     <>
       {poster ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img ref={posterRef} src={posterUrl} alt="" loading="lazy" style={style} className={`bg-elevated ${cover}`} onError={onPosterError} />
+        <img draggable={false} ref={posterRef} src={posterUrl} alt="" loading="lazy" style={style} className={`bg-elevated ${cover}`} onError={onPosterError} />
       ) : near ? (
         <video
           src={`${downloadUrl(item.id, true)}#t=0.5`}

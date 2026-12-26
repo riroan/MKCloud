@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { loginAction, type LoginState } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -11,7 +12,12 @@ export function LoginForm({ nextPath, initialError }: { nextPath?: string; initi
   const [password, setPassword] = useState("");
   const [state, formAction, pending] = useActionState(
     async (prev: LoginState, fd: FormData) => {
-      const result = await loginAction(prev, fd);
+      // 연결이 끊겨 있으면 던진다 — 그냥 두면 쓰던 화면이 오류 화면으로 바뀐다
+      const result = await loginAction(prev, fd).catch((e) => {
+        unstable_rethrow(e);
+        return null;
+      });
+      if (!result) return { error: "연결하지 못했어. 인터넷을 확인하고 다시 해줘." };
       if (result.error) setPassword("");
       return result;
     },

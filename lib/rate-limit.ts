@@ -28,6 +28,12 @@ export function rateLimitHit(key: string, windowMs: number, now = Date.now()) {
   }
 }
 
+/** 맞는 것으로 밝혀진 시도를 도로 뺀다. 확인하기 전에 먼저 세어야 한꺼번에 보낸 것들이 다 통과하지 않는다 */
+export function rateLimitUndo(key: string) {
+  const b = buckets.get(key);
+  if (b) b.count -= 1;
+}
+
 export function rateLimitReset(key: string) {
   buckets.delete(key);
 }

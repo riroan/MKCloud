@@ -4,9 +4,11 @@ import { Chat } from "@/components/chat/chat";
 import { requireUserIdOrLogin } from "@/lib/auth-server";
 import { prisma } from "@/lib/db";
 import { FILE_SELECT, getUsage, listFolders, listStamp, readStart, toFileItem } from "@/lib/files";
+import { searchWhere } from "@/lib/search";
 
 const PAGE = 100;
-const KINDS = ["image", "video", "audio", "doc", "archive", "code", "other", "note"];
+// starred: 종류는 아니지만 같은 자리에서 고른다
+const KINDS = ["starred", "image", "video", "audio", "doc", "archive", "code", "other", "note"];
 
 // "채팅에서 보기"(?at=) 로 열면 그 항목 앞뒤로 이만큼씩
 const AROUND = 60;
@@ -19,6 +21,10 @@ const MOST_FILTERED = 20_000;
 const count = (value: string | undefined, min: number, max = MOST) => Math.min(Math.max(Number.parseInt(value ?? "", 10) || min, min), max);
 
 // 홈 — 나에게 보내는 채팅방. 최근 PAGE 개를 오래된 순(아래가 최신)으로.
+// 도중에 끊겨 끝의 스크립트가 오지 않아도 받은 데까지는 보이게
+const OPENING =
+  'document.documentElement.dataset.opening="";addEventListener("DOMContentLoaded",()=>delete document.documentElement.dataset.opening)';
+
 export default async function HomePage({ searchParams }: { searchParams: SearchParams }) {
   const userId = await requireUserIdOrLogin();
   const params = await searchParams;
@@ -33,11 +39,11 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   const where = {
     userId,
     deletedAt: null,
-    ...(kind ? { kind } : {}),
-    ...(q ? { OR: [{ name: { contains: q } }, { text: { contains: q } }] } : {}),
+    ...(kind === "starred" ? { starred: true } : kind ? { kind } : {}),
+    ...searchWhere(q),
   };
   const asOf = readStart();
-  const [rows, newer, usage, stamp, folders, kinds] = await Promise.all([
+  const [rows, newer, usage, stamp, folders, kinds, starred] = await Promise.all([
     prisma.file.findMany({
       where: { ...where, ...(at && { id: { lte: at } }) },
       select: FILE_SELECT,
@@ -49,6 +55,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
     listStamp(userId),
     listFolders(userId),
     prisma.file.groupBy({ by: ["kind"], where: { userId, deletedAt: null } }),
+    prisma.file.findFirst({ where: { userId, deletedAt: null, starred: true }, select: { id: true } }),
   ]);
   const hasMore = rows.length > limit;
   const items = [...rows.slice(0, limit).reverse(), ...newer.slice(0, after)].map(toFileItem);
@@ -63,11 +70,13 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
 
   return (
     <>
+      {/* 느린 연결에서는 옛 항목부터 조금씩 도착한다 — 다 와서 자리를 잡을 때까지 대화는 감춘다 (globals.css [data-opening]) */}
+      {firstLoad && <script dangerouslySetInnerHTML={{ __html: OPENING }} />}
       <AppHeader view="chat" />
       <Chat
         items={items}
         folders={folders}
-        kinds={kinds.map((k) => k.kind)}
+        kinds={[...(starred ? ["starred"] : []), ...kinds.map((k) => k.kind)]}
         usage={usage}
         stamp={stamp}
         asOf={asOf}
@@ -84,9 +93,9 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
       {firstLoad && (
         <script
           dangerouslySetInnerHTML={{
-            __html: at
+            __html: "delete document.documentElement.dataset.opening;" + (at
               ? `[...document.querySelectorAll("main [data-keep]")].findLast(e=>e.dataset.keep<=${at})?.scrollIntoView({block:"center"})`
-              : "scrollTo(0,document.documentElement.scrollHeight)",
+              : "scrollTo(0,document.documentElement.scrollHeight)"),
           }}
         />
       )}

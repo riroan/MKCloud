@@ -1,12 +1,20 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { changePasswordAction, type PasswordState } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
 export function PasswordForm({ email }: { email: string }) {
-  const [state, formAction, pending] = useActionState<PasswordState, FormData>(changePasswordAction, { error: null });
+  const [state, formAction, pending] = useActionState<PasswordState, FormData>(
+    (prev, fd) =>
+      changePasswordAction(prev, fd).catch((e) => {
+        unstable_rethrow(e);
+        return { error: "연결하지 못했어. 인터넷을 확인하고 다시 해줘." };
+      }),
+    { error: null },
+  );
   const [open, setOpen] = useState(false);
   // 바꾸고 나면 다시 접는다. 결과는 접힌 채로 보인다
   const [seen, setSeen] = useState(state);

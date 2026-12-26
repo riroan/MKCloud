@@ -4,6 +4,7 @@ import { memo, useState } from "react";
 import { ArrowUpRight, Copy, Download, Folder, Globe, Laptop, Link2, Play, Smartphone, Star } from "lucide-react";
 import { Highlight } from "@/components/highlight";
 import { KindIcon } from "@/components/kind-icon";
+import { PickMark } from "./pick-mark";
 import { useBroken } from "@/components/items/use-broken";
 import { downloadUrl, pdfLinkProps, setDownloadDrag } from "@/components/items/api";
 import { SaveToPhone, SHARE_LIMIT } from "@/components/items/save-to-phone";
@@ -15,6 +16,7 @@ import { iconButtonClass } from "@/components/ui/button";
 import { previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { sameItemProps } from "@/lib/same-item";
+import { excerpt } from "@/lib/search";
 import { formatBytes, soleLink, splitLinks, timeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -28,6 +30,9 @@ function photoBox(item: FileItem): { width: string; aspectRatio: number } {
   return { width: `${rem.toFixed(2)}rem`, aspectRatio: ratio };
 }
 
+/** n 번째 줄이 시작하는 자리 (줄이 모자라면 끝) */
+const nthLine = (text: string, n: number) => text.split("\n", n).join("\n").length;
+
 // 타임라인의 한 항목. 지금 보는 기기에서 보낸 건 오른쪽, 다른 기기에서 온 건 왼쪽.
 export const Bubble = memo(function Bubble({
   item,
@@ -39,6 +44,8 @@ export const Bubble = memo(function Bubble({
   head,
   tail,
   onShowInChat,
+  selected,
+  onPick,
 }: {
   item: FileItem;
   mine: boolean;
@@ -53,6 +60,9 @@ export const Bubble = memo(function Bubble({
   tail: boolean;
   /** 메뉴에 "채팅에서 보기" — 걸러 보는 중일 때 */
   onShowInChat?: (id: number) => void;
+  /** 여러 개 고르는 중에 골라졌는지 */
+  selected: boolean;
+  onPick: (ids: number[]) => void;
 }) {
   const isNote = item.text !== null;
   const preview = isNote ? null : previewKind(item.name);
@@ -60,6 +70,8 @@ export const Bubble = memo(function Bubble({
   // 긴 메모는 접어 두고 "더 보기" 로 펼친다 — 타임라인이 한 메모로 길게 늘어지지 않게
   const long = isNote && (item.text!.length > 600 || item.text!.split("\n").length > 12);
   const [expanded, setExpanded] = useState(false);
+  // 접힌 데서 검색어와 맞았으면 그 언저리부터 보여준다
+  const shown = isNote ? ((long && !expanded && excerpt(item.text!, query, Math.min(300, nthLine(item.text!, 10)))) || item.text!) : "";
   // 방금 이 기기에서 올린 사진이면 서버 썸네일이 뜰 때까지 원본을 깔아 둔다
   const [local] = useState(() => localPreview(item.id));
   // 크기를 아는 사진이면 그림이 있는 것이다 — 못 받은 건 연결 탓이니 자리를 비워 두고 기다린다 (돌아왔을 때 밀리지 않게)
@@ -98,7 +110,7 @@ export const Bubble = memo(function Bubble({
           long && !expanded && "line-clamp-[12]",
         )}
       >
-        {splitLinks(item.text!).map((part, i) =>
+        {splitLinks(shown).map((part, i) =>
           part.type === "link" ? (
             <a key={i} href={part.value} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">
               {part.value}
@@ -163,24 +175,53 @@ export const Bubble = memo(function Bubble({
   return (
     <div
       data-keep={item.id}
+      data-pick={item.id}
       onContextMenu={onContextMenu}
-      className={cn("group flex items-end gap-1.5", head ? "mt-4" : "mt-1", mine ? "flex-row-reverse" : "flex-row", fresh && "bubble-in")}
+      className={cn("group flex flex-col", head ? "mt-4" : "mt-1", mine ? "items-end" : "items-start", fresh && "bubble-in")}
     >
-      <div className={cn("flex min-w-0 max-w-[82%] flex-col sm:max-w-md", mine ? "items-end" : "items-start")}>
+      <div className={cn("flex w-full items-end gap-1.5", mine && "flex-row-reverse")}>
         <div
           // 파일은 끌어서 바탕화면·파인더에 놓으면 원본이 받아진다 (사진도 썸네일이 아니라 원본)
           draggable={!isNote}
           onDragStart={isNote ? undefined : (e) => setDownloadDrag(e, item)}
           className={cn(
-            "min-w-0 max-w-full overflow-hidden rounded-[1.125rem] border",
+            "min-w-0 max-w-[82%] overflow-hidden rounded-[1.125rem] border sm:max-w-md",
+            selected && "picked",
             mine ? "border-transparent bg-bubble" : "border-line bg-surface",
             tail && (mine ? "rounded-br-md" : "rounded-bl-md"),
           )}
         >
           {body}
         </div>
-        {hasMeta && (
-        <p className="mt-1 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 text-micro tabular-nums text-text-4" suppressHydrationWarning>
+
+        {/* 빠른 동작: 글은 복사, 파일은 내려받기. 한 번만 누르면 되게 항상 보인다. 좌우 어느 쪽이든 말풍선 바로 옆에. */}
+        <div className={cn("bubble-tools relative mb-1.5 flex shrink-0 items-center", mine && "flex-row-reverse")}>
+          {isNote ? (
+            <button type="button" aria-label="복사" title="복사" className={iconButtonClass} onClick={() => actions.copy(item)}>
+              <Copy className="w-4 h-4" aria-hidden />
+            </button>
+          ) : (
+            <>
+              {/* 폰에서는 사진 앱에 바로 저장 (내려받기는 '파일' 앱으로 간다) */}
+              {(item.kind === "image" || item.kind === "video") && <SaveToPhone items={[item]} />}
+              <a
+                href={downloadUrl(item.id)}
+                download={item.name}
+                aria-label="내려받기"
+                title="내려받기"
+                // 폰에서 사진·영상은 위의 저장 버튼이면 된다 (아주 큰 건 그 버튼이 없다) — 내려받기는 ⋯ 안에 있다
+                className={cn(iconButtonClass, (item.kind === "image" || item.kind === "video") && item.size <= SHARE_LIMIT && "pointer-coarse:hidden")}
+              >
+                <Download className="w-4 h-4" aria-hidden />
+              </a>
+            </>
+          )}
+          <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} showLocation showInChat={!!onShowInChat} onShowInChat={onShowInChat} onPick={() => onPick([item.id])} {...menu} />
+          <PickMark on={selected} label={isNote ? item.text!.slice(0, 40) : item.name} className={cn("absolute bottom-1", mine ? "right-1" : "left-1")} />
+        </div>
+      </div>
+      {hasMeta && (
+        <p className="mt-1 flex max-w-[82%] flex-wrap items-center sm:max-w-md gap-x-1.5 gap-y-0.5 px-1 text-micro tabular-nums text-text-4" suppressHydrationWarning>
           {tail && (
             <>
               <DeviceIcon className="w-3 h-3" aria-label={item.device === "mobile" ? "폰에서" : "컴퓨터에서"} />
@@ -202,33 +243,7 @@ export const Bubble = memo(function Bubble({
             </span>
           )}
         </p>
-        )}
-      </div>
-
-      {/* 빠른 동작: 글은 복사, 파일은 내려받기. 한 번만 누르면 되게 항상 보인다. 좌우 어느 쪽이든 말풍선 바로 옆에. */}
-      <div className={cn("bubble-tools flex shrink-0 items-center", mine && "flex-row-reverse", hasMeta ? "mb-6" : "mb-1")}>
-        {isNote ? (
-          <button type="button" aria-label="복사" title="복사" className={iconButtonClass} onClick={() => actions.copy(item)}>
-            <Copy className="w-4 h-4" aria-hidden />
-          </button>
-        ) : (
-          <>
-            {/* 폰에서는 사진 앱에 바로 저장 (내려받기는 '파일' 앱으로 간다) */}
-            {(item.kind === "image" || item.kind === "video") && <SaveToPhone items={[item]} />}
-            <a
-              href={downloadUrl(item.id)}
-              download={item.name}
-              aria-label="내려받기"
-              title="내려받기"
-              // 폰에서 사진·영상은 위의 저장 버튼이면 된다 (아주 큰 건 그 버튼이 없다) — 내려받기는 ⋯ 안에 있다
-              className={cn(iconButtonClass, (item.kind === "image" || item.kind === "video") && item.size <= SHARE_LIMIT && "pointer-coarse:hidden")}
-            >
-              <Download className="w-4 h-4" aria-hidden />
-            </a>
-          </>
-        )}
-        <ItemMenu item={item} actions={actions} align={mine ? "end" : "start"} showLocation showInChat={!!onShowInChat} onShowInChat={onShowInChat} {...menu} />
-      </div>
+      )}
     </div>
   );
 }, sameItemProps);

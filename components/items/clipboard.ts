@@ -19,11 +19,23 @@ function legacyCopy(text: string): boolean {
   return ok;
 }
 
+/** ⌘C 를 글자 고르기 없이 눌렀는지 — 고른 글자가 있거나 쓰던 글이 있으면 원래 하던 대로 둔다 */
+export function isBareCopy(e: KeyboardEvent): boolean {
+  // 한글 입력 상태에서는 key 가 "ㅊ" 로 올 수 있다 (라틴 글자면 자판 배열을 따른다)
+  const c = e.key.toLowerCase() === "c" || (e.code === "KeyC" && !/^[a-z]$/i.test(e.key));
+  if (!c || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.repeat) return false;
+  if (!window.getSelection()?.isCollapsed) return false;
+  const field = (e.target as Element).closest?.<HTMLInputElement>("input:not([type=checkbox]), textarea");
+  if (field && field.value !== "") return false;
+  return !document.querySelector('[role="dialog"], [role="menu"]');
+}
+
 /** 사진을 클립보드에 — 브라우저가 받아 주는 그림 형식은 PNG 뿐이라 PNG 로 바꿔 넣는다 */
-export async function copyImage(url: string): Promise<boolean> {
+export async function copyImage(url: string | Promise<string>): Promise<boolean> {
   try {
     // 사파리는 클릭 직후에 write 를 불러야 해서, 내용은 Promise 로 넘긴다
-    const png = fetch(url)
+    const png = Promise.resolve(url)
+      .then((u) => fetch(u))
       .then((r) => r.blob())
       .then(createImageBitmap)
       .then((bitmap) => {
@@ -51,6 +63,7 @@ export async function copyText(text: string | Promise<string>): Promise<boolean>
     }
     if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
       const blob = text.then((t) => new Blob([t], { type: "text/plain" }));
+      blob.catch(() => {}); // 복사가 먼저 거절되면 아무도 이 실패를 받지 않는다 — 아래에서 text 로 다시 안다
       await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
       return true;
     }

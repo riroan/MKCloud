@@ -15,10 +15,10 @@ export const KIND_LABELS: Record<string, string> = {
 
 const EXT: Record<string, FileKind> = {};
 const add = (kind: FileKind, exts: string) => exts.split(" ").forEach((e) => (EXT[e] = kind));
-add("image", "png jpg jpeg gif webp avif bmp svg heic heif ico tiff");
+add("image", "png jpg jpeg gif webp avif bmp svg heic heif ico tif tiff");
 add("video", "mp4 webm mov mkv avi m4v");
 add("audio", "mp3 wav flac ogg m4a aac opus");
-add("doc", "pdf doc docx xls xlsx ppt pptx hwp hwpx txt md rtf csv odt key pages numbers");
+add("doc", "pdf doc docx xls xlsx ppt pptx hwp hwpx txt md rtf csv odt key pages numbers log");
 add("archive", "zip tar gz tgz bz2 xz 7z rar deb dmg iso jar apk");
 add("code", "js ts tsx jsx json html css scss py java kt c cc cpp h hpp go rs rb php sh sql yml yaml toml xml ipynb");
 
@@ -40,18 +40,24 @@ const INLINE: Record<string, string> = {
   gif: "image/gif",
   webp: "image/webp",
   avif: "image/avif",
+  bmp: "image/bmp",
+  ico: "image/x-icon",
   mp4: "video/mp4",
   webm: "video/webm",
   mov: "video/quicktime",
+  m4v: "video/mp4",
   mp3: "audio/mpeg",
   wav: "audio/wav",
   ogg: "audio/ogg",
   m4a: "audio/mp4",
   flac: "audio/flac",
+  aac: "audio/aac",
+  opus: "audio/ogg",
   pdf: "application/pdf",
   txt: "text/plain; charset=utf-8",
   md: "text/plain; charset=utf-8",
   csv: "text/plain; charset=utf-8",
+  log: "text/plain; charset=utf-8",
   json: "text/plain; charset=utf-8",
 };
 
@@ -73,8 +79,8 @@ export type PreviewKind = "image" | "video" | "audio" | "text" | "pdf";
 /** 미리보기 방식. 나머지는 null(다운로드만).
  *  글·코드는 앱이 내용을 받아 글자로만 그리므로 HTML·SVG 도 실행되지 않는다. */
 export function previewKind(name: string): PreviewKind | null {
-  // 아이폰 원본 사진 — 서버가 풀어준 이미지(/thumb?size=lg)로 본다
-  if (isHeic(name)) return "image";
+  // 아이폰 원본·TIFF·SVG — 서버가 그린 그림(/thumb?size=lg)으로 본다
+  if (fileKind(name) === "image") return "image";
   const type = inlineType(name);
   if (type?.startsWith("image/")) return "image";
   if (type?.startsWith("video/")) return "video";

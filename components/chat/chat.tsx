@@ -3,36 +3,48 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { flushSync } from "react-dom";
 import { ArrowDown, ArrowUpDown, Search, X } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
 import { useToast } from "@/components/ui/toast";
 import type { FileItem, Usage } from "@/lib/files";
-import { dayLabel, formatBytes, groupByDay } from "@/lib/format";
+import { dayKey, dayLabel, formatBytes, groupByDay, quoted } from "@/lib/format";
+import { fileKind } from "@/lib/file-kind";
 import { cn } from "@/lib/utils";
 import { ItemDialogs } from "@/components/items/lazy-dialogs";
 import { placeDropped } from "@/components/items/drop-upload";
+import { useFilterNav } from "@/components/items/use-filter-nav";
 import { DropOverlay, nameClipboardFiles, useFileDrop, useLiveRefresh, type DroppedFile } from "@/components/items/live";
 import { isLeaving, useLeaving } from "@/components/items/leaving";
 import { notifyEnabled } from "@/components/items/notify";
+import { SelectionBar } from "@/components/items/selection-bar";
+import { useSearchBox } from "@/components/items/use-search-box";
+import { useLaunchFiles } from "@/components/items/use-launch";
+import { imageSrc } from "@/components/items/api";
+import { copyImage, copyText, isBareCopy } from "@/components/items/clipboard";
 import { useItemActions } from "@/components/items/use-item-actions";
 import { useToday } from "@/components/items/use-today";
-import { useUploads } from "@/components/items/use-uploads";
+import { useDuplicateToast, useUploads } from "@/components/items/use-uploads";
 import type { FolderItem } from "@/lib/folders";
 import { Bubble } from "./bubble";
 import { groupRuns } from "@/lib/chat-runs";
 import { Album } from "./album";
+import { DayPick } from "./day-pick";
 import { FloatingDate } from "./floating-date";
 import { Composer } from "./composer";
 import { discard, enqueue, retryNote, useOutbox } from "./outbox";
 import { OutgoingUploads, PendingBubble } from "./outgoing";
+import { savePlace, scrollToPlace } from "./reading-place";
 import { scrollToItem, stillAt, useJump } from "./use-jump";
 import { PhotoGrid } from "./photo-grid";
 import { KeepPlace } from "./keep-place";
+import { usePick } from "./use-pick";
 import { useTimelineWindow } from "./use-timeline-window";
 
 const FILTERS = [
   { kind: "", label: "전체" },
+  { kind: "starred", label: "즐겨찾기" },
   { kind: "note", label: "메모" },
   { kind: "image", label: "사진" },
   { kind: "video", label: "영상" },
@@ -45,6 +57,13 @@ const FILTERS = [
 
 const scrollToBottom = (smooth = false) =>
   window.scrollTo({ top: document.documentElement.scrollHeight, behavior: smooth ? "smooth" : "instant" });
+
+/** 안 본 개수를 탭 제목에. 맥에 앱으로 설치했으면 독 아이콘에도 (못 하는 브라우저·권한이 없을 때는 조용히) */
+function showUnseen(n: number) {
+  const base = document.title.replace(/^\(\d+\) /, "");
+  document.title = n > 0 ? `(${n}) ${base}` : base;
+  void (n > 0 ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => {});
+}
 
 // 서버가 시각을 적고 저장을 마칠 때까지 걸릴 수 있는 시간
 const SAVE_MS = 50;
@@ -96,21 +115,20 @@ export function Chat({
   const router = useRouter();
   const toast = useToast();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+
+  const filtered = !!query || !!kind;
 
   // 방금 이 기기에서 보낸 항목 — 서버 목록에 들어올 때까지 바로 보여준다
   const [sent, setSent] = useState<FileItem[]>([]);
-  const [search, setSearch] = useState(query);
   const [searchOpen, setSearchOpen] = useState(!!query);
-  const { focus, viewKey } = useJump(`${kind}|${query}`, at);
+  const { focus, place: backTo, viewKey } = useJump(`${kind}|${query}`, at);
   useToday(); // 날짜 구분선의 "오늘"·"어제"
   // 옛 대화를 보다가 무언가 보내 최신 대화로 옮겨 가는 중 — 끊겨 있으면 오래 걸릴 수 있으니 보낸 것은 바로 보여준다
   const [leaving, setLeaving] = useState(false);
-  // 검색 결과 ↔ 앞뒤 대화를 오가면 검색 칸도 주소를 따라간다
-  const [searchAt, setSearchAt] = useState(at);
-  if (searchAt !== at) {
-    setSearchAt(at);
-    setSearch(query);
-    setSearchOpen(!!query);
+  const [leftAt, setLeftAt] = useState(at);
+  if (leftAt !== at) {
+    setLeftAt(at);
     setLeaving(false);
   }
   // 끝까지 내려와 최신에 닿았으면 그 뒤로 새 글이 쌓여도 계속 최신을 보는 것이다 (받는 개수를 넘으면 이어 받을 뿐)
@@ -121,17 +139,25 @@ export function Chat({
   // `/` — 검색 열기 (글을 쓰는 중이 아닐 때, 파일 보기와 같게)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      if ((e.target as Element).closest?.("input, textarea, [contenteditable], [role=dialog]")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.target as Element).closest?.("input, textarea, [contenteditable], [role=dialog][data-state=open], [role=menu]")) return;
+      if (e.key !== "/") {
+        // 그냥 치기 시작하면 글 칸에 (한글 첫 자모는 "Process" 로 온다). Space 는 단추를 누르거나 화면을 내리는 것
+        const typing = (e.key.length === 1 && e.key !== " ") || e.key === "Process";
+        if (typing && !e.repeat && !document.querySelector("[role=dialog][data-state=open], [data-selecting]")) inputRef.current?.focus();
+        return;
+      }
       e.preventDefault();
-      setSearchOpen(true);
+      // 벌써 열려 있으면 autoFocus 가 듣지 않는다. 열린 것을 또 열면 그 갱신이 뒤에 오는 닫기(useSearchBox)를 덮기도 한다
+      if (searchInput.current) searchInput.current.focus();
+      else setSearchOpen(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   const refresh = useLiveRefresh(stamp);
-  const itemState = useItemActions(refresh);
+  const itemState = useItemActions(refresh, items);
   const { actions, applyLocal } = itemState;
 
   const list = useMemo(() => {
@@ -159,8 +185,16 @@ export function Chat({
     requestAnimationFrame(() => scrollToBottom(true));
   }, []);
 
-  const { uploads, add, addTo, cancel, retry } = useUploads(device, ({ item, duplicate }) => {
-    if (duplicate) return toast(`"${item.name}" 은 이미 있는 파일이야 — 새로 올리지 않았어`);
+  const [switching, startSwitch] = useTransition();
+  // "채팅에서 보기" 도 같은 이동으로 다룬다
+  const showInChat = useCallback((id: number) => startSwitch(() => router.push(`/?at=${id}`)), [router, startSwitch]);
+
+  const tellDuplicate = useDuplicateToast((item) => showInChat(item.id));
+  const { uploads, add, addTo, cancel, retry } = useUploads(device, ({ item, duplicate, restored }) => {
+    if (duplicate) {
+      if (restored) refresh();
+      return tellDuplicate(item, restored);
+    }
     stickRef.current = isAtBottom() || stickRef.current;
     setSent((s) => [...s, item]);
     refresh();
@@ -168,12 +202,38 @@ export function Chat({
 
   // ─── 스크롤: 처음엔 맨 아래(최신). 새 항목이 오면 맨 아래에 있을 때만 따라 내려간다 ───
   useLayoutEffect(() => {
-    const place = (flash = false) => (focus ? scrollToItem(focus, flash) : scrollToBottom());
+    const place = (flash = false) => (backTo ? scrollToPlace(backTo) : focus ? scrollToItem(focus, flash) : scrollToBottom());
     stickRef.current = !focus;
     place();
     // 다른 화면에서 넘어온 거면 Next 가 바로 뒤에 맨 위로 되돌린다 — 그다음, 그려지기 전에 한 번 더
     queueMicrotask(() => place(true));
-  }, [viewKey, focus]);
+  }, [viewKey, focus, backTo]);
+
+  // 읽던 자리를 적어 둔다 — 스크롤이 멈췄을 때, 그리고 목록을 새로 받았을 때 (Next 가 기록을 새로 쓰면서 지운다)
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const savedItems = useRef(items);
+  const rememberPlace = useCallback(
+    (wait = 200) => {
+      const save = () => stillAt(viewKey) && savePlace(viewKey, isAtBottom());
+      clearTimeout(resting.current);
+      if (wait) resting.current = setTimeout(save, wait);
+      else save();
+    },
+    [viewKey],
+  );
+  useEffect(() => {
+    rememberPlace(savedItems.current === items ? undefined : 0);
+    savedItems.current = items;
+    return () => clearTimeout(resting.current);
+  }, [items, rememberPlace]);
+
+  // 어디를 보여줄지는 여기서 정한다 — 뒤로 가면 브라우저가 예전 스크롤 값을 얹어 자리가 어긋난다 (그때와 그린 개수가 다르다)
+  useEffect(() => {
+    history.scrollRestoration = "manual";
+    return () => {
+      history.scrollRestoration = "auto";
+    };
+  }, []);
 
   useEffect(() => {
     lastYRef.current = window.scrollY;
@@ -186,13 +246,43 @@ export function Chat({
       lastYRef.current = window.scrollY;
       setAtBottom(bottom);
       if (bottom) setSeenId(lastIdRef.current);
+      rememberPlace();
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+  }, [rememberPlace]);
+
+  // 폰을 돌리거나 창·글자 크기가 바뀌면 대화 높이가 달라진다 — 최신을 보던 중이면 계속 최신이 보이게
+  const probe = useRef<HTMLSpanElement>(null);
+  // 옛 대화를 이어 받는 중이면 맨 아래는 최신이 아니라 아직 안 읽은 곳이다
+  const detachedRef = useRef(detached);
+  useEffect(() => {
+    detachedRef.current = detached;
+  }, [detached]);
+  useEffect(() => {
+    const keep = () => {
+      if (!stickRef.current || detachedRef.current) return;
+      if (goingDown.current) follow();
+      else scrollToBottom();
+    };
+    // 글자 크기는 알려주는 이벤트가 없어서 1rem 짜리 요소의 크기로 안다
+    const observer = new ResizeObserver(keep);
+    if (probe.current) observer.observe(probe.current);
+    // 여러 줄을 써서 작성 칸이 커지면 그만큼 마지막 말풍선을 가린다
+    if (inputRef.current) observer.observe(inputRef.current);
+    window.addEventListener("resize", keep);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", keep);
+    };
+  }, [follow]);
 
   // 보던 자리를 지키려고 스크롤을 옮긴 건 사용자가 올린 게 아니다. 내려가던 중이었다면 그게 취소됐으니 마저 내려간다
-  const onPlaceKept = () => {
+  const onPlaceKept = (moved: boolean) => {
+    // 맨 아래를 보고 있었으면 맨 아래가 보던 자리다 — 앞에 사진이 붙으면 바둑판 줄이 다시 짜여 끝줄이 밀려난다.
+    // (새 항목이 온 것은 여기서 튀지 않고 아래에서 부드럽게 따라간다)
+    if (!goingDown.current && stickRef.current && !detached && lastIdRef.current === lastId) scrollToBottom();
+    if (!moved) return;
     lastYRef.current = window.scrollY;
     if (goingDown.current) follow();
   };
@@ -210,11 +300,23 @@ export function Chat({
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
   const sentIds = new Set(sent.map((s) => s.id));
-  const unseen = hiddenSince === null ? 0 : list.filter((i) => arrivedAfter(i, hiddenSince) && !sentIds.has(i.id)).length;
+  const { root: pickRoot, ...pick } = usePick(list, viewKey);
+  const clearPicked = pick.clear;
   useEffect(() => {
-    const base = document.title.replace(/^\(\d+\) /, "");
-    document.title = unseen > 0 ? `(${unseen}) ${base}` : base;
-  }, [unseen]);
+    if (!pick.selecting) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as Element).closest?.("input, textarea") || document.querySelector('[role="dialog"], [role="menu"]')) return;
+      if (e.key === "Escape") pick.clear();
+      else if (e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) {
+        e.preventDefault();
+        pick.clear(actions.trash(pick.picked));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  const unseen = hiddenSince === null ? 0 : list.filter((i) => arrivedAfter(i, hiddenSince) && !sentIds.has(i.id)).length;
+  useEffect(() => showUnseen(unseen), [unseen]);
 
   // 가려진 사이 다른 기기에서 온 항목은 시스템 알림으로도 (설정에서 켰을 때만)
   const notifiedRef = useRef<Seen>({ id: lastId, asOf });
@@ -241,26 +343,27 @@ export function Chat({
     if (grew && stickRef.current) follow();
   }, [lastId, detached, follow]);
 
-  const [switching, startSwitch] = useTransition();
-
   // ─── 보내기 ───
   // 보낸 것이 보이게 맨 아래로. 옛 대화를 보던 중이면 최신 대화로 돌아가서
-  const toLatest = useCallback(() => {
+  // 필터·검색에 걸리지 않는 것을 보냈으면 필터를 풀고 — 보냈는데 안 보이면 사라진 것 같다
+  const toLatest = useCallback((sending: string[]) => {
     stickRef.current = true;
-    if (detached) {
-      setLeaving(true);
+    const visible = !query && (!kind || sending.every((k) => k === kind));
+    if (detached) setLeaving(true);
+    if (detached || !visible) {
       startSwitch(() => router.replace("/", { scroll: false }));
     }
     follow();
-  }, [detached, router, follow, startSwitch]);
+  }, [detached, query, kind, router, follow, startSwitch]);
   const addFiles = useCallback(
     (files: File[]) => {
       if (files.length === 0) return;
       add(nameClipboardFiles(files));
-      toLatest();
+      toLatest(files.map((f) => fileKind(f.name)));
     },
     [add, toLatest],
   );
+  useLaunchFiles(addFiles);
 
   // ─── 글: 누르는 즉시 말풍선으로 보이고 뒤에서 보낸다 (outbox.ts) ───
   const pendingNotes = useOutbox((item) => {
@@ -268,16 +371,56 @@ export function Chat({
     setSent((s) => [...s, item]);
     refresh();
   });
+  // ⌘C — 폰에서 방금 보낸 것을 맥에서 바로 붙여넣게, 아무것도 고르지 않았으면 마지막 글·사진을 복사한다
+  const copyLatest = async () => {
+    const done = (ok: boolean, item: { name: string; text: string | null }) => {
+      const what = (item.text ?? item.name).replace(/\s+/g, " ").trim();
+      if (!ok) return toast("복사하지 못했어", "error");
+      toast(`마지막 ${item.text !== null ? "글을" : "사진을"} 복사했어 — ${what.length > 24 ? `${what.slice(0, 24)}…` : what}`);
+    };
+    // 아직 보내는 중인 글이 맨 아래에 있으면 그것
+    const pending = pendingNotes.at(-1);
+    if (pending) return done(await copyText(pending.text), { name: "", text: pending.text });
+    const shown = list.at(-1);
+    if (!shown) return;
+    // 막 깨어난 맥은 방금 온 것을 아직 못 받았을 수 있다 — 서버의 마지막을 물어보고, 안 되면 보이는 것으로
+    const latest: Promise<FileItem> = filtered
+      ? Promise.resolve(shown)
+      : fetch("/api/files?limit=1", { cache: "no-store", signal: AbortSignal.timeout(1500) })
+          .then((r) => r.json())
+          .then((r) => r.items[0] ?? shown)
+          .catch(() => shown);
+    const textOf = (item: FileItem) => item.text ?? Promise.reject(new Error("not_text"));
+    const imageOf = (item: FileItem) => (item.kind === "image" ? imageSrc(item) : Promise.reject(new Error("not_image")));
+    // 사파리는 키를 누른 바로 그때 불러야 받아 준다 — 보이는 것과 같은 종류라고 보고 먼저 부른다
+    let ok = shown.text !== null ? await copyText(latest.then(textOf)) : shown.kind === "image" && (await copyImage(latest.then(imageOf)));
+    const item = await latest;
+    if (item.text === null && item.kind !== "image") return toast("마지막 항목은 글이나 사진이 아니라 복사할 수 없어", "error");
+    if (!ok) ok = item.text !== null ? await copyText(item.text) : await copyImage(imageSrc(item));
+    done(ok, item);
+  };
+  useEffect(() => {
+    if (pick.selecting || detached) return; // 고른 게 있으면 SelectionBar 가 받는다
+    const onKey = (e: KeyboardEvent) => {
+      if (!isBareCopy(e)) return;
+      e.preventDefault();
+      void copyLatest();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   const sendText = (text: string) => {
     enqueue(text, device);
-    toLatest();
+    toLatest(["note"]);
   };
 
   // 화면 어디에든 붙여넣기: 파일·스크린샷은 바로 보내고, 글은 작성 칸에 넣는다
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const files = Array.from(e.clipboardData?.files ?? []);
-      if (files.length > 0) {
+      // 엑셀·넘버스의 칸을 복사하면 글과 함께 그 모양의 그림도 온다 — 보내려는 것은 글이다
+      const cells = !!e.clipboardData?.getData("text/html") && !!e.clipboardData.getData("text/plain").trim();
+      if (files.length > 0 && !cells) {
         e.preventDefault();
         addFiles(files);
         return;
@@ -286,25 +429,26 @@ export function Chat({
       const text = e.clipboardData?.getData("text/plain");
       if (!text || !inputRef.current) return;
       e.preventDefault();
+      flushSync(clearPicked); // 고르는 중에는 작성 칸이 숨어 있어 글을 받지 못한다
       inputRef.current.focus();
       document.execCommand("insertText", false, text);
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [addFiles]);
+  }, [addFiles, clearPicked]);
 
   // 끌어 넣기 — 폴더째 넣으면 같은 구조의 폴더를 만들어 담는다
   const onDropped = useCallback(
     async (dropped: DroppedFile[]) => {
       if (dropped.length === 0) return;
       try {
-        addTo(await placeDropped(dropped, null, folders));
-        toLatest();
+        addTo(await placeDropped(dropped, null, (n) => toast(`폴더 ${n}개를 만드는 중…`)));
+        toLatest(dropped.map((d) => fileKind(d.file.name)));
       } catch {
         toast("폴더를 만들지 못했어 — 연결을 확인해줘", "error");
       }
     },
-    [addTo, folders, toast, toLatest],
+    [addTo, toast, toLatest],
   );
   const dragging = useFileDrop(onDropped);
 
@@ -320,13 +464,33 @@ export function Chat({
   };
   // 필터를 누르면 결과를 기다리지 않고 누른 칩이 바로 켜지고, 목록은 새 결과가 올 때까지 흐려진다
   const [activeKind, setActiveKind] = useOptimistic(kind);
-  // "채팅에서 보기" 도 같은 이동으로 다룬다
-  const showInChat = useCallback((id: number) => startSwitch(() => router.push(`/?at=${id}`)), [router, startSwitch]);
+  // 달력에서 고른 날로
+  const toDay = async (day: string) => {
+    const item = await fetch(`/api/items/day?d=${day}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => r?.item ?? null, () => null);
+    if (!stillAt(viewKey) || isLeaving()) return; // 기다리는 사이 다른 화면으로 갔다
+    if (!item) return toast("그 날짜로 가지 못했어 — 연결을 확인해줘", "error");
+    const found = dayKey(item.createdAt);
+    if (found !== day) toast(`그날은 없어서 ${dayLabel(item.createdAt)}로 왔어`);
+    if (item.id === at) scrollToItem(at, true);
+    else showInChat(item.id);
+  };
+  const navigate = useFilterNav(filtered);
   const go = (href: string, nextKind?: string) =>
     startSwitch(() => {
       if (nextKind !== undefined) setActiveKind(nextKind);
-      router.replace(href, { scroll: false });
+      navigate(href, href !== "/");
     });
+  // 켜진 칩이 화면 밖에 있으면 (설정에서 종류를 눌러 왔을 때) 걸러 보고 있는 줄 모른다
+  const chips = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const on = chips.current?.querySelector<HTMLElement>("[aria-current]");
+    if (!on || !chips.current) return;
+    const { left, right } = on.getBoundingClientRect();
+    const box = chips.current.getBoundingClientRect();
+    if (left < box.left || right > box.right - 24) chips.current.scrollLeft += (left + right - box.left - box.right) / 2;
+  }, [kind, searchOpen]);
   const [loadingMore, startMore] = useTransition();
   const [loadingNewer, startNewer] = useTransition();
   // 화면을 옮겨 가는 중(switching)에 이어 받기를 하면 그 이동이 취소된다 — 그동안은 받지 않는다
@@ -348,6 +512,7 @@ export function Chat({
     // 바둑판은 한 줄에 여러 장이라 화면을 채우려면 더 많이 필요하다
     kind === "image" || kind === "video" ? 100 : 40,
     focus,
+    itemState.previewing?.id,
   );
   // 옛 대화를 보며 내려가면 다음 것을 이어 받는다
   const newerSentinel = useRef<HTMLParagraphElement>(null);
@@ -361,31 +526,44 @@ export function Chat({
     return () => observer.disconnect();
   }, [loadNewer, detached]);
   const days = useMemo(() => groupByDay(shown).map((day) => ({ ...day, runs: groupRuns(day.items) })), [shown]);
-  const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const onSearch = (value: string) => {
-    setSearch(value);
-    clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(() => go(hrefFor({ q: value.trim() })), 250);
-  };
+  const [search, onSearch] = useSearchBox(query, String(at), (q) => go(hrefFor({ q })), (q) => setSearchOpen(!!q));
 
   const folderNames = new Map(folders.map((f) => [f.id, f.name]));
-  const filtered = !!query || !!kind;
   const full = (usage.used + usage.trash) / usage.capacity;
   const showLatest = at !== 0 && !leaving && (detached || !atBottom);
   const showJump = !atBottom && lastId > seenId;
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    // data-selecting: 여러 개 고르는 중 (globals.css .pick-mark)
+    <div className="flex min-w-0 flex-1 flex-col" data-selecting={pick.selecting ? "" : undefined}>
+      <span ref={probe} aria-hidden className="pointer-events-none invisible fixed left-0 top-0 h-[1rem] w-full" />
       {/* 필터 줄 */}
       <div
-        className="sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
+        className="bleed-x sticky z-20 border-b border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_85%,transparent)]"
         style={{ top: "var(--header-h)" }}
       >
         <div className="mx-auto flex min-h-11 w-full max-w-3xl items-center gap-1.5 px-3 pb-1.5">
           {searchOpen ? (
             <div className="flex flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5 focus-within:border-accent">
               <Search className="w-4 h-4 shrink-0 text-text-3" aria-hidden />
+              {/* 칩 줄이 검색 칸에 가려 있다 — 무엇 안에서 찾는지, 누르면 전체에서 */}
+              {activeKind && (
+                <button
+                  type="button"
+                  title="전체에서 찾기"
+                  aria-label={`${FILTERS.find((f) => f.kind === activeKind)?.label}에서만 찾는 중 — 전체에서 찾기`}
+                  className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-accent/15 px-2 py-0.5 text-caption font-medium text-accent"
+                  onClick={() => {
+                    go(hrefFor({ kind: "" }), "");
+                    searchInput.current?.focus();
+                  }}
+                >
+                  {FILTERS.find((f) => f.kind === activeKind)?.label}
+                  <X className="h-3 w-3" aria-hidden />
+                </button>
+              )}
               <input
+                ref={searchInput}
                 autoFocus
                 value={search}
                 onChange={(e) => onSearch(e.target.value)}
@@ -414,7 +592,7 @@ export function Chat({
             </div>
           ) : (
             <>
-              <nav data-same-view aria-label="종류" className="scrollbar-hidden fade-end flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-6">
+              <nav ref={chips} data-same-view aria-label="종류" className="scrollbar-hidden fade-end flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-6">
                 {FILTERS.filter((f) => !f.kind || f.kind === kind || kinds.includes(f.kind)).map((f) => (
                   <Link
                     key={f.kind}
@@ -450,6 +628,8 @@ export function Chat({
       {/* 타임라인 */}
       <main
         aria-busy={switching}
+        ref={pickRoot}
+        {...pick.handlers}
         className={cn(
           "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-end gap-2.5 px-3 py-4 [overflow-anchor:none] transition-opacity duration-200",
           // 금방 오면 깜빡이지 않게 조금 기다렸다가 흐린다
@@ -457,9 +637,9 @@ export function Chat({
         )}
       >
         {/* 여기가 가까워지면 이전 항목을 이어서 그리거나 받아온다 */}
-        {kind !== "image" && kind !== "video" && <FloatingDate />}
+        {kind !== "image" && kind !== "video" && <FloatingDate onPick={toDay} />}
         <div ref={sentinel} aria-hidden className="h-px" />
-        <KeepPlace first={shown[0]?.id} viewKey={viewKey} onMoved={onPlaceKept} />
+        <KeepPlace first={shown[0]?.id} count={shown.length} viewKey={viewKey} onKept={onPlaceKept} />
         {olderAt && shown.length === list.length && (
           <Link href={`/?at=${olderAt}`} className="self-center rounded-full bg-elevated px-4 py-2 text-caption font-semibold text-text-2">
             더 이전 대화 보기
@@ -475,7 +655,7 @@ export function Chat({
           filtered ? (
             <Empty
               icon={Search}
-              title={query ? `"${query}" 을 찾지 못했어` : "아직 없어"}
+              title={query ? `${quoted(query, "을", "를")} 찾지 못했어` : "아직 없어"}
               action={
                 query && kind ? (
                   <Button variant="tonal" onClick={() => go(hrefFor({ kind: "" }), "")}>
@@ -495,15 +675,18 @@ export function Chat({
           )
         )}
 
-        {(kind === "image" || kind === "video") && <PhotoGrid items={shown} actions={actions} />}
+        {(kind === "image" || kind === "video") && <PhotoGrid items={shown} actions={actions} picked={pick.ids} />}
 
         {kind !== "image" && kind !== "video" &&
           days.map((day) => (
             // data-day-label: 스크롤하는 동안 떠 있는 날짜(FloatingDate)가 읽는다
-            <section key={day.key} data-day-label={dayLabel(day.items[0].createdAt)} className="flex flex-col" suppressHydrationWarning>
-              <p className="mt-6 flex items-center gap-3 text-micro font-medium text-text-4" suppressHydrationWarning>
+            <section key={day.key} data-day={day.key} data-day-label={dayLabel(day.items[0].createdAt)} className="flex flex-col" suppressHydrationWarning>
+              <p className="mt-6 flex items-center gap-1 text-micro font-medium text-text-4" suppressHydrationWarning>
                 <span aria-hidden className="h-px flex-1 bg-line" />
-                {dayLabel(day.items[0].createdAt)}
+                <span className="relative -my-1 rounded-full px-2 py-1 transition-colors has-focus-visible:text-text hover:text-text">
+                  {dayLabel(day.items[0].createdAt)}
+                  <DayPick day={day.key} onPick={toDay} />
+                </span>
                 <span aria-hidden className="h-px flex-1 bg-line" />
               </p>
               {day.runs.map((run) => {
@@ -516,6 +699,8 @@ export function Chat({
                     mine={item.device === device}
                     fresh={isFresh(item)}
                     actions={actions}
+                    picked={pick.selecting ? run.items.filter((i) => pick.ids.has(i.id)).map((i) => i.id).join() : ""}
+                    onPick={pick.toggle}
                   />
                 ) : (
                   <Bubble
@@ -529,6 +714,8 @@ export function Chat({
                     folderName={item.folderId === null ? undefined : folderNames.get(item.folderId)}
                     query={query}
                     onShowInChat={filtered ? showInChat : undefined}
+                    selected={pick.ids.has(item.id)}
+                    onPick={pick.toggle}
                   />
                 );
               })}
@@ -551,31 +738,33 @@ export function Chat({
         )}
       </main>
 
-      {(showJump || showLatest) && (
-        <button
-          type="button"
-          onClick={() => (detached ? go("/") : scrollToBottom(true))}
-          className="pressable fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-caption font-semibold text-accent-ink shadow-float"
-        >
-          <ArrowDown className="w-4 h-4" aria-hidden />
-          {showLatest ? "최신 대화로" : "새 항목"}
-        </button>
-      )}
-
       {full >= 0.9 && (
         <p className="mx-auto w-full max-w-3xl px-4 pb-2 text-caption text-danger">
           저장 공간이 거의 찼어 ({formatBytes(usage.used + usage.trash)} / {formatBytes(usage.capacity)}).{" "}
-          <Link href="/trash" className="underline underline-offset-2">
-            휴지통 비우기
+          <Link href={usage.trash > 0 ? "/trash" : "/files?all=1&sort=size"} className="underline underline-offset-2">
+            {usage.trash > 0 ? "휴지통 비우기" : "큰 파일부터 보기"}
           </Link>
         </p>
       )}
 
       <Composer
+        above={
+          (showJump || showLatest) && (
+            <button
+              type="button"
+              onClick={() => (detached ? go("/") : scrollToBottom(true))}
+              className="pressable visible absolute bottom-full left-1/2 mb-4 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-caption font-semibold text-accent-ink shadow-float"
+            >
+              <ArrowDown className="w-4 h-4" aria-hidden />
+              {showLatest ? "최신 대화로" : "새 항목"}
+            </button>
+          )
+        }
         device={device}
         onSendText={sendText}
         onFiles={addFiles}
         inputRef={inputRef}
+        hidden={pick.selecting}
         onEditLast={() => {
           if (detached) return;
           const last = list.findLast((i) => i.text !== null && i.device === device);
@@ -583,9 +772,19 @@ export function Chat({
         }}
       />
 
+      {pick.selecting && (
+        <SelectionBar
+          picked={pick.picked}
+          actions={actions}
+          // 걸러 보는 중일 때만 — 대화 전체를 실수로 고르지 않게
+          onAll={filtered && pick.picked.length < list.length ? () => pick.toggle(list.filter((i) => !pick.ids.has(i.id)).map((i) => i.id)) : undefined}
+          onClear={pick.clear}
+        />
+      )}
+
       {dragging && <DropOverlay label="놓으면 바로 보내" />}
 
-      <ItemDialogs state={itemState} folders={folders} items={list} onNeedMore={loadMore} onNeedNewer={loadNewer} showInChat={filtered} onShowInChat={showInChat} />
+      <ItemDialogs state={itemState} folders={folders} items={list} onMoved={pick.clear} onNeedMore={loadMore} onNeedNewer={loadNewer} showInChat={filtered} onShowInChat={showInChat} />
     </div>
   );
 }

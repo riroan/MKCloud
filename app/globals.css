@@ -119,6 +119,12 @@ body {
 body {
   font-size: var(--text-body);
 }
+/* 폰을 눕히면 카메라 섬이 옆을 가린다 — 내용은 모두 그 안쪽으로.
+   메뉴·창이 열리면 Radix 가 body 여백을 0 으로 덮어써 뒤 화면이 밀리므로 그때도 지킨다 */
+body,
+body[data-scroll-locked] {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right) !important;
+}
 
 html,
 body {
@@ -128,6 +134,13 @@ body {
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
   letter-spacing: -0.002em;
+}
+
+/* 메뉴·창이 열리면 Radix 가 body 를 overflow:hidden 으로 바꾼다. html 이 clip 이라 이게 화면이 아니라 body 자신에
+   걸려, body 가 스크롤 영역이 되면서 sticky 헤더와 필터 줄이 화면 밖으로 사라진다. clip 이면 그대로 붙어 있다
+   (뒤 화면이 밀리는 건 Radix 가 휠·터치를 막아 준다) */
+html body[data-scroll-locked] {
+  overflow: clip !important;
 }
 
 ::selection {
@@ -228,6 +241,11 @@ button:not(:disabled),
 @layer utilities {
   .pt-safe {
     padding-top: env(safe-area-inset-top);
+  }
+  /* 배경과 선은 화면 끝까지, 내용만 안쪽에 두는 막대 (body 의 좌우 여백을 되돌린다) */
+  .bleed-x {
+    margin-inline: calc(-1 * env(safe-area-inset-left)) calc(-1 * env(safe-area-inset-right));
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
   .pb-safe {
     padding-bottom: env(safe-area-inset-bottom);
@@ -359,6 +377,87 @@ button:not(:disabled),
     display: flex;
   }
 }
+@property --card-h {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 200px;
+}
+/* 파일 격자: 화면 밖 카드는 그리지 않는다. 안 그린 카드의 높이(정사각 그림 + 글 두 줄)를 미리 셈해 둬서 스크롤이 튀지 않는다 */
+.file-grid {
+  --cols: 2;
+  /* 카드마다 셈하면 메뉴를 열 때마다 천 번씩 다시 한다 — 여기서 한 번만 길이로 셈해 물려준다.
+     3.375rem: 글 두 줄 칸의 높이. 사파리는 줄 높이를 내림해서 크롬과 다르니 칸의 높이를 정해 둔다 */
+  --card-h: calc((100cqw - (var(--cols) - 1) * 0.625rem) / var(--cols) - 2px + 3.375rem);
+}
+@media (min-width: 640px) {
+  .file-grid {
+    --cols: 3;
+  }
+}
+@media (min-width: 768px) {
+  .file-grid {
+    --cols: 4;
+  }
+}
+@media (min-width: 1024px) {
+  .file-grid {
+    --cols: 5;
+  }
+}
+.file-card {
+  content-visibility: auto;
+  contain-intrinsic-height: auto var(--card-h);
+}
+/* 채팅을 처음 여는 중 — 맨 아래로 자리를 잡기 전 (app/page.tsx) */
+[data-opening] main {
+  visibility: hidden;
+}
+
+/* ─── 채팅에서 여러 개 고르기 ─── */
+.pick-mark {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  border: 2px solid var(--color-text-3);
+  background: color-mix(in oklab, var(--color-app) 55%, transparent);
+  color: var(--color-accent-ink);
+}
+[data-selecting] .pick-mark {
+  display: flex;
+}
+li > .pick-mark {
+  z-index: 1;
+}
+li > .pick-mark:not([aria-checked="true"]) {
+  border-color: rgb(255 255 255 / 0.85);
+  background: rgb(0 0 0 / 0.3);
+}
+[data-selecting] .pick-mark[aria-checked="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+/* 옆 단추들은 자리만 남긴다 — 말풍선이 밀리지 않게 */
+[data-selecting] .bubble-tools > :not(.pick-mark) {
+  visibility: hidden;
+}
+[data-selecting] [data-pick] {
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.picked {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+.picked-tile {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in oklab, var(--color-accent) 22%, transparent);
+  box-shadow: inset 0 0 0 3px var(--color-accent);
+}
 /* 맥: 그리드 카드의 도구는 마우스를 올리거나 고르는 중일 때만 */
 @media (hover: hover) and (pointer: fine) {
   .card-tool {
@@ -370,6 +469,10 @@ button:not(:disabled),
   [data-selecting] .select-tool {
     opacity: 1;
   }
+  /* 사진 바둑판에는 ⋯ 이 없다 — 마우스를 올리면 동그라미가 나와 고르기를 시작한다 */
+  [data-press]:hover > .pick-mark {
+    display: flex;
+  }
   /* 말풍선 옆 ⋯ 은 마우스를 올린 말풍선에만 — 복사·내려받기는 늘 보인다 */
   .bubble-tools > [aria-haspopup="menu"][aria-expanded="false"]:not(:focus-visible) {
     opacity: 0;
@@ -377,6 +480,37 @@ button:not(:disabled),
   .group:hover .bubble-tools > [aria-haspopup="menu"] {
     opacity: 1 !important;
   }
+}
+
+@media (pointer: coarse) {
+  .item-menu {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    width: 15.5rem;
+    max-width: calc(100vw - 1rem);
+  }
+  .item-menu > * {
+    grid-column: 1 / -1;
+  }
+  .item-menu > .menu-quick {
+    grid-column: auto;
+    order: -2;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding-inline: 0;
+    font-size: var(--text-micro);
+    white-space: nowrap;
+  }
+  .item-menu > [role="separator"] {
+    order: -1;
+  }
+}
+
+.offline-banner {
+  top: calc(var(--header-h) + 3.5rem);
+}
+body:has([data-two-rows]) .offline-banner {
+  top: calc(var(--header-h) + 6.25rem);
 }
 
 /* ─── 미리보기 ───────────────────────────────────────── */
@@ -388,11 +522,42 @@ button:not(:disabled),
   opacity: 0;
   pointer-events: none;
 }
+/* 사진은 화면 전체를 쓰고 버튼 줄은 그 위에 얹힌다. 맥처럼 자리가 넉넉하면 버튼 줄 아래에 둔다 (폰을 눕힌 건 넓어도 낮다) */
+@media (min-width: 640px) and (min-height: 500px) {
+  .preview-photo {
+    top: 3.5rem;
+  }
+}
+@media (max-width: 639px), (max-height: 499px) {
+  .preview-photo :is(div, img) {
+    padding: 0;
+    border-radius: 0;
+  }
+  /* 흰 스크린샷 위에서도 이름과 버튼이 보이게 */
+  .preview-content:has(.preview-photo)::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 5;
+    height: calc(env(safe-area-inset-top) + 6rem);
+    background: linear-gradient(to bottom, rgb(5 7 11 / 0.8), rgb(5 7 11 / 0.6) 55%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-standard) var(--ease-out);
+  }
+  .preview-content[data-bars]:has(.preview-photo)::before {
+    opacity: 1;
+  }
+}
 @media (max-width: 639px) {
   .preview-tools {
     padding-top: 0.25rem;
     padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
     background: linear-gradient(to top, rgb(5 7 11 / 0.85), transparent);
+  }
+  .preview-content:has(.preview-photo) .preview-tools {
+    padding-top: 1.75rem;
+    background: linear-gradient(to top, rgb(5 7 11 / 0.8), rgb(5 7 11 / 0.6) 60%, transparent);
   }
 }
 @keyframes mkSlide {
@@ -465,6 +630,10 @@ button:not(:disabled),
 .preview-content[data-state="closed"] {
   pointer-events: none !important;
 }
+/* 폰을 눕히면 카메라 섬이 옆에 온다 — 버튼은 피하고, 사진(absolute)은 끝까지 */
+.preview-content {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
 .preview-content[data-state="open"] {
   animation: mkFade var(--duration-micro) var(--ease-out);
 }
@@ -487,6 +656,14 @@ button:not(:disabled),
   }
   .dialog-content[data-state="closed"] {
     animation: mkSheetOut 180ms ease-in forwards;
+  }
+}
+/* 눕힌 폰: 자판이 절반을 가린다 — 남은 자리의 가운데에 */
+@media (min-width: 640px) and (max-height: 499px) {
+  .dialog-content {
+    top: calc(var(--vvh, 100dvh) / 2);
+    max-height: calc(var(--vvh, 100dvh) - 1rem);
+    overscroll-behavior: contain;
   }
 }
 @keyframes mkSheetIn {

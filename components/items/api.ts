@@ -1,4 +1,4 @@
-import { isHeic } from "@/lib/file-kind";
+import { inlineType, isHeic } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { goLogin } from "@/lib/go-login";
 
@@ -57,17 +57,29 @@ export function pdfLinkProps(item: FileItem, preview: (item: FileItem) => void) 
   };
 }
 
-/** 사진 원본 주소. HEIC 는 브라우저가 못 그리므로 서버가 푼 큰 썸네일로 */
+/** 사진 원본 주소. 브라우저가 못 그리거나(HEIC·TIFF) 그대로 열면 안 되는(SVG) 것은 서버가 그린 큰 그림으로 */
 export const imageSrc = (item: { id: number; name: string }) =>
-  isHeic(item.name) ? `/api/files/${item.id}/thumb?size=lg` : downloadUrl(item.id, true);
+  inlineType(item.name)?.startsWith("image/") ? downloadUrl(item.id, true) : `/api/files/${item.id}/thumb?size=lg`;
 
 // 이보다 큰 사진은 크게 볼 때 원본 대신 화면에 맞춘 것(lg, 긴 변 2400px)을 받는다 — 폰 사진 한 장이 수 MB 라서
 const VIEW_ORIGINAL_UNDER = 1024 * 1024;
 const RESIZABLE = /\.(jpe?g|png|webp|avif)$/i;
 
+/**
+ * 폰에서는 더 작은 것(phone)으로 충분하다 — 느린 망에서 넘길 때마다 기다리지 않게.
+ * 카메라 비율의 사진만: 세로로 긴 스크린샷은 긴 변을 맞추면 가로가 모자라 글자가 흐려진다.
+ */
+function phoneFits(item: { width?: number | null; height?: number | null }): boolean {
+  if (typeof window === "undefined" || !item.width || !item.height) return false;
+  if (Math.max(item.width, item.height) / Math.min(item.width, item.height) > 1.5) return false;
+  return Math.min(window.screen.width, window.screen.height) * window.devicePixelRatio <= 1320;
+}
+
 /** 크게 보기에 쓸 사진 주소. 두 번 눌러 키우면 그때 원본(imageSrc)을 받는다. 움직이는 GIF 는 늘 원본. */
-export const viewSrc = (item: { id: number; name: string; size: number }) =>
-  item.size > VIEW_ORIGINAL_UNDER && RESIZABLE.test(item.name) ? `/api/files/${item.id}/thumb?size=lg` : imageSrc(item);
+export const viewSrc = (item: { id: number; name: string; size: number; width?: number | null; height?: number | null }) =>
+  isHeic(item.name) || (item.size > VIEW_ORIGINAL_UNDER && RESIZABLE.test(item.name))
+    ? `/api/files/${item.id}/thumb?size=${phoneFits(item) ? "phone" : "lg"}`
+    : imageSrc(item);
 
 /** 끌어서 바탕화면·파인더에 놓으면 원본이 내려받아지게 (크롬) */
 export function setDownloadDrag(e: React.DragEvent, item: { id: number; name: string }) {

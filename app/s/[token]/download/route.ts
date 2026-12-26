@@ -1,11 +1,10 @@
 import { readFile } from "node:fs/promises";
-import { isHeic } from "@/lib/file-kind";
 import { thumbnail } from "@/lib/thumb";
 import { redirectTo } from "@/lib/redirect";
 import { verifyPassword } from "@/lib/auth";
 import { clientIp } from "@/lib/client-ip";
 import { fileResponse, findShared } from "@/lib/files";
-import { rateLimitHit, rateLimitStatus } from "@/lib/rate-limit";
+import { rateLimitHit, rateLimitStatus, rateLimitUndo } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +23,7 @@ export async function GET(req: Request, ctx: Ctx) {
   if (file.sharePassword) return redirectTo(`/s/${token}`, 303);
   const params = new URL(req.url).searchParams;
   if (params.get("view") === "1" && (file.kind === "image" || (file.kind === "video" && file.width !== null))) {
-    const path = await thumbnail(file.userId, file.storeName, file.kind === "image" ? "lg" : "sm", isHeic(file.name));
+    const path = await thumbnail(file.userId, file.storeName, file.kind === "image" ? "lg" : "sm");
     if (path) {
       return new Response(new Uint8Array(await readFile(/*turbopackIgnore: true*/ path)), {
         headers: { "Content-Type": "image/webp", "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" },
@@ -44,13 +43,11 @@ export async function POST(req: Request, ctx: Ctx) {
 
   const key = `share:${await clientIp()}`;
   const back = (error: string) => redirectTo(`/s/${token}?error=${error}`, 303);
-  if (rateLimitStatus(key, 10).limited) return back("limit");
-
   const form = await req.formData().catch(() => null);
   const password = form?.get("password");
-  if (typeof password !== "string" || !(await verifyPassword(password.slice(0, 100), file.sharePassword))) {
-    rateLimitHit(key, 10 * 60 * 1000);
-    return back("password");
-  }
+  if (rateLimitStatus(key, 10).limited) return back("limit");
+  rateLimitHit(key, 10 * 60 * 1000);
+  if (typeof password !== "string" || !(await verifyPassword(password.slice(0, 100), file.sharePassword))) return back("password");
+  rateLimitUndo(key);
   return fileResponse(req, file, false);
 }

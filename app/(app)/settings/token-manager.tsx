@@ -2,14 +2,14 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { Copy, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Trash2 } from "lucide-react";
 import { api } from "@/components/items/api";
 import { copyText } from "@/components/items/clipboard";
 import { Button, IconButton } from "@/components/ui/button";
 import { Confirm } from "@/components/ui/confirm-button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
-import { formatDate } from "@/lib/format";
+import { formatDate, quoted } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export type TokenRow = { id: number; name: string; scope: string; createdAt: string; lastUsedAt: string | null };
@@ -19,6 +19,24 @@ const SCOPE_LABELS: Record<string, string> = {
   read: "읽기",
   full: "전체",
 };
+// 고른 권한으로 무엇을 할 수 있는지 — 고르는 칸 아래에 그것만 보여준다
+const SCOPE_HINTS: Record<string, string> = {
+  upload: "올리기만 돼. 목록은 못 봐 — 아이폰 단축어에 알맞아.",
+  read: "목록 보기와 내려받기만 돼.",
+  full: "고치기·옮기기·지우기까지 다 돼.",
+};
+
+function Fold({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <details className="group rounded-md border border-line bg-app px-3 pb-3 text-body-s text-text-2 [&:not([open])]:pb-0">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 font-medium text-text [&::-webkit-details-marker]:hidden">
+        {title}
+        <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-text-3 transition-transform group-open:rotate-180" />
+      </summary>
+      {children}
+    </details>
+  );
+}
 
 const noopSubscribe = () => () => {};
 
@@ -51,31 +69,28 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
   };
 
   const remove = async (id: number) => {
-    try {
-      await api(`/api/tokens/${id}`, "DELETE");
-      router.refresh();
-    } catch {
-      toast("지우지 못했어", "error");
-    }
+    await api(`/api/tokens/${id}`, "DELETE");
+    router.refresh();
   };
 
   const copy = async (text: string) => toast((await copyText(text)) ? "복사했어" : "복사하지 못했어");
 
   return (
     <div className="space-y-4">
-      <p className="text-body-s text-text-2">
-        로그인 없이 단축어·다른 서비스에서 쓰는 토큰. 권한은 만들 때 고른다 — <b>보내기만</b>(단축어용, 목록은 못 봄) ·{" "}
-        <b>읽기</b>(목록·내려받기) · <b>전체</b>(고치기·옮기기·지우기까지). 토큰으로 다른 토큰을 만들 수는 없어.
-      </p>
+      <p className="text-body-s text-text-2">로그인 없이 단축어나 다른 서비스에서 보내고 받을 때 써.</p>
 
       {fresh && (
         <div className="rounded-md border border-accent/40 bg-accent/10 p-3">
           <p className="text-caption font-semibold text-accent">새 토큰 — 지금만 볼 수 있어. 복사해 둬.</p>
-          <div className="mt-2 flex items-center gap-2">
-            <code className="min-w-0 flex-1 break-all font-mono text-caption">{fresh}</code>
-            <IconButton label="토큰 복사" onClick={() => copy(fresh)}>
-              <Copy className="w-4 h-4" aria-hidden />
-            </IconButton>
+          <code className="mt-2 block break-all font-mono text-caption">{fresh}</code>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => copy(fresh)}>
+              토큰 복사
+            </Button>
+            {/* 단축어의 헤더 칸에 그대로 붙여넣게 */}
+            <Button size="sm" variant="tonal" onClick={() => copy(`Bearer ${fresh}`)}>
+              헤더 값으로 복사
+            </Button>
           </div>
         </div>
       )}
@@ -102,7 +117,7 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
               </div>
               <Confirm
                 title="토큰을 지울까?"
-                description={`"${t.name}" 을 쓰는 단축어·서비스가 바로 멈추고, 되돌릴 수 없어.`}
+                description={`${quoted(t.name, "을", "를")} 쓰는 단축어·서비스가 바로 멈추고, 되돌릴 수 없어.`}
                 action="지우기"
                 onConfirm={() => remove(t.id)}
               >
@@ -126,44 +141,48 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
         }}
       >
         <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="이름 (예: 아이폰 단축어)" aria-label="토큰 이름" maxLength={100} className="sm:w-auto sm:flex-1" />
-        <select
-          value={scope}
-          onChange={(e) => setScope(e.target.value)}
-          aria-label="권한"
-          className="min-h-11 shrink-0 rounded-md border border-line bg-app px-2 py-2 text-body-s focus:border-accent"
-        >
-          {Object.entries(SCOPE_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
+        <span className="relative flex shrink-0">
+          <select
+            value={scope}
+            onChange={(e) => setScope(e.target.value)}
+            aria-label="권한"
+            className="min-h-11 appearance-none rounded-md border border-line bg-app py-2 pl-3 pr-9 text-body-s focus:border-accent"
+          >
+            {Object.entries(SCOPE_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-3" />
+        </span>
         <Button type="submit" variant="tonal" className="min-h-11 shrink-0" disabled={busy}>
           토큰 만들기
         </Button>
+        <p className="w-full text-caption text-text-3" aria-live="polite">
+          {SCOPE_HINTS[scope]}
+        </p>
       </form>
 
-      <details className="rounded-md border border-line bg-app px-3 py-2 text-body-s text-text-2">
-        <summary className="cursor-pointer font-medium text-text">다른 서비스에서 쓰기 (API)</summary>
-        <p className="mt-3">
-          SDK 없이 HTTP 로 부르면 된다. 헤더 <code className="font-mono text-caption">Authorization: Bearer 토큰</code>, 응답은 JSON.
+      <Fold title="다른 서비스에서 쓰기 (API)">
+        <p>
+          SDK 없이 HTTP 로 부르면 돼. 헤더 <code className="font-mono text-caption">Authorization: Bearer 토큰</code>, 응답은 JSON.
           주소 목록은 README 의 API 절에.
         </p>
         <pre className="mt-2 overflow-x-auto rounded-sm bg-elevated p-2 font-mono text-micro leading-relaxed">
           {`# 목록 (읽기)
-curl -H "Authorization: Bearer $TOKEN" ${origin}/api/files?limit=20
+curl -H "Authorization: Bearer $TOKEN" "${origin}/api/files?limit=20"
 
 # 내려받기 (읽기)
-curl -OJ -H "Authorization: Bearer $TOKEN" ${origin}/api/files/42/download
+curl -o a.pdf -H "Authorization: Bearer $TOKEN" ${origin}/api/files/42/download
 
 # 올리기 (보내기만 이상)
 curl -H "Authorization: Bearer $TOKEN" --data-binary @a.pdf "${origin}/api/inbox?name=a.pdf"`}
         </pre>
-      </details>
+      </Fold>
 
-      <details className="rounded-md border border-line bg-app px-3 py-2 text-body-s text-text-2">
-        <summary className="cursor-pointer font-medium text-text">단축어 만드는 법</summary>
-        <ol className="mt-3 list-decimal space-y-2 pl-5">
+      <Fold title="단축어 만드는 법">
+        <ol className="list-decimal space-y-2 pl-5">
           <li>
             단축어 앱 → 새 단축어 → 아래 ⓘ 에서 <b>공유 시트에서 보기</b> 켜기 (이미지·미디어·파일·텍스트·URL).
           </li>
@@ -180,10 +199,10 @@ curl -H "Authorization: Bearer $TOKEN" --data-binary @a.pdf "${origin}/api/inbox
           </li>
           <li>
             방식 <b>POST</b>, 헤더에 <code className="font-mono text-caption">Authorization</code> ={" "}
-            <code className="font-mono text-caption">Bearer 토큰</code>.
+            <code className="font-mono text-caption">Bearer 토큰</code> (만든 직후의 <b>헤더 값으로 복사</b>).
           </li>
           <li>
-            요청 본문 <b>양식</b> → 필드 추가: 사진·파일은 종류 <b>파일</b>, 값 <b>단축어 입력</b>. 글·링크를 보내려면 이름{" "}
+            요청 본문 <b>양식</b> → 필드 추가: 사진·파일은 종류 <b>파일</b>, 이름 <code className="font-mono text-caption">file</code>, 값 <b>단축어 입력</b>. 글·링크를 보내려면 이름{" "}
             <code className="font-mono text-caption">text</code> 인 <b>텍스트</b> 필드에 단축어 입력을 넣어.
           </li>
           <li>이제 사진 앱이나 Safari 의 공유 버튼에서 이 단축어를 고르면 바로 올라가.</li>
@@ -191,7 +210,7 @@ curl -H "Authorization: Bearer $TOKEN" --data-binary @a.pdf "${origin}/api/inbox
         <p className="mt-3 text-caption text-text-3">
           양식으로 보내면 서버가 파일을 메모리에 올리므로 아주 큰 영상은 앱에서 올리는 편이 안전해 (앱은 끊겨도 이어 올림).
         </p>
-      </details>
+      </Fold>
     </div>
   );
 }

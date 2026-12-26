@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Upload as UploadIcon, WifiOff } from "lucide-react";
+import { useToast } from "@/components/ui/toast";
 import { goLogin } from "@/lib/go-login";
 
 // 서버 푸시가 막힌 환경(응답을 모아 두는 프록시 등)에 대비한 느린 확인 주기
@@ -62,44 +63,69 @@ export function useLiveRefresh(stamp: string) {
       }
     };
 
-    const events = new EventSource("/api/events");
-    events.addEventListener("change", refresh);
-    // (다시) 연결됐을 때: 끊겨 있던 동안의 변경을 놓쳤을 수 있다
-    events.addEventListener("open", check);
+    let events: EventSource;
+    let again: ReturnType<typeof setTimeout>;
+    let wait = 2000;
+    const connect = () => {
+      events = new EventSource("/api/events");
+      events.addEventListener("change", refresh);
+      // (다시) 연결됐을 때: 끊겨 있던 동안의 변경을 놓쳤을 수 있다
+      events.addEventListener("open", () => {
+        wait = 2000;
+        void check();
+      });
+      // 끊긴 것은 브라우저가 다시 잇지만, 배포 중의 502 같은 답을 받으면 영영 그만둔다 — 그때는 직접
+      events.addEventListener("error", () => {
+        if (stopped || events.readyState !== EventSource.CLOSED) return;
+        clearTimeout(again);
+        again = setTimeout(connect, wait);
+        wait = Math.min(wait * 2, 30_000);
+      });
+    };
+    connect();
 
     const timer = setInterval(check, FALLBACK_POLL_MS);
     document.addEventListener("visibilitychange", check);
     window.addEventListener("focus", check);
     window.addEventListener("online", check);
+    // 뒤로 가면 예전에 받아 둔 목록이 보인다 — 그 목록이 자리 잡은 다음에 확인한다
+    const onBack = () => setTimeout(check, 400);
+    window.addEventListener("popstate", onBack);
     return () => {
       stopped = true;
+      clearTimeout(again);
       events.close();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);
       window.removeEventListener("online", check);
+      window.removeEventListener("popstate", onBack);
     };
   }, [refresh]);
 
   return refresh;
 }
 
+export const NOTHING_TO_UPLOAD = "올릴 파일이 없어 — 빈 폴더야";
+
 export type DroppedFile = { file: File; /** 끌어 넣은 폴더 안에서의 경로 (폴더 이름들). 낱개 파일이면 빈 배열 */ dir: string[] };
 
 // 끌어 넣은 항목(파일·폴더)을 파일 목록으로 펼친다. 폴더는 하위까지 따라 들어가 경로를 붙인다.
-async function readDropped(data: DataTransfer): Promise<DroppedFile[]> {
+// unreadable: 읽지 못한 것의 수 (권한이 없거나, 아이클라우드에만 있고 맥에는 없는 파일)
+async function readDropped(data: DataTransfer): Promise<{ files: DroppedFile[]; unreadable: number }> {
   const entries = Array.from(data.items)
     .map((item) => (item.kind === "file" ? item.webkitGetAsEntry?.() : null))
     .filter((e): e is FileSystemEntry => !!e);
   // 폴더 읽기를 지원하지 않는 브라우저 — 파일만
-  if (entries.length === 0) return Array.from(data.files).map((file) => ({ file, dir: [] }));
+  if (entries.length === 0) return { files: Array.from(data.files).map((file) => ({ file, dir: [] })), unreadable: 0 };
 
-  const out: DroppedFile[] = [];
+  const files: DroppedFile[] = [];
+  let unreadable = 0;
   const walk = async (entry: FileSystemEntry, dir: string[]): Promise<void> => {
+    // 폴더에 딸려 온 .DS_Store·.git 같은 숨은 것은 올리지 않는다. 그것만 집어서 넣었으면 올리려는 것이다
+    if (dir.length > 0 && isHiddenName(entry.name)) return;
     if (entry.isFile) {
-      const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
-      // .DS_Store 같은 숨김 파일은 올리지 않는다
-      if (!file.name.startsWith(".")) out.push({ file, dir });
+      files.push({ file: await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject)), dir });
       return;
     }
     const reader = (entry as FileSystemDirectoryEntry).createReader();
@@ -107,17 +133,21 @@ async function readDropped(data: DataTransfer): Promise<DroppedFile[]> {
     for (;;) {
       const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
       if (batch.length === 0) break;
-      for (const child of batch) await walk(child, [...dir, entry.name]);
+      for (const child of batch) await tryWalk(child, [...dir, entry.name]);
     }
   };
-  for (const entry of entries) await walk(entry, []).catch(() => {});
-  return out;
+  // 하나를 못 읽어도 나머지는 올린다
+  const tryWalk = (entry: FileSystemEntry, dir: string[]) => walk(entry, dir).catch(() => void unreadable++);
+  for (const entry of entries) await tryWalk(entry, []);
+  return { files, unreadable };
 }
 
-/** 화면 어디에든 파일·폴더를 끌어다 놓으면 onFiles 로. 끄는 중인지(dragging)를 돌려준다. */
+export const isHiddenName = (name: string) => name.startsWith(".");
+
 /** 컴퓨터의 파일을 창에 끌어 넣기. onFiles 의 target 은 놓은 자리의 요소 (폴더 위에 놓았는지 알 수 있게) */
 export function useFileDrop(onFiles: (files: DroppedFile[], target: EventTarget | null) => void): boolean {
   const [dragging, setDragging] = useState(false);
+  const toast = useToast();
   useEffect(() => {
     let depth = 0;
     // 앱 안에서 항목을 끌어 폴더로 옮기는 것과 구분 — 컴퓨터의 파일일 때만
@@ -141,7 +171,12 @@ export function useFileDrop(onFiles: (files: DroppedFile[], target: EventTarget 
       depth = 0;
       setDragging(false);
       // dataTransfer 는 이벤트가 끝나면 비워지므로 항목 읽기를 바로 시작한다
-      if (e.dataTransfer) void readDropped(e.dataTransfer).then((files) => onFiles(files, e.target));
+      if (!e.dataTransfer) return;
+      void readDropped(e.dataTransfer).then(({ files, unreadable }) => {
+        if (unreadable > 0) toast(`${unreadable}개는 읽지 못해서 빠졌어`, "error");
+        else if (files.length === 0) toast(NOTHING_TO_UPLOAD, "error");
+        onFiles(files, e.target);
+      });
     };
     window.addEventListener("dragenter", onEnter);
     window.addEventListener("dragover", onOver);
@@ -153,7 +188,7 @@ export function useFileDrop(onFiles: (files: DroppedFile[], target: EventTarget 
       window.removeEventListener("dragleave", onLeave);
       window.removeEventListener("drop", onDrop);
     };
-  }, [onFiles]);
+  }, [onFiles, toast]);
   return dragging;
 }
 
@@ -166,16 +201,17 @@ const subscribeOnline = (onChange: () => void) => {
   };
 };
 
+export const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+
 /** 인터넷이 끊기면 필터 줄 아래에 알린다 — 다시 붙으면 저절로 사라지고 올리던 건 이어서 */
 export function OfflineBanner() {
-  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+  const online = useOnline();
   if (online) return null;
   return (
     <div
       role="status"
-      // 아래에 두면 방금 쓴 글을 가린다
-      style={{ top: "calc(var(--header-h) + 3.5rem)" }}
-      className="pointer-events-none fixed inset-x-0 z-40 mx-auto flex w-fit items-center gap-2 rounded-full bg-text px-4 py-2 text-caption font-semibold text-app shadow-float"
+      // 아래에 두면 방금 쓴 글을 가린다. 위치는 globals.css (도구 줄의 높이가 화면마다 다르다)
+      className="offline-banner pointer-events-none fixed inset-x-0 z-40 mx-auto flex w-fit items-center gap-2 rounded-full bg-text px-4 py-2 text-caption font-semibold text-app shadow-float"
     >
       <WifiOff className="w-4 h-4" aria-hidden />
       오프라인 — 다시 연결되면 이어서 할게

@@ -1,27 +1,34 @@
 import { useState } from "react";
+import { placeOnBack, type Place } from "./reading-place";
 
-type View = { key: string; at: number; left: { key: string; id: number } | null; focus: number };
+type View = { key: string; at: number; left: { key: string; id: number } | null; focus: number; /** 뒤로 가기로 돌아온, 읽던 자리 */ place: Place | null };
 
 /**
  * 어느 항목으로 스크롤해 둘지. 0 이면 맨 아래(최신).
  * "채팅에서 보기"(at)로 왔으면 그 항목, 거기서 뒤로 돌아오면 떠났던 검색 결과의 그 항목.
+ * 그 밖에 뒤로 가기로 돌아왔으면 읽던 자리(place).
  */
 export function useJump(filterKey: string, at: number) {
-  const [view, setView] = useState<View>({ key: filterKey, at, left: null, focus: at });
+  const [view, setView] = useState<View>(() => {
+    const place = placeOnBack(keyOf(filterKey, at));
+    return { key: filterKey, at, left: null, focus: place?.id ?? at, place };
+  });
   let now = view;
   if (view.key !== filterKey || view.at !== at) {
     if (at) {
-      now = { key: filterKey, at, left: view.at ? view.left : { key: view.key, id: at }, focus: at };
+      now = { key: filterKey, at, left: view.at ? view.left : { key: view.key, id: at }, focus: at, place: null };
     } else {
       const back = view.at !== 0 && filterKey !== NO_FILTER && view.left?.key === filterKey;
-      now = { key: filterKey, at: 0, left: null, focus: back ? view.left!.id : 0 };
+      const place = back ? null : placeOnBack(keyOf(filterKey, 0));
+      now = { key: filterKey, at: 0, left: null, focus: back ? view.left!.id : (place?.id ?? 0), place };
     }
     setView(now);
   }
-  return { focus: now.focus, viewKey: `${filterKey}|${at}` };
+  return { focus: now.focus, place: now.place, viewKey: keyOf(filterKey, at) };
 }
 
 const NO_FILTER = "|";
+const keyOf = (filterKey: string, at: number) => `${filterKey}|${at}`;
 
 /**
  * 주소가 아직 이 화면을 가리키는지. 뒤로 가면 주소가 먼저 바뀌고 화면은 조금 뒤에 바뀐다 — 그 틈에 옛 화면이

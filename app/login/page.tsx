@@ -9,7 +9,7 @@ export const metadata = { title: "로그인 · MKCloud" };
 
 // ?error= 는 정해진 코드만 — URL 의 글자를 그대로 띄우면 피싱 문구를 심는 링크를 만들 수 있음
 const ERROR_MESSAGES: Record<string, string> = {
-  session: "로그인이 끝났어 (비밀번호 변경 또는 다른 기기에서 로그아웃). 다시 로그인해줘.",
+  session: "로그인이 끝났어. 다시 로그인해줘.",
 };
 
 export default async function LoginPage({

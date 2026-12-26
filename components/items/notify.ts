@@ -10,7 +10,10 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-export const notifySupported = () => typeof window !== "undefined" && "Notification" in window;
+/** 폰은 앱을 벗어나는 순간 화면이 멈춰서, 켜 두어도 알림이 올 수 없다 (서버가 따로 밀어 주는 웹 푸시가 있어야 한다) */
+export const onPhone = () => /iPhone|iPod|Android/.test(navigator.userAgent);
+
+export const notifySupported = () => typeof window !== "undefined" && "Notification" in window && !onPhone();
 
 /** 켜 두었고 권한도 있는지 */
 export function notifyEnabled(): boolean {

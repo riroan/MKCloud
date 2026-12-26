@@ -1,3 +1,5 @@
+import { CountHops } from "@/components/back-link";
+import { OutboxSender } from "@/components/chat/outbox";
 import { OfflineBanner } from "@/components/items/live";
 import { ServiceWorker } from "@/components/service-worker";
 import { ToastProvider } from "@/components/ui/toast";
@@ -10,6 +12,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <ToastProvider>
       {children}
       <OfflineBanner />
+      <OutboxSender />
+      <CountHops />
       <ServiceWorker />
     </ToastProvider>
   );

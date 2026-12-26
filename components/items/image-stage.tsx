@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { FileItem } from "@/lib/files";
 import { imageSrc, viewSrc } from "./api";
 import { MediaFailed } from "./media-failed";
 
 const MAX_SCALE = 6;
+const DOUBLE_TAP_SCALE = 2.5;
 const DOUBLE_TAP_MS = 280;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -79,7 +80,7 @@ export function ImageStage({
     const el = layer.current;
     if (!el) return;
     const { s, x, y } = view.current;
-    el.style.transition = animate ? "transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms" : "none";
+    el.style.transition = animate ? "transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1)" : "none";
     el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${s})`;
   };
   // 확대한 사진이 화면 밖으로 달아나지 않게
@@ -101,17 +102,33 @@ export function ImageStage({
     const k = s / v.s;
     view.current = { s, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
   };
+  /** 아래로 끌어내린 만큼 뒤 막을 걷는다 */
+  const dim = (down: number) => {
+    const backdrop = document.querySelector<HTMLElement>(".preview-backdrop");
+    if (!backdrop) return;
+    backdrop.style.transition = down ? "none" : "opacity 200ms";
+    backdrop.style.opacity = down ? String(1 - Math.min(0.7, down / 400)) : "";
+  };
   const settle = () => {
     const v = view.current;
     if (v.s < 1.05) view.current = { s: 1, x: 0, y: 0 };
     else bound();
-    if (layer.current) layer.current.style.opacity = "1";
+    dim(0);
     setZoomed(view.current.s > 1);
     paint(true);
   };
+  // 긴 캡처·파노라마는 화면에 다 넣으면 실처럼 가늘다 — 짧은 변이 화면을 채우는 배율. 원본의 점보다 크게는 말고
+  const fill = () => {
+    const el = image.current;
+    const b = box.current;
+    if (!el?.offsetWidth || !b) return 1;
+    const actual = (item.width ?? el.naturalWidth) / el.offsetWidth;
+    return Math.min(Math.max(b.clientWidth / el.offsetWidth, b.clientHeight / el.offsetHeight), actual);
+  };
+  const maxScale = () => Math.max(MAX_SCALE, fill() * 2);
   const toggleZoom = (x: number, y: number) => {
     if (view.current.s > 1) view.current = { s: 1, x: 0, y: 0 };
-    else zoomAt(2.5, x, y);
+    else zoomAt(Math.max(DOUBLE_TAP_SCALE, fill()), x, y);
     settle();
   };
 
@@ -146,7 +163,7 @@ export function ImageStage({
     const p = pinch.current;
     if (p && b) {
       const r = box.current!.getBoundingClientRect();
-      const s = clamp((p.s * Math.hypot(a.x - b.x, a.y - b.y)) / p.dist, 0.8, MAX_SCALE);
+      const s = clamp((p.s * Math.hypot(a.x - b.x, a.y - b.y)) / p.dist, 0.8, maxScale());
       const mx = (a.x + b.x) / 2 - r.left - r.width / 2;
       const my = (a.y + b.y) / 2 - r.top - r.height / 2;
       const k = s / p.s;
@@ -173,8 +190,9 @@ export function ImageStage({
       view.current = { s: 1, x: blocked ? dx * 0.25 : dx, y: 0 };
     } else {
       const down = Math.max(0, dy);
-      view.current = { s: 1, x: 0, y: down };
-      if (layer.current) layer.current.style.opacity = String(1 - Math.min(0.6, down / 500));
+      // 사진은 조금 작아지고 뒤 막이 걷히며 아래 화면이 드러난다 — 놓으면 닫힌다는 걸 알 수 있게
+      view.current = { s: 1 - Math.min(0.2, down / 1200), x: 0, y: down };
+      dim(down);
     }
     paint();
   };
@@ -239,7 +257,7 @@ export function ImageStage({
       const v = view.current;
       if (e.ctrlKey) {
         e.preventDefault();
-        zoomAt(clamp(v.s * Math.exp(-e.deltaY / 100), 1, MAX_SCALE), e.clientX, e.clientY);
+        zoomAt(clamp(v.s * Math.exp(-e.deltaY / 100), 1, maxScale()), e.clientX, e.clientY);
       } else if (v.s > 1) {
         e.preventDefault();
         view.current = { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };
@@ -256,7 +274,28 @@ export function ImageStage({
     return () => el?.removeEventListener("wheel", onWheel);
   }, []);
 
+  // 키워 보다가 폰을 돌리면 — 새 화면에 맞게 다시 가둔다
+  const refit = useEffectEvent(() => {
+    if (view.current.s <= 1) return;
+    bound();
+    paint();
+  });
+  useEffect(() => {
+    const onResize = () => refit();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // 못 열면 원본으로, 그것도 안 되면 서버가 그린 그림으로 — 이름은 .jpg 인데 속은 HEIC 인 사진을 맥의 크롬은 못 연다
+  const tried = useRef(new Set<string>());
+  const onError = () => {
+    tried.current.add(src);
+    const other = [original, `/api/files/${item.id}/thumb?size=lg`].find((u) => !tried.current.has(u));
+    if (other) setSrc(other);
+    else setFailed(true);
+  };
   const retry = () => {
+    tried.current.clear();
     view.current = { s: 1, x: 0, y: 0 };
     setZoomed(false);
     setLoaded(false);
@@ -305,7 +344,7 @@ export function ImageStage({
             draggable={false}
             onLoad={() => setLoaded(true)}
             // 화면에 맞춘 이미지를 못 만들면 원본으로
-            onError={() => (src !== original ? setSrc(original) : setFailed(true))}
+            onError={onError}
             className={`pointer-events-auto max-h-full max-w-full object-contain sm:rounded-md ${zoomed ? "cursor-grab active:cursor-grabbing" : "sm:cursor-zoom-in"} ${loaded ? "" : "opacity-0"}`}
           />
         </div>

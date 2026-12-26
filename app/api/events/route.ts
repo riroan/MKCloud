@@ -1,11 +1,12 @@
 import { withUser } from "@/lib/api";
-import { subscribe } from "@/lib/bus";
+import { onShutdown, subscribe } from "@/lib/bus";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/events — Server-Sent Events. 목록이 바뀌면 (다른 기기에서 보냈거나 지웠거나) 바로 "change" 를 보낸다.
 // 화면은 이걸 받으면 목록을 새로 받아온다. 내용은 싣지 않는다 (신호만).
 export const GET = withUser(async (req, userId) => {
+  if (req.method === "HEAD") return new Response(null);
   const encoder = new TextEncoder();
   let cleanup = () => {};
   const stream = new ReadableStream<Uint8Array>({
@@ -24,6 +25,7 @@ export const GET = withUser(async (req, userId) => {
       cleanup = () => {
         clearInterval(beat);
         unsubscribe();
+        forget();
         cleanup = () => {};
         try {
           controller.close();
@@ -31,7 +33,9 @@ export const GET = withUser(async (req, userId) => {
           // 이미 닫힘
         }
       };
+      const forget = onShutdown(() => cleanup());
       req.signal.addEventListener("abort", () => cleanup());
+      if (req.signal.aborted) cleanup(); // 로그인을 확인하는 사이 끊겼다
     },
     cancel() {
       cleanup();

@@ -19,11 +19,13 @@ export const currentSession = cache(async (): Promise<SessionPayload | null> => 
   return session;
 });
 
+export class Unauthenticated extends Error {}
+
 export async function requireUserId(): Promise<number> {
   const session = await currentSession();
   const id = session ? Number.parseInt(session.sub, 10) : NaN;
   if (!Number.isFinite(id)) {
-    throw new Error("UNAUTHENTICATED");
+    throw new Unauthenticated();
   }
   return id;
 }

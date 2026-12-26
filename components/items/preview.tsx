@@ -3,26 +3,36 @@
 import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import * as RD from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Link2, MessageCircle, Music, Star, Trash2, X } from "lucide-react";
 import { iconButtonClass } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { afterBack, useBackClose } from "@/components/ui/back-close";
+import { returnFocus } from "@/components/ui/return-focus";
 import { useKeep } from "@/components/ui/use-keep";
 import { opensInApp, previewKind } from "@/lib/file-kind";
 import type { FileItem } from "@/lib/files";
 import { formatBytes, formatDate } from "@/lib/format";
+import { decodeText } from "@/lib/text-encoding";
 import { cn } from "@/lib/utils";
 import { downloadUrl, viewSrc } from "./api";
 import { copyText } from "./clipboard";
-import { handOver } from "./item-menu";
+import { focusForKeys } from "./focus-for-keys";
 import { ImageStage } from "./image-stage";
 import { PdfPreview } from "./pdf-preview";
 import { Player } from "./player";
 import { SaveToPhone } from "./save-to-phone";
 import type { ItemActions } from "./use-item-actions";
 
+const MEDIA_BAR = 80;
 const viewable = (i: FileItem) => i.text === null && opensInApp(i.name);
 const toolClass = cn(iconButtonClass, "h-11 w-11 text-white/85 hover:bg-white/10 hover:text-white sm:h-9 sm:w-9");
+
+/** 목록에서 이 항목이 있는 자리. 앨범이면 그 칸 (마지막 "+21" 칸은 가려진 것까지) — 감싼 것보다 안쪽이 뒤에 온다 */
+const placeOf = (id: number) =>
+  document.querySelector<HTMLElement>(`main [data-sweep="${id}"]`) ??
+  Array.from(document.querySelectorAll<HTMLElement>("main [data-pick]")).findLast((el) => el.dataset.pick!.split(",").includes(String(id)));
 
 // 사진·영상·음악·글·코드·PDF 를 화면 가득 보기. 지금 화면의 볼 수 있는 항목끼리 ← → 키, 양옆 버튼, 좌우로 밀기로 넘겨 본다.
 // 버튼은 폰에서는 엄지가 닿는 아래에, 맥에서는 위 오른쪽에.
@@ -56,8 +66,14 @@ export function PreviewDialog({
   const kind = item ? previewKind(item.name) : null;
   const gallery = item ? items.filter(viewable) : [];
   const index = item ? gallery.findIndex((i) => i.id === item.id) : -1;
-  const prev = index > 0 ? gallery[index - 1] : null;
-  const next = index >= 0 && index < gallery.length - 1 ? gallery[index + 1] : null;
+  // 보는 사이 목록에서 빠질 수 있다 (즐겨찾기 필터에서 별을 끄거나, 다른 기기에서 지우거나) — 있던 자리의 앞뒤로 계속 넘긴다
+  const [spot, setSpot] = useState<{ item: FileItem; prev?: number; next?: number } | null>(null);
+  if (index >= 0 && (spot?.item !== gallery[index] || spot.prev !== gallery[index - 1]?.id || spot.next !== gallery[index + 1]?.id))
+    setSpot({ item: gallery[index], prev: gallery[index - 1]?.id, next: gallery[index + 1]?.id });
+  const left = index < 0 && spot?.item.id === item?.id ? spot : null;
+  const beside = (id?: number) => gallery.find((i) => i.id === id) ?? null;
+  const prev = left ? beside(left.prev) : (gallery[index - 1] ?? null);
+  const next = left ? beside(left.next) : index >= 0 ? (gallery[index + 1] ?? null) : null;
   const nearStart = !!opened && index >= 0 && index < 5;
   useEffect(() => {
     if (nearStart) onNeedMore?.();
@@ -74,15 +90,27 @@ export function PreviewDialog({
     setEnter(target === next ? "right" : "left");
     onNavigate?.(target);
   };
+  const firstSeen = useRef<number | null>(null);
   const close = () => {
+    // 넘겨 보다 닫으면 마지막에 본 것이 보이는 데로 — 사진 앱처럼. 이미 보이면 그대로 둔다
+    const place = item && item.id !== firstSeen.current ? placeOf(item.id) : null;
+    if (place) {
+      const { top, bottom } = place.getBoundingClientRect();
+      if (top < 100 || bottom > window.innerHeight - 90) place.scrollIntoView({ block: "center", behavior: "instant" });
+    }
     setEnter(null);
     setBars(true);
     onClose();
   };
+  useBackClose(!!opened, close);
+  const router = useRouter();
   // 옆 사진을 미리 받아 둬서 넘길 때 바로 뜨게
   if (opened) for (const near of [prev, next]) if (near && previewKind(near.name) === "image") preload(viewSrc(near), { as: "image" });
   // 미리보기를 연 뒤 즐겨찾기 등이 바뀌었으면 목록의 새 값으로
-  const current = item ? (items.find((i) => i.id === item.id) ?? item) : null;
+  const [star, setStar] = useState<{ id: number; on: boolean } | null>(null);
+  const known = item ? (items.find((i) => i.id === item.id) ?? left?.item ?? item) : null;
+  // 목록에서 빠진 뒤에는 새 값이 오지 않는다 — 여기서 누른 별을 기억한다
+  const current = known && left && star?.id === known.id ? { ...known, starred: star.on } : known;
   const toast = useToast();
   const trash = () => {
     if (!current || !actions) return;
@@ -95,21 +123,32 @@ export function PreviewDialog({
   const touch = useRef<{ x: number; y: number } | null>(null);
   // 영상·음악 조작 중에는 키·밀기를 그쪽에 양보한다 (탐색·볼륨)
   const fromMedia = (target: EventTarget) => target instanceof HTMLMediaElement;
+  // 손가락은 영상 위에서도 밀어 넘기고 쓸어내려 닫는다 — 조작 막대가 있는 아래쪽만 양보한다
+  const onControls = (target: EventTarget, y: number) => fromMedia(target) && y > (target as HTMLElement).getBoundingClientRect().bottom - MEDIA_BAR;
+  const inChat = (id: number) => {
+    close();
+    // 닫으며 되돌린 기록이 자리 잡은 다음에 옮겨 간다 (닫기는 이 화면이 다시 그려진 뒤에 일어난다)
+    setTimeout(() => afterBack(() => (onShowInChat ? onShowInChat(id) : router.push(`/?at=${id}`))), 0);
+  };
 
   return (
     <RD.Root open={!!opened} onOpenChange={(open) => !open && close()}>
       <RD.Portal>
-        <RD.Overlay className="dialog-overlay fixed inset-0 z-50 bg-[#05070b]/95" />
+        <RD.Overlay className="dialog-overlay preview-backdrop fixed inset-0 z-50 bg-[#05070b]" />
         <RD.Content
           inert={!opened}
+          data-bars={bars ? "" : undefined}
           className="preview-content fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)_auto] text-white focus:outline-none sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-rows-[auto_minmax(0,1fr)]"
           aria-describedby={undefined}
           // ← → 로 넘길 때 닫기 버튼에 포커스 링이 생기지 않게 화면 자체에 포커스
           tabIndex={-1}
           onOpenAutoFocus={(e) => {
             e.preventDefault();
-            (e.currentTarget as HTMLElement).focus();
+            firstSeen.current = item?.id ?? null;
+            const content = e.currentTarget as HTMLElement;
+            (content.querySelector<HTMLElement>("pre") ?? content).focus({ preventScroll: true });
           }}
+          onCloseAutoFocus={(e) => returnFocus(e, item && item.id !== firstSeen.current ? placeOf(item.id)?.querySelector<HTMLElement>(".nav-item, button, a") : null)}
           // 알림의 "되돌리기" 를 눌러도 미리보기가 닫히지 않게. 눌린 알림은 이 이벤트가 오기 전에
           // 이미 사라졌을 수 있다 (화면에서 떨어진 요소) — 그때도 닫지 않는다.
           onInteractOutside={(e) => {
@@ -121,7 +160,16 @@ export function PreviewDialog({
             if (e.key === "ArrowLeft") go(prev);
             else if (e.key === "ArrowRight") go(next);
             // Delete · ⌘⌫ — 휴지통으로 (되돌리기 알림이 뜬다)
+            else if (e.repeat) return; // 누르고 있다고 줄줄이 지우지 않게
             else if (e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) trash();
+            // Space — 파인더의 훑어보기처럼 다시 누르면 닫힌다. 영상·음악은 멈추고 튼다
+            else if (e.key === " " && !(e.target as Element).closest("a, button, input")) {
+              e.preventDefault();
+              const media = e.currentTarget.querySelector<HTMLMediaElement>("video, audio");
+              if (!media) close();
+              else if (media.paused) void media.play().catch(() => {});
+              else media.pause();
+            }
           }}
         >
           {item && current && (
@@ -148,7 +196,7 @@ export function PreviewDialog({
                   !bars && "is-hidden",
                 )}
               >
-                {(kind === "image" || kind === "video") && <SaveToPhone items={[item]} className={toolClass} />}
+                {(kind === "image" || kind === "video") && <SaveToPhone key={item.id} items={[item]} className={toolClass} />}
                 <a
                   href={downloadUrl(item.id)}
                   download={item.name}
@@ -165,7 +213,10 @@ export function PreviewDialog({
                   </a>
                 )}
                 {showInChat && (
-                  <Link href={`/?at=${item.id}`} prefetch={false} aria-label="채팅에서 보기" title="채팅에서 보기" className={toolClass} onClick={close} onNavigate={handOver(item.id, onShowInChat)}>
+                  <Link href={`/?at=${item.id}`} prefetch={false} aria-label="채팅에서 보기" title="채팅에서 보기" className={toolClass} onNavigate={(e) => {
+                      e.preventDefault();
+                      inChat(item.id);
+                    }}>
                     <MessageCircle className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden />
                   </Link>
                 )}
@@ -184,7 +235,7 @@ export function PreviewDialog({
                         title="내용 복사"
                         className={toolClass}
                         onClick={async () => {
-                          const ok = await copyText(fetch(downloadUrl(current.id)).then((r) => r.text()));
+                          const ok = await copyText(fetch(downloadUrl(current.id)).then(readText));
                           toast(ok ? "내용을 복사했어" : "복사하지 못했어", ok ? "ok" : "error");
                         }}
                       >
@@ -200,7 +251,10 @@ export function PreviewDialog({
                       aria-pressed={current.starred}
                       title={current.starred ? "즐겨찾기 해제" : "즐겨찾기"}
                       className={cn(toolClass, current.starred && "text-[#f3b755] hover:text-[#f3b755]")}
-                      onClick={() => actions.star(current)}
+                      onClick={() => {
+                        setStar({ id: current.id, on: !current.starred });
+                        actions.star(current);
+                      }}
                     >
                       <Star className={cn("h-5 w-5 sm:h-4.5 sm:w-4.5", current.starred && "fill-current")} aria-hidden />
                     </button>
@@ -216,14 +270,14 @@ export function PreviewDialog({
                 key={item.id}
                 className={cn(
                   "flex min-h-0 items-center justify-center",
-                  kind === "image" ? "absolute inset-0 sm:top-14" : "relative col-span-full row-start-2",
+                  kind === "image" ? "preview-photo absolute inset-0" : "relative col-span-full row-start-2",
                   kind !== "image" && (kind === "pdf" ? "px-2 pb-2 sm:px-4" : "p-4"),
                   enter === "left" && "slide-from-left",
                   enter === "right" && "slide-from-right",
                 )}
                 onClick={kind === "image" ? undefined : close}
                 onTouchStart={(e) => {
-                  touch.current = kind === "image" || fromMedia(e.target) ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                  touch.current = kind === "image" || onControls(e.target, e.touches[0].clientY) ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY };
                 }}
                 onTouchEnd={(e) => {
                   const start = touch.current;
@@ -277,6 +331,7 @@ export function PreviewDialog({
 
 // 글·코드 파일 내용. 아주 큰 파일은 앞부분만 받아 보여준다.
 const TEXT_LIMIT = 512 * 1024;
+const readText = async (r: Response) => decodeText(new Uint8Array(await r.arrayBuffer()));
 
 function TextPreview({ item }: { item: FileItem }) {
   const [text, setText] = useState<string | null>(null);
@@ -285,7 +340,7 @@ function TextPreview({ item }: { item: FileItem }) {
   useEffect(() => {
     const ctrl = new AbortController();
     fetch(downloadUrl(item.id), { signal: ctrl.signal, headers: cut ? { Range: `bytes=0-${TEXT_LIMIT - 1}` } : undefined })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((r) => (r.ok ? readText(r) : Promise.reject(new Error(String(r.status)))))
       .then(setText, () => !ctrl.signal.aborted && setFailed(true));
     return () => ctrl.abort();
   }, [item.id, cut]);
@@ -296,7 +351,7 @@ function TextPreview({ item }: { item: FileItem }) {
       onClick={(e) => e.stopPropagation()}
     >
       {cut && <p className="border-b border-line px-4 py-2 text-caption text-text-3">앞부분 {formatBytes(TEXT_LIMIT)}만 보여줘 — 전부 보려면 내려받기</p>}
-      <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-caption leading-relaxed text-text [overflow-wrap:anywhere]">
+      <pre ref={focusForKeys} tabIndex={0} className="min-h-0 flex-1 outline-none overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-caption leading-relaxed text-text [overflow-wrap:anywhere]">
         {failed ? "불러오지 못했어" : text === null ? "불러오는 중…" : text || "(비어 있음)"}
       </pre>
     </div>
@@ -314,7 +369,7 @@ function NavButton({ side, onClick }: { side: "left" | "right"; onClick: () => v
         e.stopPropagation();
         onClick();
       }}
-      className={`pressable absolute top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white/90 hover:bg-black/70 hover:text-white sm:flex ${
+      className={`pressable absolute top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white/90 pointer-coarse:hidden hover:bg-black/70 hover:text-white sm:flex ${
         side === "left" ? "left-3" : "right-3"
       }`}
     >

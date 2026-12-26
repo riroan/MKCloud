@@ -7,8 +7,10 @@ import { BrandMark } from "@/components/brand-mark";
 import { KindIcon } from "@/components/kind-icon";
 import { isGif, previewKind } from "@/lib/file-kind";
 import { findShared } from "@/lib/files";
-import { formatBytes, formatDate, itemTitle, splitLinks } from "@/lib/format";
+import { formatBytes, formatDate, fullDate, itemTitle, splitLinks } from "@/lib/format";
 import { CopyButton } from "./copy-button";
+import { PasswordField } from "./password-field";
+import { UnlockNote } from "./unlock-note";
 
 // 머리말과 본문이 같은 항목을 한 번만 찾게
 const sharedFile = cache(findShared);
@@ -74,12 +76,17 @@ export default async function SharedPage({
       <div className={`w-full rounded-xl border border-line bg-surface p-6 ${media === "image" || media === "video" ? "max-w-lg" : "max-w-sm"}`}>
         {/* 그림이 바로 보이면 아이콘은 군더더기 */}
         {media !== "image" && media !== "video" && <KindIcon kind={file.kind} className="mb-4 w-12 h-12" />}
-        <h1 className="text-title font-semibold break-words [overflow-wrap:anywhere]">{itemTitle(file)}</h1>
-        <p className="mt-1 text-caption tabular-nums text-text-3">
-          {formatBytes(Number(file.size))} · {formatDate(file.createdAt.toISOString())}
-        </p>
+        <h1 className="text-title font-semibold break-words [overflow-wrap:anywhere]">
+          {/* 글의 이름은 첫 줄 그대로다 — 잠겨 있으면 이름부터 가린다 */}
+          {locked ? `비밀번호가 걸린 ${file.text !== null ? "메모" : "파일"}` : itemTitle(file)}
+        </h1>
+        {!locked && (
+          <p className="mt-1 text-caption tabular-nums text-text-3">
+            {formatBytes(Number(file.size))} · {formatDate(file.createdAt.toISOString())}
+          </p>
+        )}
         {file.shareExpiresAt && (
-          <p className="mt-1 text-caption text-text-3">{formatDate(file.shareExpiresAt.toISOString())}까지 받을 수 있어</p>
+          <p className="mt-1 text-caption text-text-3">{fullDate(file.shareExpiresAt.toISOString())}까지 받을 수 있어</p>
         )}
         {media === "image" && (
           // eslint-disable-next-line @next/next/no-img-element
@@ -102,29 +109,23 @@ export default async function SharedPage({
           </p>
         )}
         {locked ? (
-          <form method="post" action={`/s/${token}/download`} className="mt-5">
-            <label htmlFor="password" className="mb-1.5 flex items-center gap-1.5 text-caption font-medium text-text-3">
-              <Lock className="w-3.5 h-3.5" aria-hidden />
-              비밀번호
-            </label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              required
-              autoComplete="off"
-              className="min-h-11 w-full rounded-md border border-line bg-app px-3 py-2 text-body-s focus:border-accent"
-            />
-            {error && ERRORS[error] && (
-              <p role="alert" className="mt-2 text-body-s text-danger">
-                {ERRORS[error]}
-              </p>
-            )}
-            <button type="submit" className={buttonClass}>
-              <Download className="w-5 h-5" aria-hidden />
-              내려받기
-            </button>
-          </form>
+          file.text !== null ? (
+            <UnlockNote action={`/s/${token}/download`} copyClass={buttonClass}>
+              <PasswordField error={error && ERRORS[error]} />
+              <button type="submit" className={buttonClass}>
+                <Lock className="w-5 h-5" aria-hidden />
+                열기
+              </button>
+            </UnlockNote>
+          ) : (
+            <form method="post" action={`/s/${token}/download`} className="mt-5">
+              <PasswordField error={error && ERRORS[error]} />
+              <button type="submit" className={buttonClass}>
+                <Download className="w-5 h-5" aria-hidden />
+                내려받기
+              </button>
+            </form>
+          )
         ) : (
           <>
             {/* PDF 는 받지 않고 브라우저에서 바로 */}

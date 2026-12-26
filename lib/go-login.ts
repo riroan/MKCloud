@@ -16,7 +16,8 @@ export function goLogin(): void {
   if (going) return;
   going = true;
   void Promise.race([before?.().catch(() => {}), new Promise((resolve) => setTimeout(resolve, before ? WAIT_MS : 0))]).then(() =>
+    // 다시 로그인하면 보던 데로
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign("/login?error=session"),
+    window.location.assign(`/login?error=session&next=${encodeURIComponent(location.pathname + location.search)}`),
   );
 }

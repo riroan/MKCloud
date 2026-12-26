@@ -1,5 +1,8 @@
 // 폴더 트리 계산 (순수 함수 — 서버·클라이언트 공용).
 
+/** 이름순 — 숫자는 크기대로 (2 다음 10). 서버와 화면이 같은 차례를 쓴다 */
+export const byName = new Intl.Collator("ko", { numeric: true }).compare;
+
 export type FolderItem = { id: number; name: string; parentId: number | null };
 
 /** 최상위부터 해당 폴더까지의 경로. 없는 id 면 빈 배열. (순환이 있어도 멈춤) */
@@ -42,7 +45,7 @@ export function flattenTree(folders: FolderItem[]): (FolderItem & { depth: numbe
   for (const f of folders) byParent.set(f.parentId, [...(byParent.get(f.parentId) ?? []), f]);
   const out: (FolderItem & { depth: number })[] = [];
   const walk = (parentId: number | null, depth: number) => {
-    const list = (byParent.get(parentId) ?? []).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    const list = (byParent.get(parentId) ?? []).sort((a, b) => byName(a.name, b.name));
     for (const f of list) {
       if (depth > 50) return;
       out.push({ ...f, depth });

@@ -2,8 +2,9 @@
 
 import { memo } from "react";
 import { Play } from "lucide-react";
+import { PickMark } from "./pick-mark";
 import { KindIcon } from "@/components/kind-icon";
-import { downloadUrl } from "@/components/items/api";
+import { downloadUrl, setDownloadDrag } from "@/components/items/api";
 import { useBroken } from "@/components/items/use-broken";
 import { VideoFrame } from "@/components/items/video-frame";
 import type { ItemActions } from "@/components/items/use-item-actions";
@@ -13,7 +14,7 @@ import { sameItemProps } from "@/lib/same-item";
 import { dayLabel, groupByDay } from "@/lib/format";
 
 // 사진·영상만 볼 때는 말풍선 대신 날짜별 바둑판으로 (사진 앱처럼). 누르면 크게 보고 좌우로 넘긴다.
-export function PhotoGrid({ items, actions }: { items: FileItem[]; actions: ItemActions }) {
+export function PhotoGrid({ items, actions, picked }: { items: FileItem[]; actions: ItemActions; /** 여러 개 고르는 중에 골라진 것 */ picked: ReadonlySet<number> }) {
   return groupByDay(items).map((day) => (
     <section key={day.key}>
       {/* 스크롤해도 지금 보는 날짜가 필터 줄 아래에 붙어 있다 */}
@@ -27,8 +28,10 @@ export function PhotoGrid({ items, actions }: { items: FileItem[]; actions: Item
       <ul className="grid grid-cols-3 gap-0.5 overflow-hidden rounded-lg sm:grid-cols-4 md:grid-cols-5">
         {day.items.map((item) => (
           // 화면 밖 칸은 그리지 않는다. 비율을 칸 자체에 줘서 안 그려도 높이가 같다 — 스크롤이 튀지 않게
-          <li key={item.id} data-keep={item.id} className="aspect-square [content-visibility:auto]">
+          <li key={item.id} data-keep={item.id} data-pick={item.id} data-sweep={item.id} data-press draggable onDragStart={(e) => setDownloadDrag(e, item)} className="relative aspect-square [-webkit-touch-callout:none] [content-visibility:auto] pointer-coarse:select-none">
             <Tile item={item} actions={actions} />
+            <PickMark on={picked.has(item.id)} label={item.name} className="absolute right-1.5 top-1.5" />
+            {picked.has(item.id) && <span aria-hidden className="picked-tile" />}
           </li>
         ))}
       </ul>
@@ -47,6 +50,7 @@ const Tile = memo(function Tile({ item, actions }: { item: FileItem; actions: It
           src={`/api/files/${item.id}/thumb?size=md`}
           alt=""
           loading="lazy"
+          draggable={false} // 끌면 썸네일이 아니라 원본이 가게 (li 의 onDragStart)
           ref={ref}
           onError={onError}
           className="h-full w-full object-cover"
@@ -69,7 +73,7 @@ const Tile = memo(function Tile({ item, actions }: { item: FileItem; actions: It
       {inner}
     </button>
   ) : (
-    <a href={downloadUrl(item.id)} download={item.name} aria-label={`${item.name} 내려받기`} className={className}>
+    <a draggable={false} href={downloadUrl(item.id)} download={item.name} aria-label={`${item.name} 내려받기`} className={className}>
       {inner}
     </a>
   );

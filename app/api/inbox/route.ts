@@ -41,10 +41,16 @@ export async function POST(req: Request) {
   const type = (req.headers.get("content-type") ?? "application/octet-stream").toLowerCase();
   const url = new URL(req.url);
 
+  // 이름을 붙여 보낸 것은 형식이 글이어도 파일이다
+  const given = url.searchParams.get("name") ?? decodeHeader(req.headers.get("x-filename"));
+
+  let count = 0;
   try {
-    let count = 0;
     if (type.startsWith("multipart/form-data")) {
-      const form = await req.formData();
+      // 필드에 이름이 없으면 읽지 못한다 (단축어에서 이름 칸을 비워 두면)
+      const form = await req.formData().catch(() => {
+        throw new ApiError(400, "invalid_form");
+      });
       for (const [key, value] of form.entries()) {
         if (typeof value === "string") {
           if (key === "text" && value.trim()) {
@@ -58,21 +64,20 @@ export async function POST(req: Request) {
         await ingestStream(userId, value.stream(), { name, mime: value.type, device, folderId: null, declaredSize: value.size });
         count++;
       }
-    } else if (type.startsWith("application/json")) {
+    } else if (type.startsWith("application/json") && !given) {
       const body = (await req.json().catch(() => null)) as { text?: unknown } | null;
       const text = typeof body?.text === "string" ? body.text.trim() : "";
       if (!text) throw new ApiError(400, "empty_text");
       await saveText(userId, text, device);
       count++;
-    } else if (type.startsWith("text/plain") && !url.searchParams.get("name")) {
+    } else if (type.startsWith("text/plain") && !given) {
       const text = (await req.text()).trim();
       if (!text) throw new ApiError(400, "empty_text");
       await saveText(userId, text, device);
       count++;
     } else {
       if (!req.body) throw new ApiError(400, "empty_body");
-      const rawName = url.searchParams.get("name") ?? decodeHeader(req.headers.get("x-filename"));
-      const name = cleanName(rawName) ?? fallbackName(type);
+      const name = cleanName(given) ?? fallbackName(type);
       await ingestStream(userId, req.body, {
         name,
         mime: type,
@@ -83,11 +88,12 @@ export async function POST(req: Request) {
       count++;
     }
     if (count === 0) throw new ApiError(400, "nothing_to_save");
-    publish(userId);
     return NextResponse.json({ ok: true, count }, { status: 201 });
   } catch (e) {
     if (e instanceof ApiError) return errorResponse(e.status, e.code);
     throw e;
+  } finally {
+    if (count > 0) publish(userId); // 여러 개 중 뒤엣것이 실패했어도 앞에 저장된 것은 알린다
   }
 }
 

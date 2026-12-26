@@ -4,10 +4,10 @@ import { Fragment, useState } from "react";
 import { Copy, Share } from "lucide-react";
 import { currentBase, draftSaved, dropEditDraft, readEditDraft, writeEditDraft } from "./edit-draft";
 import { MoveDialog } from "./move-dialog";
+import { NoteText } from "./note-text";
 import { PreviewDialog } from "./preview";
-import type { SaveTextResult, useItemActions } from "./use-item-actions";
+import { isExpired, type SaveTextResult, type useItemActions } from "./use-item-actions";
 import { folderPathLabel, type FolderItem } from "@/lib/folders";
-import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useKeep } from "@/components/ui/use-keep";
@@ -17,12 +17,9 @@ import { KIND_LABELS } from "@/lib/file-kind";
 import { NOTE_MAX } from "@/lib/note";
 import { missingExtension, withExtension } from "@/lib/names";
 import type { FileItem } from "@/lib/files";
-import { clock, formatBytes } from "@/lib/format";
+import { clock, formatBytes, fullDate } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
 import { copyText } from "./clipboard";
-
-const fullDate = (iso: string) =>
-  new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "long", timeStyle: "short" });
 
 // 항목 정보 — 종류·크기·올린 때·보낸 기기·위치·공유 상태
 export function InfoDialog({ item, folders, onClose }: { item: FileItem | null; folders: FolderItem[]; onClose: () => void }) {
@@ -50,10 +47,14 @@ export function InfoDialog({ item, folders, onClose }: { item: FileItem | null; 
       ]
     : [];
   return (
-    <Dialog open={!!item} onOpenChange={(open) => !open && onClose()} title="정보">
+    <Dialog open={!!item} onOpenChange={(open) => !open && onClose()} title={shown?.text != null ? "메모" : "정보"}>
       {shown && (
         <>
-          <p className="mt-1 break-all text-body-s font-medium text-text-2">{shown.name}</p>
+          {shown.text !== null ? (
+            <NoteText text={shown.text} className="max-h-[min(16rem,35dvh)]" />
+          ) : (
+            <p className="mt-1 break-all text-body-s font-medium text-text-2">{shown.name}</p>
+          )}
           <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-body-s">
             {rows.map(([label, value]) => (
               <Fragment key={label}>
@@ -151,7 +152,7 @@ export function ShareDialog({
 }: {
   item: FileItem | null;
   onClose: () => void;
-  onSave: (item: FileItem, body: ShareBody, done: string) => Promise<boolean>;
+  onSave: (item: FileItem, body: ShareBody) => Promise<boolean>;
 }) {
   const shown = useKeep(item);
   return (
@@ -161,7 +162,7 @@ export function ShareDialog({
   );
 }
 
-function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => void; onSave: (item: FileItem, body: ShareBody, done: string) => Promise<boolean> }) {
+function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => void; onSave: (item: FileItem, body: ShareBody) => Promise<boolean> }) {
   // undefined = 기한을 건드리지 않음 (이미 걸린 만료 시각 유지)
   const [hours, setHours] = useState<number | null | undefined>(item.shareExpiresAt ? undefined : null);
   const [password, setPassword] = useState("");
@@ -178,11 +179,13 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
       className="mt-4 space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
+        if (hours === undefined && isExpired(item)) return toast("그사이 기한이 지났어 — 언제까지로 할지 골라줘", "error");
         const body: ShareBody = { shared: true };
         if (hours !== undefined) body.shareExpiresHours = hours;
         if (password) body.sharePassword = password;
-        else if (removePassword) body.sharePassword = null;
-        void run(() => onSave(item, body, shared ? "공유 설정을 바꿨어" : "공유를 켰어 — ⋯ 메뉴에서 링크를 복사해"));
+        // 새로 여는 링크가 아니면 없애라고 할 때만 — 창을 띄운 사이 다른 기기에서 건 비밀번호를 지우지 않게
+        else if (removePassword || !shared) body.sharePassword = null;
+        void run(() => onSave(item, body));
       }}
     >
       <p className="text-body-s text-text-2">
@@ -220,7 +223,7 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
       )}
       <fieldset>
         <legend className="mb-1.5 text-caption font-medium text-text-3">
-          언제까지 {item.shareExpiresAt && <span className="text-text-2">(지금: {formatDate(item.shareExpiresAt)}까지)</span>}
+          언제까지 {item.shareExpiresAt && <span className="text-text-2">(지금: {fullDate(item.shareExpiresAt)}까지)</span>}
         </legend>
         <div className="flex flex-wrap gap-1.5">
           {EXPIRY.map((option) => (
@@ -259,13 +262,13 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
           </label>
         )}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {shared && (
           <Button
             type="button"
             variant="danger"
             disabled={busy}
-            onClick={() => void run(() => onSave(item, { shared: false }, "공유를 껐어 — 이전 링크는 더 이상 열리지 않아"))}
+            onClick={() => void run(() => onSave(item, { shared: false }))}
           >
             공유 끄기
           </Button>
@@ -275,7 +278,7 @@ function ShareForm({ item, onClose, onSave }: { item: FileItem; onClose: () => v
           취소
         </Button>
         <Button type="submit" disabled={busy}>
-          저장
+          저장하고 링크 복사
         </Button>
       </div>
     </form>
@@ -401,8 +404,8 @@ export function ItemDialogs({
   folders: FolderItem[];
   /** 지금 화면의 항목 — 미리보기에서 앞뒤로 넘길 때 쓴다 */
   items?: FileItem[];
-  /** 옮긴 뒤 할 일 (선택 해제 등) */
-  onMoved?: () => void;
+  /** 옮기기 시작할 때 할 일 (선택 해제). 하지 못했으면 done 이 false 로 끝난다 */
+  onMoved?: (done: Promise<boolean>) => void;
   /** 미리보기에서 앞쪽 끝까지 넘겼을 때 더 불러오기 (없으면 다 불러온 것) */
   onNeedMore?: (() => void) | null;
   /** 뒤쪽 끝까지 넘겼을 때 (옛 대화를 보는 중) */
@@ -433,8 +436,8 @@ export function ItemDialogs({
         folders={folders}
         onClose={state.closeMove}
         onMove={(items, target, name) => {
-          void state.moveTo(items, target, name);
-          onMoved?.();
+          const done = state.moveTo(items, target, name);
+          onMoved?.(done);
         }}
       />
     </>

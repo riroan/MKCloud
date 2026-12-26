@@ -3,11 +3,12 @@ import { createHash } from "node:crypto";
 import { ApiError } from "@/lib/api";
 import { BODY_LENGTH } from "@/lib/body-length";
 import { prisma } from "@/lib/db";
-import type { FolderItem } from "@/lib/folders";
+import { byName, type FolderItem } from "@/lib/folders";
 import { contentDisposition } from "@/lib/names";
 import { inlineType } from "@/lib/file-kind";
 import { parseRange } from "@/lib/range";
 import { freeBytes, readStored, storedSize } from "@/lib/storage";
+import { textEncoding } from "@/lib/text-encoding";
 
 export type FileItem = {
   id: number;
@@ -70,10 +71,11 @@ export function toFileItem(f: FileRow): FileItem {
     kind: f.kind,
     text: f.text,
     device: f.device,
-    shareToken: f.shareToken,
-    shareExpiresAt: f.shareExpiresAt?.toISOString() ?? null,
-    // 해시는 클라이언트로 보내지 않는다 — 걸려 있는지만
-    shareHasPassword: f.sharePassword !== null,
+    // 기한이 지난 링크는 공유하지 않는 것과 같다
+    ...(f.shareExpiresAt && f.shareExpiresAt <= new Date()
+      ? { shareToken: null, shareExpiresAt: null, shareHasPassword: false }
+      : // 해시는 클라이언트로 보내지 않는다 — 걸려 있는지만
+        { shareToken: f.shareToken, shareExpiresAt: f.shareExpiresAt?.toISOString() ?? null, shareHasPassword: f.sharePassword !== null }),
     folderId: f.folderId,
     starred: f.starred,
     width: f.width,
@@ -111,11 +113,8 @@ export async function listStamp(userId: number): Promise<string> {
 }
 
 export async function listFolders(userId: number): Promise<FolderItem[]> {
-  return prisma.folder.findMany({
-    where: { userId },
-    select: { id: true, name: true, parentId: true },
-    orderBy: { name: "asc" },
-  });
+  const folders = await prisma.folder.findMany({ where: { userId }, select: { id: true, name: true, parentId: true }, orderBy: { id: "asc" } });
+  return folders.sort((a, b) => byName(a.name, b.name));
 }
 
 /** 이 사용자의 폴더인지 확인하고 id 를 돌려줌. null 은 그대로(최상위). 남의 것·없는 것이면 예외. */
@@ -167,7 +166,11 @@ export async function fileResponse(
   const size = await storedSize(file.userId, file.storeName);
   if (size === null) return Response.json({ error: "file_missing" }, { status: 410 });
 
-  const safeType = inline ? inlineType(file.name) : null;
+  let safeType = inline ? inlineType(file.name) : null;
+  if (safeType?.startsWith("text/") && size > 0) {
+    const head = await new Response(readStored(file.userId, file.storeName, { start: 0, end: Math.min(size, 65_536) - 1 })).bytes();
+    safeType = `text/plain; charset=${textEncoding(head)}`;
+  }
   // 본문은 올린 뒤 바뀌지 않는다 (storeName 마다 고정). 이름은 바뀔 수 있어 같이 넣는다 — 형식이 이름을 따르므로
   const etag = `"${file.storeName}-${createHash("sha1").update(file.name).digest("hex").slice(0, 8)}"`;
   const headers = new Headers({

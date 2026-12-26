@@ -35,7 +35,7 @@ export const GET = withUser(async (req, userId) => {
         .slice(skip)
         .map((d) => d.name),
     }));
-    return zipResponse(entries, `${root.name}.zip`);
+    return zipResponse(entries, `${root.name}.zip`, req.signal);
   }
 
   const ids = (params.get("ids") ?? "")
@@ -49,5 +49,6 @@ export const GET = withUser(async (req, userId) => {
   return zipResponse(
     files.map((f) => ({ ...f, dir: [] })),
     `MKCloud ${stamp}.zip`,
+    req.signal,
   );
 });

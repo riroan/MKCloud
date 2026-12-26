@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUp, ClipboardPaste, Plus } from "lucide-react";
 import { canPaste, readClipboard } from "@/components/items/clipboard";
 import { useToast } from "@/components/ui/toast";
@@ -18,6 +18,8 @@ export function Composer({
   onFiles,
   inputRef,
   onEditLast,
+  hidden,
+  above,
 }: {
   device: string;
   onSendText: (text: string) => void;
@@ -25,6 +27,10 @@ export function Composer({
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   /** 빈 칸에서 ↑ — 방금 보낸 메모 고치기 (슬랙처럼) */
   onEditLast: () => void;
+  /** 여러 개 고르는 중 */
+  hidden?: boolean;
+  /** 작성 칸 바로 위에 떠 있을 것 — 여러 줄을 써서 칸이 커지면 같이 올라간다 */
+  above?: React.ReactNode;
 }) {
   const [text, setTextState] = useState("");
   // 쓰던 글은 이 기기에 남겨 둔다 — 다른 화면에 다녀오거나 앱이 닫혀도 이어서 쓰게
@@ -44,12 +50,18 @@ export function Composer({
   const pasting = device === "mobile" && pasteReady && text === "";
   const sentAt = useRef(0);
 
-  const resize = () => {
+  // 쓴 만큼 커진다 — 어디까지인지는 max-h-* 가 정한다
+  const resize = useCallback(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-  };
+    el.style.height = `${el.scrollHeight}px`;
+  }, [inputRef]);
+  // 폰을 돌리면 줄 수가 달라진다
+  useEffect(() => {
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [resize]);
 
   useEffect(() => {
     let draft: string | null = null;
@@ -91,13 +103,13 @@ export function Composer({
     <div
       role="region"
       aria-label="보내기"
-      className="sticky bottom-0 z-20 border-t border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_88%,transparent)]"
+      // 고르는 중에는 그 자리에 할 일 막대가 뜬다. 높이는 그대로 둔다 — 대화가 밀리지 않게
+      className={cn(hidden && "invisible", "bleed-x sticky bottom-0 z-20 border-t border-line backdrop-blur-md bg-[color-mix(in_oklab,var(--color-app)_88%,transparent)]")}
       style={{
         paddingBottom: "max(env(safe-area-inset-bottom), 0.625rem)",
-        paddingLeft: "env(safe-area-inset-left)",
-        paddingRight: "env(safe-area-inset-right)",
       }}
     >
+      {above}
       <div className="mx-auto flex w-full max-w-3xl items-end gap-2 px-3 pt-2.5">
         <input
           ref={fileRef}
@@ -141,7 +153,7 @@ export function Composer({
                 onEditLast();
               }
             }}
-            className="composer-input max-h-40 min-w-0 flex-1 resize-none bg-transparent px-4 py-2.5 text-body-s leading-snug text-text placeholder:text-text-4 outline-none"
+            className="composer-input max-h-[min(10rem,25vh)] min-w-0 flex-1 resize-none bg-transparent px-4 py-2.5 text-body-s leading-snug text-text placeholder:text-text-4 outline-none"
           />
         </div>
         <button
